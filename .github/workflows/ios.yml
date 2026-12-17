@@ -1,0 +1,190 @@
+name: iOS
+
+# Fast path: every push to main → unit tests → archive → TestFlight (one job).
+# UI tests + screenshots run only on pull requests, on manual dispatch with
+# `ui_tests`, or when the pushed commit message contains "[ui]".
+# Until the App Store Connect secrets exist, the ship job does an unsigned
+# Simulator build instead, so compile errors still surface on every push.
+
+on:
+  push:
+    branches: [main]
+    paths-ignore:
+      - "**.md"
+      - "docs/**"
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      testflight:
+        description: Build and upload to TestFlight
+        type: boolean
+        default: true
+      ui_tests:
+        description: Run UI tests and export screenshots
+        type: boolean
+        default: false
+
+concurrency:
+  group: ios-${{ github.ref }}
+  cancel-in-progress: true   # newest push wins; superseded builds are cancelled
+
+env:
+  HOMEBREW_NO_AUTO_UPDATE: "1"
+  HOMEBREW_NO_INSTALL_CLEANUP: "1"
+
+jobs:
+  ship:
+    name: Build → TestFlight
+    if: github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.testflight)
+    runs-on: macos-15   # macos-26 jobs went unacquired (capacity); macos-15 ships Xcode 26
+    timeout-minutes: 40
+    env:
+      ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+      ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+      ASC_KEY_P8_BASE64: ${{ secrets.ASC_KEY_P8_BASE64 }}
+      APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: maxim-lobanov/setup-xcode@v1
+        with:
+          xcode-version: latest-stable
+
+      - name: Tools
+        run: |
+          command -v xcodegen || brew install xcodegen
+          command -v xcbeautify || brew install xcbeautify
+          xcodebuild -version
+
+      - name: ChessCore unit tests
+        run: swift test --package-path ChessCore
+
+      - name: Generate Xcode project
+        run: xcodegen generate
+
+      - name: Check secrets
+        id: secrets
+        run: |
+          if [ -z "$ASC_KEY_ID" ] || [ -z "$ASC_ISSUER_ID" ] || [ -z "$ASC_KEY_P8_BASE64" ] || [ -z "$APPLE_TEAM_ID" ]; then
+            echo "::notice::App Store Connect secrets not set yet; doing an unsigned Simulator build instead of a TestFlight upload."
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Compile check (no signing)
+        if: steps.secrets.outputs.ready != 'true'
+        run: |
+          set -o pipefail
+          xcodebuild build \
+            -project AugmentedChess.xcodeproj \
+            -scheme AugmentedChess \
+            -configuration Debug \
+            -destination 'generic/platform=iOS Simulator' \
+            CODE_SIGNING_ALLOWED=NO \
+            | xcbeautify
+
+      - name: Archive and upload to TestFlight
+        if: steps.secrets.outputs.ready == 'true'
+        run: |
+          set -euo pipefail
+          KEY_PATH="$RUNNER_TEMP/AuthKey_$ASC_KEY_ID.p8"
+          echo "$ASC_KEY_P8_BASE64" | base64 --decode > "$KEY_PATH"
+          trap 'rm -f "$KEY_PATH"' EXIT
+          AUTH=(-allowProvisioningUpdates
+                -authenticationKeyPath "$KEY_PATH"
+                -authenticationKeyID "$ASC_KEY_ID"
+                -authenticationKeyIssuerID "$ASC_ISSUER_ID")
+
+          # Must increase on every upload, including re-runs of the same workflow run.
+          BUILD_NUMBER=$(( ${{ github.run_number }} * 10 + ${{ github.run_attempt }} ))
+
+          xcodebuild archive \
+            -project AugmentedChess.xcodeproj \
+            -scheme AugmentedChess \
+            -configuration Release \
+            -destination 'generic/platform=iOS' \
+            -archivePath "$RUNNER_TEMP/AugmentedChess.xcarchive" \
+            DEVELOPMENT_TEAM="$APPLE_TEAM_ID" \
+            CURRENT_PROJECT_VERSION="$BUILD_NUMBER" \
+            "${AUTH[@]}" | xcbeautify
+
+          sed "s/__TEAM_ID__/$APPLE_TEAM_ID/" ci/ExportOptions.plist > "$RUNNER_TEMP/ExportOptions.plist"
+
+          xcodebuild -exportArchive \
+            -archivePath "$RUNNER_TEMP/AugmentedChess.xcarchive" \
+            -exportOptionsPlist "$RUNNER_TEMP/ExportOptions.plist" \
+            -exportPath "$RUNNER_TEMP/export" \
+            "${AUTH[@]}" | xcbeautify
+
+          VERSION=$(grep -m1 'MARKETING_VERSION' project.yml | sed -E 's/.*"([^"]+)".*/\1/')
+          {
+            echo "### Uploaded to TestFlight"
+            echo "- Version **$VERSION ($BUILD_NUMBER)**"
+            echo "- Commit \`${GITHUB_SHA::7}\`: $(git log -1 --format=%s)"
+            echo "- Shows up in TestFlight once Apple finishes processing (usually 5–30 min)."
+          } >> "$GITHUB_STEP_SUMMARY"
+          echo "::notice::Uploaded $VERSION ($BUILD_NUMBER) to App Store Connect."
+
+  ui:
+    name: UI tests + screenshots
+    if: >-
+      github.event_name == 'pull_request' ||
+      (github.event_name == 'workflow_dispatch' && inputs.ui_tests) ||
+      (github.event_name == 'push' && contains(github.event.head_commit.message, '[ui]'))
+    runs-on: macos-15   # macos-26 jobs went unacquired (capacity); macos-15 ships Xcode 26
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: maxim-lobanov/setup-xcode@v1
+        with:
+          xcode-version: latest-stable
+
+      - name: Tools
+        run: |
+          command -v xcodegen || brew install xcodegen
+          command -v xcbeautify || brew install xcbeautify
+
+      - name: Generate Xcode project
+        run: xcodegen generate
+
+      - name: Pick a simulator
+        id: sim
+        run: |
+          set -o pipefail
+          UDID=$(xcrun simctl list devices available -j | python3 ci/pick-sim.py)
+          echo "udid=$UDID" >> "$GITHUB_OUTPUT"
+          xcrun simctl list devices | grep "$UDID"
+
+      - name: Build and UI test
+        run: |
+          set -o pipefail
+          xcodebuild test \
+            -project AugmentedChess.xcodeproj \
+            -scheme AugmentedChess \
+            -destination "id=${{ steps.sim.outputs.udid }}" \
+            -resultBundlePath build/Tests.xcresult \
+            | xcbeautify
+
+      - name: Export screenshots
+        if: always()
+        run: |
+          mkdir -p build/screenshots
+          if [ -d build/Tests.xcresult ]; then
+            xcrun xcresulttool export attachments --path build/Tests.xcresult --output-path build/screenshots || true
+          fi
+          ls -la build/screenshots
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: screenshots
+          path: build/screenshots
+          if-no-files-found: warn
+
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: test-results
+          path: build/Tests.xcresult

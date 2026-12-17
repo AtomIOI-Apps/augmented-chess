@@ -1,0 +1,16 @@
+.build/
+*.xcodeproj/
+*.xcworkspace/
+DerivedData/
+.swiftpm/
+build/
+App/Info.plist
+*.xcarchive
+*.ipa
+
+# Secrets — never commit
+*.p8
+*.mobileprovision
+*.p12
+.env
+.DS_Store

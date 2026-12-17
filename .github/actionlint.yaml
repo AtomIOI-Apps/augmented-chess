@@ -1,0 +1,4 @@
+# GitHub-hosted macOS 26 runner; older actionlint builds don't know the label yet.
+self-hosted-runner:
+  labels:
+    - macos-26
