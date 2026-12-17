@@ -43,6 +43,9 @@ jobs:
       ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
       ASC_KEY_P8_BASE64: ${{ secrets.ASC_KEY_P8_BASE64 }}
       APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+      ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}           # raw .p8 text (org secret)
+      BUNDLE_ID: com.juanbenavides.augmentedchess
+      APP_NAME: Augmented Chess
     steps:
       - uses: actions/checkout@v4
 
@@ -65,7 +68,7 @@ jobs:
       - name: Check secrets
         id: secrets
         run: |
-          if [ -z "$ASC_KEY_ID" ] || [ -z "$ASC_ISSUER_ID" ] || [ -z "$ASC_KEY_P8_BASE64" ] || [ -z "$APPLE_TEAM_ID" ]; then
+          if [ -z "$ASC_KEY_ID" ] || [ -z "$ASC_ISSUER_ID" ] || { [ -z "$ASC_KEY_P8" ] && [ -z "$ASC_KEY_P8_BASE64" ]; }; then
             echo "::notice::App Store Connect secrets not set yet; doing an unsigned Simulator build instead of a TestFlight upload."
             echo "ready=false" >> "$GITHUB_OUTPUT"
           else
@@ -89,8 +92,14 @@ jobs:
         run: |
           set -euo pipefail
           KEY_PATH="$RUNNER_TEMP/AuthKey_$ASC_KEY_ID.p8"
-          echo "$ASC_KEY_P8_BASE64" | base64 --decode > "$KEY_PATH"
+          if [ -n "$ASC_KEY_P8" ]; then printf '%s\n' "$ASC_KEY_P8" > "$KEY_PATH"
+          else echo "$ASC_KEY_P8_BASE64" | base64 --decode > "$KEY_PATH"; fi
           trap 'rm -f "$KEY_PATH"' EXIT
+
+          # Registers the bundle ID if needed; Team ID comes from Apple unless set as a secret.
+          TEAM=$(ASC_KEY_PATH="$KEY_PATH" python3 ci/asc_setup.py "$BUNDLE_ID" "$APP_NAME")
+          APPLE_TEAM_ID="${APPLE_TEAM_ID:-$TEAM}"
+          echo "Team ID: $APPLE_TEAM_ID"
           AUTH=(-allowProvisioningUpdates
                 -authenticationKeyPath "$KEY_PATH"
                 -authenticationKeyID "$ASC_KEY_ID"
