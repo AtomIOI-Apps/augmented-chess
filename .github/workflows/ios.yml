@@ -116,7 +116,10 @@ jobs:
             -archivePath "$RUNNER_TEMP/AugmentedChess.xcarchive" \
             DEVELOPMENT_TEAM="$APPLE_TEAM_ID" \
             CURRENT_PROJECT_VERSION="$BUILD_NUMBER" \
-            "${AUTH[@]}" | xcbeautify
+            CODE_SIGNING_ALLOWED=NO | xcbeautify
+          # Archive unsigned: automatic signing at archive time wants a development profile,
+          # which Apple only issues once a device is registered. The export below signs for
+          # App Store distribution (cloud-managed certificate) with the API key.
 
           sed "s/__TEAM_ID__/$APPLE_TEAM_ID/" ci/ExportOptions.plist > "$RUNNER_TEMP/ExportOptions.plist"
 
