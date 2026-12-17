@@ -162,7 +162,7 @@ struct DraftOverlay: View {
                 Text("\(GameController.name(color)): pick an augment")
                     .font(.title2.bold())
                     .accessibilityIdentifier("draftTitle")
-                Text("Stage \(draft.stage) · \(draft.tier.description). Pass the phone so your opponent can't peek.")
+                Text("Draft \(draft.stage + 1) · \(draft.tier.description). Pass the phone so your opponent can't peek.")
                     .font(.subheadline)
                     .foregroundStyle(Theme.textSecondary)
                     .multilineTextAlignment(.center)
