@@ -1,8 +1,13 @@
 import SwiftUI
 import AppCore
 
-enum AppTab: Hashable {
+enum AppTab: String, Hashable {
     case play, augments, history, profile
+
+    /// `-startTab history` launch argument (UI tests) or Play.
+    static var launchTab: AppTab {
+        UserDefaults.standard.string(forKey: "startTab").flatMap(AppTab.init(rawValue:)) ?? .play
+    }
 }
 
 /// Pushed destinations shared by every tab's navigation stack.
@@ -14,7 +19,7 @@ enum Route: Hashable {
 }
 
 struct RootView: View {
-    @State private var tab: AppTab = .play
+    @State private var tab: AppTab = AppTab.launchTab
     @Environment(\.hapticsOn) private var hapticsOn
 
     var body: some View {

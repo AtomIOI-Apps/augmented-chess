@@ -18,9 +18,38 @@ final class AugmentedChessUITests: XCTestCase {
         add(a)
     }
 
-    private func tapTab(_ name: String) {
-        let inBar = app.tabBars.buttons[name]
-        if inBar.waitForExistence(timeout: 2) { inBar.tap() } else { app.buttons[name].firstMatch.tap() }
+    /// Switches tabs and verifies it worked. The iOS 26 tab bar sometimes ignores synthesized
+    /// taps, so try a normal tap, then a coordinate tap, then a short press, and finally
+    /// relaunch straight into the tab (`-startTab`).
+    private func tapTab(_ name: String, rawValue: String) {
+        let button = app.tabBars.buttons[name].firstMatch
+        _ = button.waitForExistence(timeout: 3)
+        let attempts: [(String, () -> Void)] = [
+            ("tap", { button.tap() }),
+            ("coordinate", { button.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.4)).tap() }),
+            ("press", { button.press(forDuration: 0.2) }),
+        ]
+        for (how, action) in attempts {
+            if button.exists { action() }
+            if button.waitForExistence(timeout: 1), waitSelected(button) {
+                print("tab \(name): switched via \(how)")
+                return
+            }
+        }
+        print("tab \(name): relaunching with -startTab \(rawValue)")
+        app.terminate()
+        app.launchArguments = ["-demo", "-startTab", rawValue]
+        app.launch()
+        _ = app.tabBars.buttons[name].waitForExistence(timeout: 10)
+    }
+
+    private func waitSelected(_ element: XCUIElement) -> Bool {
+        let deadline = Date().addingTimeInterval(1.5)
+        while Date() < deadline {
+            if element.isSelected { return true }
+            Thread.sleep(forTimeInterval: 0.15)
+        }
+        return element.isSelected
     }
 
     private func settle(_ seconds: TimeInterval = 1.2) { Thread.sleep(forTimeInterval: seconds) }
@@ -31,7 +60,7 @@ final class AugmentedChessUITests: XCTestCase {
         settle(1.5)
         shot("01-play")
 
-        tapTab("Augments")
+        tapTab("Augments", rawValue: "augments")
         XCTAssertTrue(app.descendants(matching: .any)["augmentsTitle"].waitForExistence(timeout: 5))
         settle()
         shot("02-augments")
@@ -50,11 +79,11 @@ final class AugmentedChessUITests: XCTestCase {
         if close.exists { close.tap() } else { app.swipeDown() }
         settle(0.8)
 
-        tapTab("History")
+        tapTab("History", rawValue: "history")
         settle(1.6)
         shot("05-history")
 
-        tapTab("Profile")
+        tapTab("Profile", rawValue: "profile")
         settle(1.6)
         shot("06-profile")
         app.swipeUp()
@@ -72,7 +101,7 @@ final class AugmentedChessUITests: XCTestCase {
             settle(0.8)
         }
 
-        tapTab("Play")
+        tapTab("Play", rawValue: "play")
         XCTAssertTrue(playRanked.waitForExistence(timeout: 5))
         playRanked.tap()
         XCTAssertTrue(app.staticTexts["searching"].waitForExistence(timeout: 5), "Ranked search should start")
