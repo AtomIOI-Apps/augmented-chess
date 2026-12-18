@@ -1,0 +1,354 @@
+import Foundation
+import ChessCore
+
+/// Strength-scaled tactical bot built directly on ChessCore's `legalActions`.
+/// Runs synchronously in milliseconds; callers add a natural UI delay before applying.
+public struct BotPlayer: Sendable {
+    public let strength: Int
+    public let engine: ChessEngine
+
+    public init(strength: Int, engine: ChessEngine = ChessEngine()) {
+        self.strength = min(5, max(1, strength))
+        self.engine = engine
+    }
+
+    public init(profile: BotProfile, engine: ChessEngine = ChessEngine()) {
+        self.init(strength: profile.strength, engine: engine)
+    }
+
+    /// Picks a legal action for `color` in either `.draft` or `.play`, or nil if none exist.
+    public func chooseAction(in state: MatchState, for color: PlayerColor, salt: UInt64 = 0) -> Action? {
+        let actions = engine.legalActions(state, for: color)
+        guard !actions.isEmpty else { return nil }
+        if actions.count == 1 { return actions[0] }
+
+        var rng = SplitMix64(seed: state.config.seed.value
+            ^ UInt64(truncatingIfNeeded: state.turnsTaken &* 0x9E37_79B9)
+            ^ UInt64(color.rawValue &+ 1) &* 0xBF58_476D
+            ^ salt)
+
+        switch state.phase {
+        case .draft(let draft):
+            return chooseDraftAction(actions: actions, draft: draft, state: state, color: color, rng: &rng)
+        case .play:
+            return choosePlayAction(actions: actions, state: state, color: color, rng: &rng)
+        case .over:
+            return nil
+        }
+    }
+
+    // MARK: - Draft heuristics
+
+    private func chooseDraftAction(
+        actions: [Action],
+        draft: DraftState,
+        state: MatchState,
+        color: PlayerColor,
+        rng: inout SplitMix64
+    ) -> Action {
+        let picks = actions.compactMap { action -> (Action, Int, AugmentID)? in
+            guard case .draftPick(let slot) = action,
+                  slot < draft[color].offers.count else { return nil }
+            return (action, slot, draft[color].offers[slot].current)
+        }
+        guard !picks.isEmpty else { return actions[0] }
+
+        let scored = picks.map { item -> (Action, Int, Int) in
+            let base = augmentWeight(item.2)
+            let jitter = strength >= 4 ? rng.nextInt(bound: 8) : rng.nextInt(bound: 28)
+            return (item.0, item.1, base + jitter)
+        }
+
+        // Stronger bots occasionally reroll a low-scoring slot if rerolls are open.
+        if strength >= 3, let worst = scored.min(by: { $0.2 < $1.2 }), worst.2 < 45 {
+            let reroll = Action.draftReroll(slot: worst.1)
+            if actions.contains(reroll), rng.nextInt(bound: 100) < 40 {
+                return reroll
+            }
+        }
+
+        if strength == 1, rng.nextInt(bound: 100) < 45 {
+            return picks[rng.nextInt(bound: picks.count)].0
+        }
+        return scored.max(by: { $0.2 < $1.2 })?.0 ?? picks[0].0
+    }
+
+    private func augmentWeight(_ id: AugmentID) -> Int {
+        switch id.rawValue {
+        case "knightlyMajesty": return 88
+        case "sixfoldCheck": return 84
+        case "forwardMarch": return 72
+        case "doubleTime", "twinStep", "ascendedMonarch": return 90
+        case "ricochetBishops", "vanguardSwap", "heirApparent": return 80
+        default: return 65
+        }
+    }
+
+    // MARK: - Play search
+
+    private func choosePlayAction(
+        actions: [Action],
+        state: MatchState,
+        color: PlayerColor,
+        rng: inout SplitMix64
+    ) -> Action {
+        // Immediate winning action (King capture or Sixfold Check win).
+        for action in actions {
+            if let next = try? engine.applying(action, by: color, elapsedMs: 0, to: state),
+               let outcome = next.outcome, outcome.winner == color {
+                if strength > 1 || rng.nextInt(bound: 100) < 88 {
+                    return action
+                }
+            }
+        }
+
+        let ordered = orderActions(actions, in: state, for: color)
+        let searchDepth = strength >= 3 ? 2 : 1
+        let candidateLimit: Int = switch strength {
+        case 1: 18
+        case 2: 24
+        case 3: 24
+        case 4: 32
+        default: 40
+        }
+        let candidates = Array(ordered.prefix(candidateLimit))
+
+        let noiseRadius: Int = switch strength {
+        case 1: 240
+        case 2: 95
+        case 3: 32
+        case 4: 10
+        default: 0
+        }
+
+        var bestAction = candidates[0]
+        var bestScore = Int.min
+
+        for action in candidates {
+            guard let next = try? engine.applying(action, by: color, elapsedMs: 0, to: state) else { continue }
+            var score: Int
+            if searchDepth == 1 {
+                score = evaluate(next, perspective: color)
+                // Strength 2 checks if our king is left immediately capturable.
+                if strength == 2, next.kingCaptureBanTurns == 0, engine.isInCheck(next, color) {
+                    score -= 14_000
+                }
+            } else {
+                score = -minimax(next, perspective: color.opponent, depth: searchDepth - 1,
+                                 alpha: -900_000, beta: 900_000, replyLimit: strength >= 5 ? 28 : 20)
+            }
+            if noiseRadius > 0 {
+                score += rng.nextInt(bound: noiseRadius * 2 + 1) - noiseRadius
+            }
+            if score > bestScore {
+                bestScore = score
+                bestAction = action
+            }
+        }
+        return bestAction
+    }
+
+    private func minimax(
+        _ state: MatchState,
+        perspective: PlayerColor,
+        depth: Int,
+        alpha initialAlpha: Int,
+        beta: Int,
+        replyLimit: Int
+    ) -> Int {
+        if let outcome = state.outcome {
+            if outcome.winner == perspective { return 100_000 + depth * 100 }
+            if outcome.winner == perspective.opponent { return -100_000 - depth * 100 }
+            return 0
+        }
+        // Entering a draft mid-search: evaluate the board statically.
+        guard state.phase == .play else {
+            return evaluate(state, perspective: perspective)
+        }
+        if depth == 0 {
+            return quiescence(state, perspective: perspective)
+        }
+
+        let actions = orderActions(engine.legalActions(state, for: perspective), in: state, for: perspective)
+        guard !actions.isEmpty else { return evaluate(state, perspective: perspective) }
+
+        var alpha = initialAlpha
+        for action in actions.prefix(replyLimit) {
+            guard let next = try? engine.applying(action, by: perspective, elapsedMs: 0, to: state) else { continue }
+            let score = -minimax(next, perspective: perspective.opponent, depth: depth - 1,
+                                 alpha: -beta, beta: -alpha, replyLimit: replyLimit)
+            if score > alpha { alpha = score }
+            if alpha >= beta { break }
+        }
+        return alpha
+    }
+
+    /// One-step capture/king-capture check at leaf nodes so stronger bots don't blunder pieces.
+    private func quiescence(_ state: MatchState, perspective: PlayerColor) -> Int {
+        let standPat = evaluate(state, perspective: perspective)
+        guard strength >= 4, state.phase == .play else { return standPat }
+
+        let actions = engine.legalActions(state, for: perspective)
+        var best = standPat
+        var checked = 0
+        for action in actions {
+            guard isTactical(action, in: state) else { continue }
+            checked += 1
+            if checked > 10 { break }
+            guard let next = try? engine.applying(action, by: perspective, elapsedMs: 0, to: state) else { continue }
+            let score = evaluate(next, perspective: perspective)
+            if score > best { best = score }
+        }
+        return best
+    }
+
+    private func isTactical(_ action: Action, in state: MatchState) -> Bool {
+        switch action {
+        case .move(let m):
+            return m.flag == .enPassant || m.promotion != nil || state.position[m.to] != nil
+        case .multiMove, .ability:
+            return true
+        case .draftPick, .draftReroll:
+            return false
+        }
+    }
+
+    private func orderActions(_ actions: [Action], in state: MatchState, for color: PlayerColor) -> [Action] {
+        actions.sorted { a, b in
+            quickPriority(a, in: state) > quickPriority(b, in: state)
+        }
+    }
+
+    private func quickPriority(_ action: Action, in state: MatchState) -> Int {
+        switch action {
+        case .move(let m):
+            var p = 0
+            if let victim = state.position[m.to] {
+                let attacker = state.position[m.from]?.kind ?? .pawn
+                p += pieceValue(victim.kind) * 10 - pieceValue(attacker)
+            } else if m.flag == .enPassant {
+                p += 900
+            }
+            if let promo = m.promotion { p += pieceValue(promo) * 8 }
+            if case .augment = m.origin { p += 120 }
+            p += centerBonus(m.to)
+            return p
+        case .multiMove(let mm):
+            var p = 250
+            for step in mm.steps {
+                if let victim = state.position[step.to] { p += pieceValue(victim.kind) * 8 }
+            }
+            return p
+        case .ability:
+            return 200
+        case .draftPick, .draftReroll:
+            return 0
+        }
+    }
+
+    // MARK: - Static evaluation (centipawns)
+
+    public func evaluate(_ state: MatchState, perspective: PlayerColor) -> Int {
+        if let outcome = state.outcome {
+            if outcome.winner == perspective { return 100_000 }
+            if outcome.winner == perspective.opponent { return -100_000 }
+            return 0
+        }
+
+        var score = 0
+        let hasKnightKing = (
+            white: state.owned("knightlyMajesty", by: .white) != nil,
+            black: state.owned("knightlyMajesty", by: .black) != nil
+        )
+
+        for sq in Square.all {
+            guard let piece = state.position[sq] else { continue }
+            var val = pieceValue(piece.kind) + positionalBonus(piece, on: sq, knightKing: piece.color == .white ? hasKnightKing.white : hasKnightKing.black)
+            if let st = state.statuses[piece.id] {
+                val += st.shield * 140
+                if st.isHeir { val += 220 }
+            }
+            score += (piece.color == perspective ? val : -val)
+        }
+
+        // King Capture threat awareness (when anti-frustration ban is not active).
+        if state.kingCaptureBanTurns == 0 {
+            let side = state.sideToMove
+            let other = side.opponent
+            if engine.isInCheck(state, other) {
+                // The side NOT to move has its king hanging — sideToMove can capture it immediately!
+                score += (side == perspective ? 18_000 : -18_000)
+            }
+            if engine.isInCheck(state, side) {
+                // Side to move is in check: minor tactical pressure (can still move/block).
+                score += (side == perspective ? -75 : 75)
+            }
+        }
+
+        // Reward Sixfold Check progress.
+        for c in PlayerColor.allCases {
+            if let six = state.owned("sixfoldCheck", by: c) {
+                let bonus = six.counter(SixfoldCheck.counterKey) * 85
+                score += (c == perspective ? bonus : -bonus)
+            }
+        }
+
+        return score
+    }
+
+    private func pieceValue(_ kind: PieceKind) -> Int {
+        switch kind {
+        case .pawn: return 100
+        case .knight: return 320
+        case .bishop: return 335
+        case .rook: return 500
+        case .queen: return 920
+        case .king: return 20_000
+        }
+    }
+
+    private func positionalBonus(_ piece: Piece, on sq: Square, knightKing: Bool) -> Int {
+        let rankFromHome = piece.color == .white ? sq.rank : (7 - sq.rank)
+        let center = centerBonus(sq)
+        switch piece.kind {
+        case .pawn:
+            return rankFromHome * 12 + center / 2
+        case .knight:
+            return center * 3
+        case .bishop:
+            return center * 2 + (rankFromHome > 0 ? 10 : 0)
+        case .rook:
+            return (rankFromHome == 6 ? 25 : 0) + center / 2
+        case .queen:
+            return center + (rankFromHome > 1 ? 8 : 0)
+        case .king:
+            if knightKing { return center * 2 }
+            // Keep king tucked near home rank early.
+            let edgeSafety = (sq.file <= 2 || sq.file >= 5) ? 18 : -8
+            return (rankFromHome <= 1 ? edgeSafety : -rankFromHome * 14)
+        }
+    }
+
+    private func centerBonus(_ sq: Square) -> Int {
+        let df = min(sq.file, 7 - sq.file)
+        let dr = min(sq.rank, 7 - sq.rank)
+        return (df + dr) * 5
+    }
+}
+
+/// Fast deterministic PRNG local to BotPlayer.
+private struct SplitMix64 {
+    private var state: UInt64
+    init(seed: UInt64) { self.state = seed == 0 ? 0x9E37_79B9_7F4A_7C15 : seed }
+    mutating func next() -> UInt64 {
+        state &+= 0x9E37_79B9_7F4A_7C15
+        var z = state
+        z = (z ^ (z >> 30)) &* 0xBF58_476D_1CE4_E5B9
+        z = (z ^ (z >> 27)) &* 0x94D0_49BB_1331_11EB
+        return z ^ (z >> 31)
+    }
+    mutating func nextInt(bound: Int) -> Int {
+        guard bound > 1 else { return 0 }
+        return Int(next() % UInt64(bound))
+    }
+}

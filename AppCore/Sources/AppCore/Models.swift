@@ -101,6 +101,49 @@ public enum DraftStyle: String, Codable, Sendable, CaseIterable, Identifiable {
         case .prismaticChaos: [.prismatic, .prismatic, .prismatic]
         }
     }
+
+    public var draftConfig: DraftConfig {
+        var d = DraftConfig()
+        d.tierPatterns = [TierPattern(tiers, weight: 1)]
+        return d
+    }
+}
+
+/// Configuration handed from the lobby (or rematch) into a live match.
+public struct MatchSetup: Identifiable, Hashable, Sendable {
+    public let id: UUID
+    public var mode: GameMode
+    public var opponent: BotProfile?
+    public var opponentName: String
+    public var playerName: String
+    public var timeControl: TimeControl
+    public var draftStyle: DraftStyle
+    public var playedWhite: Bool
+    public var seed: UInt64?
+
+    public init(id: UUID = UUID(), mode: GameMode, opponent: BotProfile?, opponentName: String,
+                playerName: String, timeControl: TimeControl, draftStyle: DraftStyle,
+                playedWhite: Bool = true, seed: UInt64? = nil) {
+        self.id = id
+        self.mode = mode
+        self.opponent = opponent
+        self.opponentName = opponentName
+        self.playerName = playerName
+        self.timeControl = timeControl
+        self.draftStyle = draftStyle
+        self.playedWhite = playedWhite
+        self.seed = seed
+    }
+
+    public var humanColor: PlayerColor { playedWhite ? .white : .black }
+    public var opponentColor: PlayerColor { humanColor.opponent }
+
+    /// Returns a fresh rematch setup with a new UUID and randomized seed.
+    public func rematch(swapSides: Bool = false) -> MatchSetup {
+        MatchSetup(mode: mode, opponent: opponent, opponentName: opponentName,
+                   playerName: playerName, timeControl: timeControl, draftStyle: draftStyle,
+                   playedWhite: swapSides ? !playedWhite : playedWhite, seed: nil)
+    }
 }
 
 public struct MatchRecord: Codable, Identifiable, Hashable, Sendable {
