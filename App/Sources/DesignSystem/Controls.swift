@@ -1,0 +1,99 @@
+import SwiftUI
+
+/// Recessed parchment track with a sage capsule that springs to the selected option.
+struct PillSegmented<Option: Hashable>: View {
+    let options: [Option]
+    @Binding var selection: Option
+    var compact = false
+    let title: (Option) -> String
+
+    @Namespace private var ns
+    @Environment(\.hapticsOn) private var hapticsOn
+
+    var body: some View {
+        HStack(spacing: 0) {
+            ForEach(options, id: \.self) { option in
+                let on = option == selection
+                Button {
+                    withAnimation(.spring(response: 0.34, dampingFraction: 0.8)) { selection = option }
+                } label: {
+                    Text(title(option))
+                        .font(.system(size: compact ? 14 : 16, weight: .semibold))
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.75)
+                        .foregroundStyle(on ? Color.white : Color(hex: 0x8A8577))
+                        .padding(.horizontal, 8)
+                        .frame(maxWidth: .infinity)
+                        .frame(height: compact ? 32 : 40)
+                        .background {
+                            if on {
+                                Capsule()
+                                    .fill(Gradients.sageButton)
+                                    .shadow(color: Palette.sage700.opacity(0.32), radius: 4, y: 3)
+                                    .matchedGeometryEffect(id: "selection", in: ns)
+                            }
+                        }
+                        .contentShape(Capsule())
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("seg-\(title(option))")
+                .accessibilityAddTraits(on ? .isSelected : [])
+            }
+        }
+        .padding(4)
+        .background {
+            Capsule()
+                .fill(Palette.track.shadow(.inner(color: Palette.shadow.opacity(0.14), radius: 2, y: 1)))
+                .overlay(Capsule().strokeBorder(Color.white.opacity(0.8), lineWidth: 1).blendMode(.plusLighter).opacity(0.5))
+        }
+        .sensoryFeedback(.selection, trigger: selection) { _, _ in hapticsOn }
+    }
+}
+
+/// Capsule filter / choice chip.
+struct Chip: View {
+    let title: String
+    var systemImage: String? = nil
+    var selected = false
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 6) {
+                if let systemImage {
+                    Image(systemName: systemImage).font(.system(size: 14, weight: .medium))
+                        .foregroundStyle(selected ? Palette.sage700 : Palette.ink2)
+                }
+                Text(title)
+                    .font(.system(size: 15, weight: selected ? .semibold : .medium))
+                    .monospacedDigit()
+            }
+            .foregroundStyle(selected ? Palette.sage900 : Palette.ink)
+            .padding(.horizontal, 15)
+            .frame(height: 38)
+            .background(Capsule().fill(selected ? Palette.sageTint : Color(hex: 0xFCFAF4)))
+            .overlay(Capsule().strokeBorder(selected ? Palette.sage400 : Palette.hairline, lineWidth: selected ? 1.5 : 1))
+            .contentShape(Capsule())
+        }
+        .buttonStyle(.pressable)
+        .accessibilityAddTraits(selected ? .isSelected : [])
+    }
+}
+
+/// Horizontal row that fades out at the trailing edge to hint that it scrolls.
+struct FadingScrollRow<Content: View>: View {
+    var spacing: CGFloat = 8
+    @ViewBuilder var content: Content
+
+    var body: some View {
+        ScrollView(.horizontal) {
+            HStack(spacing: spacing) { content }
+                .padding(.vertical, 2)
+        }
+        .scrollIndicators(.hidden)
+        .contentMargins(.horizontal, 18, for: .scrollContent)
+        .mask(LinearGradient(stops: [.init(color: .black, location: 0), .init(color: .black, location: 0.86),
+                                     .init(color: .black.opacity(0), location: 1)],
+                             startPoint: .leading, endPoint: .trailing))
+    }
+}

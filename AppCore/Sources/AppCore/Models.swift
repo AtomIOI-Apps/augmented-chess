@@ -1,0 +1,241 @@
+import Foundation
+import ChessCore
+
+public enum GameMode: String, Codable, Sendable, CaseIterable, Identifiable {
+    case ranked, casual, duel
+    public var id: String { rawValue }
+    public var title: String {
+        switch self {
+        case .ranked: "Ranked"
+        case .casual: "Casual"
+        case .duel: "Duel"
+        }
+    }
+}
+
+public enum MatchResult: String, Codable, Sendable {
+    case win, loss, draw
+    public var title: String {
+        switch self {
+        case .win: "Victory"
+        case .loss: "Defeat"
+        case .draw: "Draw"
+        }
+    }
+    public var score: Double {
+        switch self {
+        case .win: 1
+        case .loss: 0
+        case .draw: 0.5
+        }
+    }
+}
+
+public enum EndReason: String, Codable, Sendable {
+    case kingCaptured, sixfoldCheck, timeout, resignation, drawAgreed, stalemate, moveLimit
+    public var chip: String {
+        switch self {
+        case .kingCaptured: "KING CAPTURED"
+        case .sixfoldCheck: "SIXFOLD CHECK"
+        case .timeout: "ON TIME"
+        case .resignation: "RESIGNED"
+        case .drawAgreed: "DRAW AGREED"
+        case .stalemate: "STALEMATE"
+        case .moveLimit: "MOVE LIMIT"
+        }
+    }
+}
+
+public struct TimeControl: Codable, Hashable, Sendable, Identifiable {
+    /// Initial minutes; nil means untimed.
+    public var minutes: Int?
+    public var increment: Int
+
+    public init(minutes: Int?, increment: Int) {
+        self.minutes = minutes
+        self.increment = increment
+    }
+
+    public var id: String { label }
+    public var label: String { minutes.map { "\($0)+\(increment)" } ?? "\u{221E}" }
+    public var kind: String {
+        guard let m = minutes else { return "Untimed" }
+        let estimate = m * 60 + increment * 40
+        if estimate < 180 { return "Bullet" }
+        if estimate < 600 { return "Blitz" }
+        return "Rapid"
+    }
+    /// "5+3 Blitz", "Untimed".
+    public var longLabel: String { minutes == nil ? "Untimed" : "\(label) \(kind)" }
+
+    public var clock: ClockConfig? {
+        minutes.map { ClockConfig(initialMs: $0 * 60_000, incrementMs: increment * 1000) }
+    }
+
+    public static let bullet1 = TimeControl(minutes: 1, increment: 0)
+    public static let blitz3 = TimeControl(minutes: 3, increment: 2)
+    public static let blitz5 = TimeControl(minutes: 5, increment: 3)
+    public static let rapid10 = TimeControl(minutes: 10, increment: 0)
+    public static let rapid15 = TimeControl(minutes: 15, increment: 10)
+    public static let untimed = TimeControl(minutes: nil, increment: 0)
+
+    public static let presets: [TimeControl] = [bullet1, blitz3, blitz5, rapid10, rapid15, untimed]
+    public static let ranked = blitz5
+}
+
+/// Tier ladder for the three draft stages.
+public enum DraftStyle: String, Codable, Sendable, CaseIterable, Identifiable {
+    case classic, goldRush, prismaticChaos
+    public var id: String { rawValue }
+    public var title: String {
+        switch self {
+        case .classic: "Classic Ladder"
+        case .goldRush: "Gold Rush"
+        case .prismaticChaos: "Prismatic Chaos"
+        }
+    }
+    public var tiers: [AugmentTier] {
+        switch self {
+        case .classic: [.silver, .gold, .prismatic]
+        case .goldRush: [.gold, .gold, .gold]
+        case .prismaticChaos: [.prismatic, .prismatic, .prismatic]
+        }
+    }
+}
+
+public struct MatchRecord: Codable, Identifiable, Hashable, Sendable {
+    public var id: UUID
+    public var date: Date
+    public var mode: GameMode
+    public var opponentName: String
+    public var opponentBotID: String?
+    public var playedWhite: Bool
+    public var result: MatchResult
+    public var ratingBefore: Int?
+    public var ratingAfter: Int?
+    public var turns: Int
+    public var durationSeconds: Int
+    public var endReason: EndReason
+    public var timeControl: TimeControl
+    public var playerAugments: [String]
+    public var opponentAugments: [String]
+    public var stageTiers: [AugmentTier]
+
+    public init(id: UUID = UUID(), date: Date, mode: GameMode, opponentName: String, opponentBotID: String?,
+                playedWhite: Bool, result: MatchResult, ratingBefore: Int?, ratingAfter: Int?, turns: Int,
+                durationSeconds: Int, endReason: EndReason, timeControl: TimeControl,
+                playerAugments: [String], opponentAugments: [String], stageTiers: [AugmentTier]) {
+        self.id = id
+        self.date = date
+        self.mode = mode
+        self.opponentName = opponentName
+        self.opponentBotID = opponentBotID
+        self.playedWhite = playedWhite
+        self.result = result
+        self.ratingBefore = ratingBefore
+        self.ratingAfter = ratingAfter
+        self.turns = turns
+        self.durationSeconds = durationSeconds
+        self.endReason = endReason
+        self.timeControl = timeControl
+        self.playerAugments = playerAugments
+        self.opponentAugments = opponentAugments
+        self.stageTiers = stageTiers
+    }
+
+    public var ratingDelta: Int? {
+        guard let a = ratingAfter, let b = ratingBefore else { return nil }
+        return a - b
+    }
+
+    /// "Ranked · 12m ago".
+    public func meta(now: Date) -> String { "\(mode.title) · \(Format.relative(date, now: now))" }
+}
+
+public enum BoardView: String, Codable, Sendable, CaseIterable {
+    case threeD, topDown
+    public var title: String { self == .threeD ? "3D" : "Top-down" }
+}
+
+public struct GameSettings: Codable, Equatable, Sendable {
+    public var boardView: BoardView = .threeD
+    public var showLegalMoves = true
+    public var showCoordinates = true
+    public var confirmMoves = false
+    public var autoQueen = true
+    public var soundVolume = 0.7
+    public var haptics = true
+    public var passAndPlayCurtain = true
+    public var turnBoardToPlayer = true
+    public init() {}
+}
+
+public struct PlayerProfile: Codable, Equatable, Sendable {
+    public var name: String
+    public var crest: String
+    public var rating: Int
+    public var peakRating: Int
+    public var xp: Int
+    public var rankedGames: Int
+    public var boardTheme: String
+    public var pieceTheme: String
+    public var settings: GameSettings
+    public var onboarded: Bool
+
+    public init(name: String = "Player", crest: String = "crest-hooded", rating: Int = Elo.startingRating) {
+        self.name = name
+        self.crest = crest
+        self.rating = rating
+        peakRating = rating
+        xp = 0
+        rankedGames = 0
+        boardTheme = BoardTheme.courtyard.rawValue
+        pieceTheme = PieceTheme.classic.rawValue
+        settings = GameSettings()
+        onboarded = false
+    }
+
+    public static let xpPerLevel = 300
+    public var level: Int { 1 + xp / Self.xpPerLevel }
+    public var levelProgress: Double { Double(xp % Self.xpPerLevel) / Double(Self.xpPerLevel) }
+    public var rank: Rank { Rank(rating: rating) }
+
+    public static func xp(for result: MatchResult) -> Int {
+        switch result {
+        case .win: 120
+        case .draw: 70
+        case .loss: 45
+        }
+    }
+}
+
+public enum BoardTheme: String, Codable, Sendable, CaseIterable, Identifiable {
+    case courtyard, porcelain, bamboo
+    public var id: String { rawValue }
+    public var title: String {
+        switch self {
+        case .courtyard: "Sunlit Courtyard"
+        case .porcelain: "Morning Porcelain"
+        case .bamboo: "Bamboo Garden"
+        }
+    }
+    public var blurb: String {
+        switch self {
+        case .courtyard: "Ivory limestone and sage stone in a garden courtyard."
+        case .porcelain: "White marble and blue-grey porcelain in soft window light."
+        case .bamboo: "Honey wood and moss green under rustling bamboo."
+        }
+    }
+    public var asset: String { "theme-\(rawValue)" }
+}
+
+public enum PieceTheme: String, Codable, Sendable, CaseIterable, Identifiable {
+    case classic, boxwood
+    public var id: String { rawValue }
+    public var title: String { self == .classic ? "Ivory & Charcoal" : "Boxwood & Rosewood" }
+}
+
+public enum Crest: String, CaseIterable, Sendable {
+    case hooded = "crest-hooded"
+    public var asset: String { rawValue }
+}

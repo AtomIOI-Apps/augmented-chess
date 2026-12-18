@@ -62,6 +62,9 @@ jobs:
       - name: ChessCore unit tests
         run: swift test --package-path ChessCore
 
+      - name: AppCore unit tests
+        run: swift test --package-path AppCore
+
       - name: Generate Xcode project
         run: xcodegen generate
 
