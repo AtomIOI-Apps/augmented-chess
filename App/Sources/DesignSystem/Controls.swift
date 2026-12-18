@@ -21,7 +21,7 @@ struct PillSegmented<Option: Hashable>: View {
                         .font(.system(size: compact ? 14 : 16, weight: .semibold))
                         .lineLimit(1)
                         .minimumScaleFactor(0.75)
-                        .foregroundStyle(on ? Color.white : Color(hex: 0x8A8577))
+                        .foregroundStyle(on ? Color.white : Palette.ink2)
                         .padding(.horizontal, 8)
                         .frame(maxWidth: .infinity)
                         .frame(height: compact ? 32 : 40)
@@ -54,23 +54,31 @@ struct PillSegmented<Option: Hashable>: View {
 struct Chip: View {
     let title: String
     var systemImage: String? = nil
+    var assetImage: String? = nil
     var selected = false
     let action: () -> Void
 
     var body: some View {
         Button(action: action) {
-            HStack(spacing: 6) {
-                if let systemImage {
-                    Image(systemName: systemImage).font(.system(size: 14, weight: .medium))
+            HStack(spacing: 5) {
+                if let assetImage {
+                    Image(assetImage)
+                        .renderingMode(.template)
+                        .resizable()
+                        .scaledToFit()
+                        .frame(width: 13, height: 13)
+                        .foregroundStyle(selected ? Palette.sage700 : Palette.ink2)
+                } else if let systemImage {
+                    Image(systemName: systemImage).font(.system(size: 13, weight: .medium))
                         .foregroundStyle(selected ? Palette.sage700 : Palette.ink2)
                 }
                 Text(title)
-                    .font(.system(size: 15, weight: selected ? .semibold : .medium))
+                    .font(.system(size: 14, weight: selected ? .semibold : .medium))
                     .monospacedDigit()
             }
             .foregroundStyle(selected ? Palette.sage900 : Palette.ink)
-            .padding(.horizontal, 15)
-            .frame(height: 38)
+            .padding(.horizontal, 12)
+            .frame(height: 34)
             .background(Capsule().fill(selected ? Palette.sageTint : Color(hex: 0xFCFAF4)))
             .overlay(Capsule().strokeBorder(selected ? Palette.sage400 : Palette.hairline, lineWidth: selected ? 1.5 : 1))
             .contentShape(Capsule())
@@ -92,7 +100,7 @@ struct FadingScrollRow<Content: View>: View {
         }
         .scrollIndicators(.hidden)
         .contentMargins(.horizontal, 18, for: .scrollContent)
-        .mask(LinearGradient(stops: [.init(color: .black, location: 0), .init(color: .black, location: 0.86),
+        .mask(LinearGradient(stops: [.init(color: .black, location: 0), .init(color: .black, location: 0.90),
                                      .init(color: .black.opacity(0), location: 1)],
                              startPoint: .leading, endPoint: .trailing))
     }

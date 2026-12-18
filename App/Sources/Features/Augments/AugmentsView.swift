@@ -15,7 +15,7 @@ struct AugmentsView: View {
 
     var body: some View {
         ScrollView {
-            VStack(spacing: 16) {
+            VStack(spacing: 12) {
                 ZStack(alignment: .topTrailing) {
                     ScreenTitle(title: "Augments", subtitle: "\(AugmentLibrary.setName): \(AugmentLibrary.all.count) Cards")
                         .frame(maxWidth: .infinity)
@@ -51,9 +51,12 @@ struct AugmentsView: View {
                 TierFilter(selection: $tier)
                     .padding(.horizontal, 18)
 
-                FadingScrollRow {
+                FadingScrollRow(spacing: 7) {
                     ForEach(AugmentArchetype.chipOrder, id: \.self) { a in
-                        Chip(title: a.title, systemImage: a.symbol, selected: archetype == a) {
+                        Chip(title: a.title,
+                             systemImage: a == .pieceEvolution ? nil : a.symbol,
+                             assetImage: a == .pieceEvolution ? "tab-pawn" : nil,
+                             selected: archetype == a) {
                             withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) {
                                 archetype = archetype == a ? nil : a
                             }
@@ -61,7 +64,7 @@ struct AugmentsView: View {
                     }
                 }
 
-                LazyVGrid(columns: [GridItem(.flexible(), spacing: 14), GridItem(.flexible(), spacing: 14)], spacing: 14) {
+                LazyVGrid(columns: [GridItem(.flexible(), spacing: 12), GridItem(.flexible(), spacing: 12)], spacing: 12) {
                     ForEach(items) { info in
                         Button { detail = info } label: { AugmentCard(info: info) }
                             .buttonStyle(.pressable)
@@ -98,17 +101,19 @@ struct TierFilter: View {
     private let options: [AugmentTier?] = [nil, .silver, .gold, .prismatic]
 
     var body: some View {
-        HStack(spacing: 0) {
+        HStack(spacing: 3) {
             ForEach(options, id: \.self) { option in
                 let on = option == selection
                 Button {
                     withAnimation(.spring(response: 0.34, dampingFraction: 0.8)) { selection = option }
                 } label: {
                     Text(option?.description ?? "All")
-                        .font(.system(size: 16, weight: .semibold))
+                        .font(.system(size: 15.5, weight: .semibold))
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.8)
                         .foregroundStyle(on ? Color.white : ink(option))
                         .frame(maxWidth: .infinity)
-                        .frame(height: 40)
+                        .frame(height: 38)
                         .background {
                             if on {
                                 Capsule().fill(Gradients.sageButton)
@@ -133,10 +138,10 @@ struct TierFilter: View {
 
     private func ink(_ tier: AugmentTier?) -> Color {
         switch tier {
-        case .silver?: Color(hex: 0x9A9EA4)
-        case .gold?: Color(hex: 0xB8914A)
-        case .prismatic?: Color(hex: 0x7C7394)
-        case nil: Color(hex: 0x8A8577)
+        case .silver?: Color(hex: 0x737880)
+        case .gold?: Color(hex: 0x926D2A)
+        case .prismatic?: Color(hex: 0x6B6284)
+        case nil: Palette.ink2
         }
     }
 }

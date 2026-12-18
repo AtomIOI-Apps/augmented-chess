@@ -22,7 +22,7 @@ enum CardTone {
         switch self {
         case .ivory: c = [Color(hex: 0xFEFCF8), Color(hex: 0xF9F5EC)]
         case .gold: c = [Color(hex: 0xFFFBEF), Color(hex: 0xF8ECCD)]
-        case .silver: c = [Color(hex: 0xFBFBFB), Color(hex: 0xEDEEF0)]
+        case .silver: c = [Color(hex: 0xFBFBF9), Color(hex: 0xEFEDEA)]
         case .prismatic: c = [Color(hex: 0xFCF0F7), Color(hex: 0xEEEDFB), Color(hex: 0xE9F6F1), Color(hex: 0xFBF4E4)]
         case .sage: c = [Color(hex: 0xF5F9F3), Color(hex: 0xE5EEE3)]
         }
@@ -33,7 +33,7 @@ enum CardTone {
         switch self {
         case .ivory: Palette.hairline
         case .gold: Color(hex: 0xDFC27F)
-        case .silver: Color(hex: 0xD3D7DB)
+        case .silver: Color(hex: 0xD6D2C9)
         case .prismatic: Color(hex: 0xE1D6EC)
         case .sage: Color(hex: 0xB9CBB9)
         }
@@ -76,13 +76,34 @@ extension View {
     /// Fades content into the parchment under the status bar on screens without a nav bar.
     func statusBarFade() -> some View {
         overlay(alignment: .top) {
-            GeometryReader { g in
-                LinearGradient(colors: [Palette.parchmentTop, Palette.parchmentTop.opacity(0)],
-                               startPoint: .top, endPoint: .bottom)
-                    .frame(height: g.safeAreaInsets.top + 14)
-                    .ignoresSafeArea(edges: .top)
-            }
-            .allowsHitTesting(false)
+            Color.clear
+                .frame(height: 24)
+                .background(
+                    LinearGradient(stops: [
+                        .init(color: Palette.parchmentTop, location: 0),
+                        .init(color: Palette.parchmentTop.opacity(0.96), location: 0.72),
+                        .init(color: Palette.parchmentTop.opacity(0), location: 1),
+                    ], startPoint: .top, endPoint: .bottom),
+                    ignoresSafeAreaEdges: .top
+                )
+                .allowsHitTesting(false)
+        }
+    }
+
+    /// Fades scrolled content into the parchment behind and below the floating tab bar.
+    func bottomBarFade() -> some View {
+        overlay(alignment: .bottom) {
+            Color.clear
+                .frame(height: 26)
+                .background(
+                    LinearGradient(stops: [
+                        .init(color: Palette.parchmentDeep.opacity(0), location: 0),
+                        .init(color: Palette.parchmentDeep.opacity(0.94), location: 0.30),
+                        .init(color: Palette.parchmentDeep, location: 1),
+                    ], startPoint: .top, endPoint: .bottom),
+                    ignoresSafeAreaEdges: .bottom
+                )
+                .allowsHitTesting(false)
         }
     }
 }

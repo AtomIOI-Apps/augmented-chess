@@ -79,7 +79,7 @@ struct MatchRadar: View {
             let t = context.date.timeIntervalSinceReferenceDate
             ZStack {
                 Circle()
-                    .fill(RadialGradient(colors: [Palette.sage400.opacity(0.42), Palette.sage400.opacity(0.12), .clear],
+                    .fill(RadialGradient(colors: [Palette.sage400.opacity(0.58), Palette.sage400.opacity(0.16), .clear],
                                          center: .center, startRadius: 60, endRadius: 200))
                 ForEach(0..<4, id: \.self) { i in
                     Circle()
@@ -96,11 +96,11 @@ struct MatchRadar: View {
                         .frame(width: 170 + phase * 230, height: 170 + phase * 230)
                 }
                 Circle()
-                    .fill(AngularGradient(colors: [Palette.goldPale.opacity(0), Palette.goldPale.opacity(0.42), Palette.goldPale.opacity(0)],
+                    .fill(AngularGradient(colors: [Palette.goldPale.opacity(0), Palette.goldPale.opacity(0.28), Palette.goldPale.opacity(0)],
                                           center: .center, startAngle: .degrees(0), endAngle: .degrees(80)))
                     .frame(width: 370, height: 370)
+                    .blur(radius: 16)
                     .rotationEffect(.degrees(t * 48))
-                    .blendMode(.plusLighter)
                 Image("knight-medallion")
                     .resizable()
                     .frame(width: 168, height: 168)

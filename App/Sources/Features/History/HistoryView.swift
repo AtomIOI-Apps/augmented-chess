@@ -8,6 +8,9 @@ struct HistoryView: View {
     @Binding var tab: AppTab
     @Environment(AppStore.self) private var store
     @State private var filter: HistoryFilter = .all
+    @State private var searching = false
+    @State private var query = ""
+    @FocusState private var searchFocused: Bool
 
     enum HistoryFilter: String, CaseIterable, Hashable {
         case all, ranked, casual, duel
@@ -22,15 +25,51 @@ struct HistoryView: View {
         }
     }
 
+    private func matchesQuery(_ m: MatchRecord) -> Bool {
+        let q = query.trimmingCharacters(in: .whitespaces).lowercased()
+        guard !q.isEmpty else { return true }
+        if m.opponentName.lowercased().contains(q) { return true }
+        return m.playerAugments.contains { AugmentLibrary.info($0)?.name.lowercased().contains(q) == true }
+    }
+
     var body: some View {
         let stats = store.stats
         let now = store.now()
-        let shown = store.matches.filter { filter.mode == nil || $0.mode == filter.mode }
+        let shown = store.matches.filter { (filter.mode == nil || $0.mode == filter.mode) && matchesQuery($0) }
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 0, pinnedViews: []) {
-                ScreenTitle(title: "History")
-                    .frame(maxWidth: .infinity)
-                    .padding(.bottom, 14)
+                ZStack(alignment: .topTrailing) {
+                    ScreenTitle(title: "History")
+                        .frame(maxWidth: .infinity)
+                    if !store.matches.isEmpty {
+                        GlassIconButton(systemImage: searching ? "xmark" : "magnifyingglass") {
+                            withAnimation(.spring(response: 0.35, dampingFraction: 0.8)) {
+                                searching.toggle()
+                                if !searching { query = "" }
+                            }
+                            searchFocused = searching
+                        }
+                        .padding(.top, 18)
+                        .accessibilityLabel(searching ? "Close search" : "Search matches")
+                    }
+                }
+                .padding(.bottom, 14)
+
+                if searching {
+                    HStack(spacing: 8) {
+                        Image(systemName: "magnifyingglass").foregroundStyle(Palette.ink3)
+                        TextField("Search opponent or augment", text: $query)
+                            .focused($searchFocused)
+                            .submitLabel(.search)
+                            .autocorrectionDisabled()
+                    }
+                    .padding(.horizontal, 16)
+                    .frame(height: 44)
+                    .background(Capsule().fill(Palette.field))
+                    .overlay(Capsule().strokeBorder(Palette.hairline, lineWidth: 1))
+                    .padding(.bottom, 12)
+                    .transition(.move(edge: .top).combined(with: .opacity))
+                }
 
                 if store.matches.isEmpty {
                     EmptyHistory { tab = .play }
@@ -57,6 +96,7 @@ struct HistoryView: View {
             .animation(.spring(response: 0.4, dampingFraction: 0.86), value: filter)
         }
         .scrollIndicators(.hidden)
+        .scrollDismissesKeyboard(.immediately)
         .rootScreen()
     }
 
@@ -99,7 +139,7 @@ struct CareerCard: View {
             HStack(spacing: 0) {
                 column("Record", Text(stats.record))
                 divider
-                column("Best Streak", Text("\(stats.bestStreak) ") + Text(Image(systemName: "flame.fill")).foregroundStyle(Color(hex: 0xE8A44A)))
+                column("Best Streak", Text("\(stats.bestStreak) ") + Text(Image(systemName: "flame.fill")).font(.system(size: 15, weight: .medium)).foregroundStyle(Palette.gold).baselineOffset(1))
                 divider
                 column("Peak", Text(Format.grouped(stats.peakRating)))
             }
@@ -134,23 +174,37 @@ struct RatingSparkline: View {
     let points: [CareerStats.RatingPoint]
     @State private var drawn = false
 
+    private var sampled: [Int] {
+        let raw = points.map(\.rating)
+        guard raw.count > 14 else { return raw }
+        let target = 14
+        return (0..<target).map { i in
+            let pos = Double(i) * Double(raw.count - 1) / Double(target - 1)
+            let lo = Int(pos.rounded(.down))
+            let hi = min(raw.count - 1, lo + 1)
+            let frac = pos - Double(lo)
+            return Int((Double(raw[lo]) * (1 - frac) + Double(raw[hi]) * frac).rounded())
+        }
+    }
+
     var body: some View {
-        let lo = (points.map(\.rating).min() ?? 0) - 8
-        let hi = (points.map(\.rating).max() ?? 0) + 8
+        let values = sampled
+        let lo = (values.min() ?? 0) - 10
+        let hi = (values.max() ?? 0) + 10
         Chart {
-            ForEach(Array(points.enumerated()), id: \.offset) { _, p in
-                AreaMark(x: .value("Date", p.date), yStart: .value("Floor", lo), yEnd: .value("Elo", drawn ? p.rating : lo))
+            ForEach(Array(values.enumerated()), id: \.offset) { i, rating in
+                AreaMark(x: .value("Match", i), yStart: .value("Floor", lo), yEnd: .value("Elo", drawn ? rating : lo))
                     .foregroundStyle(LinearGradient(colors: [Palette.sage500.opacity(0.28), Palette.sage500.opacity(0)],
                                                     startPoint: .top, endPoint: .bottom))
-                    .interpolationMethod(.catmullRom)
-                LineMark(x: .value("Date", p.date), y: .value("Elo", drawn ? p.rating : lo))
+                    .interpolationMethod(.monotone)
+                LineMark(x: .value("Match", i), y: .value("Elo", drawn ? rating : lo))
                     .foregroundStyle(Palette.sage600)
-                    .lineStyle(StrokeStyle(lineWidth: 2.2, lineCap: .round, lineJoin: .round))
-                    .interpolationMethod(.catmullRom)
+                    .lineStyle(StrokeStyle(lineWidth: 1.8, lineCap: .round, lineJoin: .round))
+                    .interpolationMethod(.monotone)
             }
-            if let last = points.last {
-                PointMark(x: .value("Date", last.date), y: .value("Elo", drawn ? last.rating : lo))
-                    .symbolSize(70)
+            if let last = values.last {
+                PointMark(x: .value("Match", values.count - 1), y: .value("Elo", drawn ? last : lo))
+                    .symbolSize(64)
                     .foregroundStyle(Palette.goldLight)
             }
         }

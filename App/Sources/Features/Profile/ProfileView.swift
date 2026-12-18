@@ -14,53 +14,55 @@ struct ProfileView: View {
         let stats = store.stats
         ScrollView {
             VStack(spacing: 0) {
-                ZStack(alignment: .topTrailing) {
+                ZStack(alignment: .trailing) {
                     Wordmark(size: 20)
                         .frame(maxWidth: .infinity)
-                        .padding(.top, 14)
                     NavigationLink(value: Route.settings) { GlassIcon(systemImage: "gearshape") }
                         .buttonStyle(.pressable)
                         .accessibilityLabel("Settings")
                         .accessibilityIdentifier("profileSettings")
                 }
+                .padding(.top, 12)
                 .padding(.horizontal, 18)
 
                 ZStack {
-                    LaurelWreath().frame(width: 230, height: 210)
-                    Avatar(profile: profile, size: 118, ring: 5)
-                        .offset(y: -4)
+                    LaurelWreath().frame(width: 152, height: 138)
+                    Avatar(profile: profile, size: 82, ring: 4)
+                        .offset(y: -3)
                 }
-                .overlay(alignment: .bottom) { LevelPill(level: profile.level, size: 14).offset(y: -12) }
-                .padding(.top, 10)
+                .overlay(alignment: .bottom) { LevelPill(level: profile.level, size: 12).offset(y: -8) }
+                .padding(.top, 6)
 
                 Text(profile.name)
-                    .font(Typo.title(34))
+                    .font(Typo.title(26))
                     .foregroundStyle(Palette.sage900)
                     .padding(.top, 2)
-                HStack(spacing: 8) {
-                    RankBadge(rank: profile.rank, size: 24)
+                HStack(spacing: 7) {
+                    RankBadge(rank: profile.rank, size: 22)
                     Text("\(profile.rank.title) · \(Format.grouped(profile.rating)) Elo").monospacedDigit()
                 }
-                .font(.system(size: 16, weight: .medium))
+                .font(.system(size: 15, weight: .medium))
                 .foregroundStyle(Palette.ink)
-                .padding(.horizontal, 16)
-                .frame(height: 38)
+                .padding(.horizontal, 14)
+                .frame(height: 34)
                 .background(Capsule().fill(Palette.goldTint))
                 .overlay(Capsule().strokeBorder(Gradients.goldRim, lineWidth: 1.4))
-                .padding(.top, 8)
+                .padding(.top, 6)
 
                 StatsStrip(stats: stats)
                     .padding(.horizontal, 18)
-                    .padding(.top, 22)
+                    .padding(.top, 16)
 
                 SectionHeader(title: "Board & Piece Themes") {
                     NavigationLink("View All", value: Route.themes)
-                        .font(.system(size: 16))
-                        .foregroundStyle(Color(hex: 0x7B897A))
+                        .font(.system(size: 16, weight: .medium))
+                        .foregroundStyle(Palette.sage600)
+                        .frame(minHeight: 44)
+                        .contentShape(Rectangle())
                 }
                 .padding(.horizontal, 18)
-                .padding(.top, 22)
-                .padding(.bottom, 10)
+                .padding(.top, 14)
+                .padding(.bottom, 6)
 
                 ScrollView(.horizontal) {
                     HStack(spacing: 14) {
@@ -98,8 +100,8 @@ struct ProfileView: View {
                 if !store.matches.isEmpty {
                     SectionHeader("Recent Matches")
                         .padding(.horizontal, 18)
-                        .padding(.top, 22)
-                        .padding(.bottom, 10)
+                        .padding(.top, 16)
+                        .padding(.bottom, 8)
                     VStack(spacing: 12) {
                         ForEach(store.matches.prefix(4)) { m in MatchRow(match: m, now: store.now()) }
                     }
@@ -134,16 +136,17 @@ struct StatsStrip: View {
             divider
             cell("Top Augment") {
                 if let id = stats.topAugment, let info = AugmentLibrary.info(id) {
-                    HStack(spacing: 5) {
-                        AugmentArt(info: info).frame(width: 22, height: 22)
-                        Text(info.name).lineLimit(1).minimumScaleFactor(0.65)
+                    HStack(spacing: 4) {
+                        AugmentArt(info: info).frame(width: 20, height: 20)
+                        Text(info.name)
+                            .font(.system(size: 16, weight: .semibold))
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.6)
                     }
                 } else {
                     Text("\u{2014}")
                 }
             }
-            .frame(maxWidth: .infinity)
-            .layoutPriority(1)
         }
         .padding(.vertical, 14)
         .padding(.horizontal, 6)
@@ -154,9 +157,19 @@ struct StatsStrip: View {
 
     private func cell<V: View>(_ title: String, @ViewBuilder value: () -> V) -> some View {
         VStack(spacing: 5) {
-            Text(title).font(.system(size: 14)).foregroundStyle(Palette.ink2)
-            value().font(.system(size: 19, weight: .semibold)).monospacedDigit().foregroundStyle(Palette.ink)
+            Text(title)
+                .font(.system(size: 13.5))
+                .foregroundStyle(Palette.ink2)
+                .lineLimit(1)
+                .minimumScaleFactor(0.75)
+            value()
+                .font(.system(size: 19, weight: .semibold))
+                .monospacedDigit()
+                .foregroundStyle(Palette.ink)
+                .lineLimit(1)
+                .minimumScaleFactor(0.75)
         }
+        .padding(.horizontal, 4)
         .frame(maxWidth: .infinity)
     }
 }
@@ -164,7 +177,7 @@ struct StatsStrip: View {
 struct ThemeCard: View {
     let theme: BoardTheme
     let equipped: Bool
-    var width: CGFloat = 174
+    var width: CGFloat = 160
 
     var body: some View {
         VStack(spacing: 0) {
@@ -193,7 +206,7 @@ struct ThemeCard: View {
                 .foregroundStyle(Palette.ink)
                 .lineLimit(1)
                 .minimumScaleFactor(0.8)
-                .padding(.top, equipped ? 12 : 4)
+                .padding(.top, 12)
                 .padding(.bottom, 14)
         }
         .frame(width: width)

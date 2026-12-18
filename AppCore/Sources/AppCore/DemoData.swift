@@ -4,6 +4,11 @@ import ChessCore
 /// Deterministic sample career used for screenshots and previews (`-demo` launch argument).
 /// Matches the mockups: Rowan, Gold II · 1,438, Lv. 14, 42 matches (24–15–3).
 public enum DemoData {
+    /// Mid-afternoon anchor so 12m/1h ago stay in Today and 21h/26h ago stay in Yesterday.
+    public static var defaultNow: Date {
+        Calendar.current.date(bySettingHour: 15, minute: 30, second: 0, of: Date()) ?? Date()
+    }
+
     public static func profile() -> PlayerProfile {
         var p = PlayerProfile(name: "Rowan", crest: Crest.hooded.asset, rating: 1438)
         p.peakRating = 1452

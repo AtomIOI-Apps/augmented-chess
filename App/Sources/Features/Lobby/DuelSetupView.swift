@@ -48,10 +48,10 @@ struct DuelSetupView: View {
                 .padding(16)
                 .cardSurface()
                 .padding(.horizontal, 18)
-                .padding(.top, 16)
+                .padding(.top, 12)
 
                 Text("Time Control").font(Typo.section).foregroundStyle(Palette.sage900)
-                    .padding(.horizontal, 18).padding(.top, 22).padding(.bottom, 10)
+                    .padding(.horizontal, 18).padding(.top, 16).padding(.bottom, 8)
                 HStack(spacing: 8) {
                     ForEach(choices) { tc in
                         Chip(title: tc.minutes == nil ? "Untimed" : tc.label, selected: tc == timeControl) {
@@ -70,8 +70,8 @@ struct DuelSetupView: View {
                 }
                 .cardSurface()
                 .padding(.horizontal, 18)
-                .padding(.top, 20)
-                .padding(.bottom, 24)
+                .padding(.top, 14)
+                .padding(.bottom, 18)
             }
         }
         .scrollIndicators(.hidden)
@@ -93,21 +93,21 @@ struct DuelSetupView: View {
 
     private func nameRow(white: Bool, text: Binding<String>, placeholder: String) -> some View {
         HStack(spacing: 12) {
-            Text(white ? "\u{2654}" : "\u{265A}\u{FE0E}")
-                .font(.system(size: 20))
+            Text(white ? "\u{2654}\u{FE0E}" : "\u{265A}\u{FE0E}")
+                .font(.system(size: 25, weight: .medium))
                 .foregroundStyle(white ? Palette.ink : Color(hex: 0xF3EEE2))
-                .frame(width: 32, height: 32)
-                .background(RoundedRectangle(cornerRadius: 9, style: .continuous).fill(white ? Color(hex: 0xFBF6EA) : Color(hex: 0x3A3833)))
-                .overlay(RoundedRectangle(cornerRadius: 9, style: .continuous).strokeBorder(Palette.hairline, lineWidth: white ? 1 : 0))
+                .frame(width: 34, height: 34)
+                .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(white ? Color(hex: 0xFBF6EA) : Color(hex: 0x3A3833)))
+                .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(Palette.hairline, lineWidth: white ? 1 : 0))
             HStack {
-                TextField(placeholder, text: text)
+                TextField("", text: text, prompt: Text(placeholder).foregroundStyle(Palette.ink2.opacity(0.75)))
                     .font(.system(size: 17))
                     .foregroundStyle(Palette.ink)
                     .textInputAutocapitalization(.words)
                     .autocorrectionDisabled()
                     .submitLabel(.done)
                     .focused($focused)
-                Image(systemName: "pencil").foregroundStyle(Palette.ink3)
+                Image(systemName: "pencil").foregroundStyle(Palette.ink2.opacity(0.7))
             }
             .padding(.horizontal, 14)
             .frame(height: 48)

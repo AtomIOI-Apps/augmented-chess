@@ -23,26 +23,34 @@ struct CasualSetupView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
                 label("Opponent", trailing: "\(BotRoster.all.count) bots")
-                ScrollView(.horizontal) {
-                    HStack(spacing: 12) {
-                        ForEach(BotRoster.all) { b in
-                            Button {
-                                withAnimation(.spring(response: 0.35, dampingFraction: 0.75)) { botID = b.id }
-                            } label: {
-                                BotCard(bot: b, selected: b.id == botID)
+                ScrollViewReader { proxy in
+                    ScrollView(.horizontal) {
+                        HStack(spacing: 12) {
+                            ForEach(BotRoster.all) { b in
+                                Button {
+                                    withAnimation(.spring(response: 0.35, dampingFraction: 0.75)) {
+                                        botID = b.id
+                                        proxy.scrollTo(b.id, anchor: .center)
+                                    }
+                                } label: {
+                                    BotCard(bot: b, selected: b.id == botID)
+                                }
+                                .buttonStyle(.pressable)
+                                .id(b.id)
+                                .accessibilityIdentifier("bot-\(b.id)")
                             }
-                            .buttonStyle(.pressable)
-                            .accessibilityIdentifier("bot-\(b.id)")
                         }
+                        .padding(.vertical, 8)
+                        .scrollTargetLayout()
                     }
-                    .padding(.vertical, 12)
-                    .scrollTargetLayout()
+                    .scrollIndicators(.hidden)
+                    .scrollTargetBehavior(.viewAligned)
+                    .contentMargins(.horizontal, 18, for: .scrollContent)
+                    .scrollPosition(id: $botID, anchor: .center)
+                    .sensoryFeedback(.selection, trigger: botID)
+                    .onAppear { proxy.scrollTo(botID ?? "elena", anchor: .center) }
+                    .task { proxy.scrollTo(botID ?? "elena", anchor: .center) }
                 }
-                .scrollIndicators(.hidden)
-                .scrollTargetBehavior(.viewAligned)
-                .contentMargins(.horizontal, 18, for: .scrollContent)
-                .scrollPosition(id: $botID, anchor: .center)
-                .sensoryFeedback(.selection, trigger: botID)
 
                 label("Time Control", trailing: timeControl.kind)
                 FadingScrollRow {
@@ -67,7 +75,7 @@ struct CasualSetupView: View {
                                 HStack(spacing: 3) { ForEach(Array(style.tiers.enumerated()), id: \.offset) { _, t in TierGem(tier: t, size: 18) } }
                             }
                             .padding(.horizontal, 16)
-                            .frame(height: 52)
+                            .frame(height: 44)
                             .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
@@ -79,7 +87,7 @@ struct CasualSetupView: View {
                 label("Play As", trailing: nil)
                 PillSegmented(options: SideChoice.allCases, selection: $side, compact: true) { $0.title }
                     .padding(.horizontal, 18)
-                    .padding(.bottom, 24)
+                    .padding(.bottom, 16)
             }
         }
         .scrollIndicators(.hidden)
@@ -101,8 +109,8 @@ struct CasualSetupView: View {
             if let trailing { Text(trailing).font(.subheadline).foregroundStyle(Palette.ink2) }
         }
         .padding(.horizontal, 18)
-        .padding(.top, 20)
-        .padding(.bottom, 8)
+        .padding(.top, 14)
+        .padding(.bottom, 6)
     }
 }
 
@@ -131,7 +139,7 @@ struct BotCard: View {
             Text(Format.grouped(bot.rating)).font(.system(size: 13)).monospacedDigit().foregroundStyle(Palette.ink2)
             StrengthPips(filled: bot.strength)
         }
-        .padding(.vertical, 12)
+        .padding(.vertical, 9)
         .frame(width: 112)
         .cardSurface(selected ? .gold : .ivory, radius: 20, highlighted: selected)
         .overlay(alignment: .topTrailing) {

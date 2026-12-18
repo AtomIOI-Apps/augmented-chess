@@ -2,7 +2,7 @@ import SwiftUI
 import AppCore
 import ChessCore
 
-/// S10: augment detail as a native sheet (medium and large detents).
+/// S10: augment detail as a native sheet.
 struct AugmentDetailSheet: View {
     let info: AugmentInfo
     @Environment(AppStore.self) private var store
@@ -15,15 +15,15 @@ struct AugmentDetailSheet: View {
                 ZStack {
                     Circle()
                         .fill(RadialGradient(colors: [glowColor.opacity(0.75), glowColor.opacity(0)], center: .center,
-                                             startRadius: 10, endRadius: 120))
-                        .frame(width: 240, height: 240)
+                                             startRadius: 10, endRadius: 110))
+                        .frame(width: 220, height: 220)
                         .scaleEffect(glow ? 1.06 : 0.94)
                     AugmentArt(info: info)
-                        .frame(width: 168, height: 156)
+                        .frame(width: 156, height: 146)
                         .offset(y: glow ? -3 : 3)
                 }
-                .frame(height: 200)
-                .padding(.top, 18)
+                .frame(height: 180)
+                .padding(.top, 14)
 
                 TierBadge(tier: info.tier)
                 Text(info.name)
@@ -31,10 +31,13 @@ struct AugmentDetailSheet: View {
                     .foregroundStyle(Palette.titleInk)
                     .multilineTextAlignment(.center)
                     .accessibilityIdentifier("detailTitle")
-                Label(info.archetype.title, systemImage: info.archetype.symbol)
-                    .labelStyle(ButtonLabelStyle(iconColor: Palette.ink3))
-                    .font(.subheadline)
-                    .foregroundStyle(Palette.ink2)
+                HStack(spacing: 6) {
+                    ArchetypeIcon(archetype: info.archetype, size: 14)
+                        .foregroundStyle(Palette.ink2)
+                    Text(info.archetype.title)
+                }
+                .font(.subheadline)
+                .foregroundStyle(Palette.ink2)
                 Text(info.rules)
                     .font(.system(size: 17))
                     .foregroundStyle(Color(hex: 0x3D392F))
@@ -71,7 +74,7 @@ struct AugmentDetailSheet: View {
                 .accessibilityLabel("Close")
                 .accessibilityIdentifier("closeSheet")
         }
-        .presentationDetents([.medium, .large])
+        .presentationDetents([.large])
         .presentationDragIndicator(.visible)
         .presentationBackground(Palette.parchment)
         .presentationCornerRadius(34)

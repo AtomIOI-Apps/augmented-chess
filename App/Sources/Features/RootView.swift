@@ -30,10 +30,10 @@ struct RootView: View {
             Tab("Augments", image: "tab-augments", value: AppTab.augments) {
                 NavigationStack { AugmentsView().appRoutes() }
             }
-            Tab("History", systemImage: "clock.arrow.circlepath", value: AppTab.history) {
+            Tab("History", image: "tab-history", value: AppTab.history) {
                 NavigationStack { HistoryView(tab: $tab).appRoutes() }
             }
-            Tab("Profile", systemImage: "person.crop.circle", value: AppTab.profile) {
+            Tab("Profile", image: "tab-profile", value: AppTab.profile) {
                 NavigationStack { ProfileView().appRoutes() }
             }
         }
@@ -58,6 +58,7 @@ extension View {
         toolbar(.hidden, for: .navigationBar)
             .background(ParchmentBackground())
             .statusBarFade()
+            .bottomBarFade()
     }
 
     /// Pushed screen chrome: native glass back button, crowned title, parchment ground.

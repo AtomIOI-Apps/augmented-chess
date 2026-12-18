@@ -94,7 +94,7 @@ enum Typo {
 
 extension View {
     /// Small uppercase caption ("RANKED · SEASON 1").
-    func capsStyle(_ color: Color = Palette.ink3) -> some View {
+    func capsStyle(_ color: Color = Palette.ink2) -> some View {
         font(Typo.caps).tracking(1.1).textCase(.uppercase).foregroundStyle(color)
     }
 }

@@ -96,11 +96,11 @@ struct InfoChip: View {
     var body: some View {
         Label(text, systemImage: systemImage)
             .labelStyle(ButtonLabelStyle(iconColor: Palette.ink2))
-            .font(.system(size: 16))
+            .font(.system(size: 14))
             .monospacedDigit()
             .foregroundStyle(Palette.ink)
-            .padding(.horizontal, 16)
-            .frame(height: 42)
+            .padding(.horizontal, 14)
+            .frame(height: 38)
             .background(Capsule().fill(Color(hex: 0xFCFAF6)))
             .overlay(Capsule().strokeBorder(Color.white, lineWidth: 1))
             .shadow(color: Palette.shadow.opacity(0.1), radius: 8, y: 4)
@@ -116,11 +116,11 @@ struct PinnedAction<Label: View>: View {
         Button(action: action) { label }
             .buttonStyle(.primary)
             .padding(.horizontal, 18)
-            .padding(.top, 26)
+            .padding(.top, 38)
             .padding(.bottom, 8)
             .background {
                 LinearGradient(stops: [.init(color: Palette.parchmentDeep.opacity(0), location: 0),
-                                       .init(color: Palette.parchmentDeep.opacity(0.94), location: 0.4),
+                                       .init(color: Palette.parchmentDeep, location: 0.45),
                                        .init(color: Palette.parchmentDeep, location: 1)],
                                startPoint: .top, endPoint: .bottom)
                     .ignoresSafeArea()

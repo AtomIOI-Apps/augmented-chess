@@ -26,10 +26,17 @@ struct PlayHomeView: View {
                 }
                 .buttonStyle(.pressable)
 
+                LadderCard(profile: profile)
+
                 SectionHeader(title: "Augment Spotlight") {
-                    Button("All \(AugmentLibrary.all.count)") { tab = .augments }
-                        .font(.system(size: 16))
-                        .foregroundStyle(Color(hex: 0x7B897A))
+                    Button { tab = .augments } label: {
+                        Text("All \(AugmentLibrary.all.count)")
+                            .frame(minHeight: 44)
+                            .padding(.leading, 12)
+                            .contentShape(Rectangle())
+                    }
+                    .font(.system(size: 16, weight: .medium))
+                    .foregroundStyle(Palette.sage600)
                 }
                 .padding(.top, 8)
 
@@ -132,19 +139,18 @@ struct ModeTile: View {
     let tone: CardTone
 
     var body: some View {
-        HStack(spacing: 11) {
+        HStack(spacing: 10) {
             Image(icon)
                 .renderingMode(.template)
                 .foregroundStyle(tone == .gold ? Palette.goldDeep : Palette.sage600)
-                .frame(width: 46, height: 46)
+                .frame(width: 42, height: 42)
                 .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(tone == .gold ? Palette.goldTint : Palette.sageTint))
                 .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(Palette.hairline, lineWidth: 1))
             VStack(alignment: .leading, spacing: 2) {
                 Text(title)
-                    .font(.system(size: 17, weight: .semibold))
+                    .font(.system(size: 16, weight: .semibold))
                     .foregroundStyle(Palette.ink)
                     .lineLimit(1)
-                    .minimumScaleFactor(0.8)
                 Text(subtitle)
                     .font(.footnote)
                     .foregroundStyle(Palette.ink2)
@@ -155,6 +161,67 @@ struct ModeTile: View {
         .padding(12)
         .frame(maxWidth: .infinity)
         .cardSurface()
+    }
+}
+
+/// Where you sit on the bot ladder: the bot just below you, you, the bot just above.
+struct LadderCard: View {
+    let profile: PlayerProfile
+
+    var body: some View {
+        let below = BotRoster.all.last { $0.rating <= profile.rating }
+        let above = BotRoster.all.first { $0.rating > profile.rating }
+        VStack(alignment: .leading, spacing: 12) {
+            HStack {
+                Text("Your Ladder").capsStyle()
+                Spacer()
+                if let above {
+                    Text("\(Format.grouped(above.rating - profile.rating)) to catch \(above.name)")
+                        .font(.footnote).monospacedDigit().foregroundStyle(Palette.ink2)
+                } else {
+                    Text("Top of the ladder").font(.footnote).foregroundStyle(Palette.ink2)
+                }
+            }
+            HStack(spacing: 0) {
+                rung(below.map { Avatar(bot: $0, size: 38, ring: 2) }, name: below?.name, rating: below?.rating, dim: true)
+                connector
+                VStack(spacing: 4) {
+                    Avatar(profile: profile, size: 48, ring: 3)
+                    Text("You").font(.system(size: 14, weight: .semibold)).foregroundStyle(Palette.sage900)
+                    Text(Format.grouped(profile.rating)).font(.caption).monospacedDigit().foregroundStyle(Palette.ink2)
+                }
+                .frame(maxWidth: .infinity)
+                connector
+                rung(above.map { Avatar(bot: $0, size: 38, ring: 2) }, name: above?.name, rating: above?.rating, dim: false)
+            }
+        }
+        .padding(16)
+        .cardSurface()
+        .accessibilityElement(children: .combine)
+    }
+
+    private var connector: some View {
+        Path { p in p.move(to: .zero); p.addLine(to: CGPoint(x: 400, y: 0)) }
+            .stroke(Palette.goldRim, style: StrokeStyle(lineWidth: 1.5, dash: [4, 4]))
+            .frame(width: 34, height: 1)
+            .clipped()
+            .offset(y: -14)
+    }
+
+    @ViewBuilder
+    private func rung(_ avatar: Avatar?, name: String?, rating: Int?, dim: Bool) -> some View {
+        VStack(spacing: 4) {
+            if let avatar, let name, let rating {
+                avatar.opacity(dim ? 0.75 : 1)
+                Text(name).font(.system(size: 13, weight: .medium)).foregroundStyle(Palette.ink).lineLimit(1)
+                Text(Format.grouped(rating)).font(.caption).monospacedDigit().foregroundStyle(Palette.ink2)
+            } else {
+                Image(systemName: "crown.fill").font(.system(size: 22)).foregroundStyle(Gradients.gold)
+                    .frame(width: 42, height: 42)
+                Text("Crown").font(.system(size: 13, weight: .medium)).foregroundStyle(Palette.ink)
+            }
+        }
+        .frame(maxWidth: .infinity)
     }
 }
 

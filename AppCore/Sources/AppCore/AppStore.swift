@@ -43,7 +43,7 @@ public final class AppStore {
     }
 
     /// In-memory store filled with sample history (screenshots, previews).
-    public static func demo(now: Date = Date()) -> AppStore {
+    public static func demo(now: Date = DemoData.defaultNow) -> AppStore {
         let s = AppStore(fileURL: nil)
         s.now = { now }
         s.isDemo = true

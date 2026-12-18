@@ -22,8 +22,8 @@ struct TierBadge: View {
     private var ink: Color {
         switch tier {
         case .silver: Palette.silverInk
-        case .gold: Color(hex: 0x8A682C)
-        case .prismatic: Color(hex: 0x6C6A86)
+        case .gold: Palette.goldInk
+        case .prismatic: Color(hex: 0x5E5B7A)
         }
     }
 

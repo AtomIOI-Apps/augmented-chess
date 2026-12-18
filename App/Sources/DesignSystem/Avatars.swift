@@ -125,7 +125,7 @@ struct RatingBar: View {
                 Capsule().fill(Palette.track.shadow(.inner(color: Palette.shadow.opacity(0.16), radius: 1.5, y: 1)))
                 Capsule()
                     .fill(Gradients.rating)
-                    .overlay(Capsule().fill(LinearGradient(colors: [.white.opacity(0.35), .clear], startPoint: .top, endPoint: .bottom)))
+                    .overlay(Capsule().fill(LinearGradient(colors: [.white.opacity(0.18), .clear], startPoint: .top, endPoint: .bottom)))
                     .frame(width: max(height, g.size.width * (shown ? min(1, max(0, progress)) : 0)))
             }
         }

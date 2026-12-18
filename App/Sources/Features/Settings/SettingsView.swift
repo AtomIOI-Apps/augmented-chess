@@ -2,61 +2,85 @@ import SwiftUI
 import AppCore
 import ChessCore
 
-/// S8: native grouped list in the Crownforge palette.
+/// S8: grouped cards in the Crownforge palette.
 struct SettingsView: View {
     @Environment(AppStore.self) private var store
     @State private var name = ""
 
     var body: some View {
-        List {
-            Section {
-                NavigationLink(value: Route.themes) {
-                    row("Theme", icon: "square.grid.3x3.fill", tile: Palette.sage500) {
-                        Text(BoardTheme(rawValue: store.profile.boardTheme)?.title ?? "").foregroundStyle(Palette.ink2)
+        ScrollView {
+            VStack(alignment: .leading, spacing: 20) {
+                section("Board") {
+                    NavigationLink(value: Route.themes) {
+                        row("Theme", icon: "square.grid.3x3.fill", tile: Palette.sage500) {
+                            HStack(spacing: 6) {
+                                Text(BoardTheme(rawValue: store.profile.boardTheme)?.title ?? "")
+                                    .foregroundStyle(Palette.ink2)
+                                Image(systemName: "chevron.right")
+                                    .font(.system(size: 13, weight: .semibold))
+                                    .foregroundStyle(Palette.ink3)
+                            }
+                        }
                     }
-                }
-                row("View", icon: "cube", tile: Palette.gold) {
-                    Picker("View", selection: setting(\.boardView)) {
-                        ForEach(BoardView.allCases, id: \.self) { Text($0.title).tag($0) }
+                    .buttonStyle(.plain)
+                    divider
+                    row("View", icon: "cube", tile: Palette.gold) {
+                        PillSegmented(options: BoardView.allCases, selection: setting(\.boardView), compact: true) { $0.title }
+                            .frame(width: 168)
                     }
-                    .pickerStyle(.segmented)
-                    .frame(width: 170)
+                    divider
+                    toggle("Show legal moves", icon: "eye", tile: Palette.sage500, \.showLegalMoves)
+                    divider
+                    toggle("Coordinates", icon: "character", tile: Color(hex: 0xA89E8A), \.showCoordinates)
                 }
-                toggle("Show legal moves", icon: "eye", tile: Palette.sage500, \.showLegalMoves)
-                toggle("Coordinates", icon: "character", tile: Color(hex: 0xA89E8A), \.showCoordinates)
-            } header: { header("Board") }
 
-            Section {
-                toggle("Confirm before moving", icon: "checkmark", tile: Palette.sage500, \.confirmMoves)
-                toggle("Auto-promote to Queen", icon: "crown.fill", tile: Palette.gold, \.autoQueen)
-            } header: { header("Moves") }
-
-            Section {
-                row("Sound", icon: "speaker.wave.2.fill", tile: Palette.gold) {
-                    Slider(value: setting(\.soundVolume), in: 0...1).frame(width: 170)
+                section("Moves") {
+                    toggle("Confirm before moving", icon: "checkmark", tile: Palette.sage500, \.confirmMoves)
+                    divider
+                    toggle("Auto-promote to Queen", icon: "crown.fill", tile: Palette.gold, \.autoQueen)
                 }
-                toggle("Haptics", icon: "waveform", tile: Color(hex: 0xA89E8A), \.haptics)
-            } header: { header("Feel") }
 
-            Section {
-                row("Name", icon: "person.fill", tile: Palette.sage500) {
-                    TextField("Name", text: $name)
-                        .multilineTextAlignment(.trailing)
-                        .foregroundStyle(Palette.ink2)
-                        .submitLabel(.done)
-                        .onSubmit(saveName)
-                        .frame(maxWidth: 170)
-                }
-                NavigationLink(value: Route.licenses) {
-                    row("About & Licenses", icon: "info", tile: Color(hex: 0xA89E8A)) {
-                        Text(Bundle.main.versionLabel).foregroundStyle(Palette.ink2).monospacedDigit()
+                section("Feel") {
+                    row("Sound", icon: "speaker.wave.2.fill", tile: Palette.gold) {
+                        Slider(value: setting(\.soundVolume), in: 0...1)
+                            .tint(Palette.sage600)
+                            .frame(width: 164)
                     }
+                    divider
+                    toggle("Haptics", icon: "waveform", tile: Color(hex: 0xA89E8A), \.haptics)
                 }
-            } header: { header("Profile") }
+
+                section("Profile") {
+                    row("Name", icon: "person.fill", tile: Palette.sage500) {
+                        TextField("Name", text: $name)
+                            .multilineTextAlignment(.trailing)
+                            .foregroundStyle(Palette.ink2)
+                            .submitLabel(.done)
+                            .onSubmit(saveName)
+                            .frame(maxWidth: 170)
+                    }
+                    divider
+                    NavigationLink(value: Route.licenses) {
+                        row("About & Licenses", icon: "info", tile: Color(hex: 0xA89E8A)) {
+                            HStack(spacing: 6) {
+                                Text(Bundle.main.versionLabel)
+                                    .foregroundStyle(Palette.ink2)
+                                    .monospacedDigit()
+                                Image(systemName: "chevron.right")
+                                    .font(.system(size: 13, weight: .semibold))
+                                    .foregroundStyle(Palette.ink3)
+                            }
+                        }
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+            .padding(.horizontal, 18)
+            .padding(.top, 14)
+            .padding(.bottom, 32)
         }
-        .listStyle(.insetGrouped)
-        .scrollContentBackground(.hidden)
-        .listRowBackground(Palette.card)
+        .scrollIndicators(.hidden)
+        .scrollDismissesKeyboard(.interactively)
         .tint(Palette.sage600)
         .pushedScreen("Settings")
         .onAppear { name = store.profile.name }
@@ -75,8 +99,16 @@ struct SettingsView: View {
                 set: { v in store.update { $0.settings[keyPath: key] = v } })
     }
 
-    private func header(_ title: String) -> some View {
-        Text(title).capsStyle().padding(.leading, -4)
+    private var divider: some View {
+        Divider().overlay(Palette.divider).padding(.leading, 56)
+    }
+
+    private func section<Content: View>(_ title: String, @ViewBuilder content: () -> Content) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text(title).capsStyle().padding(.leading, 6)
+            VStack(spacing: 0) { content() }
+                .cardSurface(radius: 20)
+        }
     }
 
     private func row<Trailing: View>(_ title: String, icon: String, tile: Color, @ViewBuilder trailing: () -> Trailing) -> some View {
@@ -86,7 +118,9 @@ struct SettingsView: View {
             Spacer(minLength: 8)
             trailing()
         }
-        .listRowBackground(Palette.card)
+        .padding(.horizontal, 14)
+        .frame(minHeight: 54)
+        .contentShape(Rectangle())
     }
 
     private func toggle(_ title: String, icon: String, tile: Color, _ key: WritableKeyPath<GameSettings, Bool>) -> some View {
@@ -96,7 +130,9 @@ struct SettingsView: View {
                 Text(title).font(.system(size: 16.5)).foregroundStyle(Palette.ink)
             }
         }
-        .listRowBackground(Palette.card)
+        .tint(Palette.sage600)
+        .padding(.horizontal, 14)
+        .frame(minHeight: 54)
     }
 }
 
@@ -129,29 +165,36 @@ struct LicensesView: View {
     ]
 
     var body: some View {
-        List {
-            Section {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 20) {
                 VStack(spacing: 6) {
                     Wordmark(size: 18)
                     Text("Version \(Bundle.main.versionLabel)").font(.footnote).foregroundStyle(Palette.ink2)
                 }
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, 10)
-                .listRowBackground(Color.clear)
-            }
-            Section {
-                ForEach(items, id: \.0) { item in
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text(item.0).font(.headline).foregroundStyle(Palette.ink)
-                        Text(item.1).font(.subheadline).foregroundStyle(Palette.ink2)
+
+                VStack(alignment: .leading, spacing: 8) {
+                    Text("Credits").capsStyle().padding(.leading, 6)
+                    VStack(alignment: .leading, spacing: 0) {
+                        ForEach(Array(items.enumerated()), id: \.offset) { i, item in
+                            if i > 0 { Divider().overlay(Palette.divider).padding(.leading, 16) }
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text(item.0).font(.headline).foregroundStyle(Palette.ink)
+                                Text(item.1).font(.subheadline).foregroundStyle(Palette.ink2)
+                            }
+                            .padding(16)
+                        }
                     }
-                    .padding(.vertical, 4)
-                    .listRowBackground(Palette.card)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .cardSurface(radius: 20)
                 }
-            } header: { Text("Credits").capsStyle() }
+            }
+            .padding(.horizontal, 18)
+            .padding(.top, 14)
+            .padding(.bottom, 32)
         }
-        .listStyle(.insetGrouped)
-        .scrollContentBackground(.hidden)
+        .scrollIndicators(.hidden)
         .pushedScreen("About")
     }
 }
