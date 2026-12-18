@@ -1,0 +1,102 @@
+import SwiftUI
+import UIKit
+import AppCore
+import ChessCore
+
+/// Illustration for an augment, with a drawn fallback until painted art exists.
+struct AugmentArt: View {
+    let info: AugmentInfo
+
+    var body: some View {
+        if UIImage(named: info.artAsset) != nil {
+            Image(info.artAsset)
+                .resizable()
+                .scaledToFit()
+                .shadow(color: Palette.shadow.opacity(0.12), radius: 6, y: 4)
+        } else {
+            GeometryReader { g in
+                let side = min(g.size.width, g.size.height)
+                let gem = min(side * 0.85, 84)
+                ZStack {
+                    TierGem(tier: info.tier, size: gem).opacity(0.92)
+                    if gem >= 28 {
+                        ArchetypeIcon(archetype: info.archetype, size: gem * 0.36, weight: .semibold)
+                            .foregroundStyle(.white)
+                            .shadow(color: .black.opacity(0.2), radius: 1, y: 1)
+                    }
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
+            .aspectRatio(1, contentMode: .fit)
+        }
+    }
+}
+
+/// Icon for an augment archetype (uses the chess pawn template asset for Piece Evolution).
+struct ArchetypeIcon: View {
+    let archetype: AugmentArchetype
+    var size: CGFloat = 13
+    var weight: Font.Weight = .medium
+
+    var body: some View {
+        if archetype == .pieceEvolution {
+            Image("tab-pawn")
+                .renderingMode(.template)
+                .resizable()
+                .scaledToFit()
+                .frame(width: size, height: size)
+        } else {
+            Image(systemName: archetype.symbol)
+                .font(.system(size: size, weight: weight))
+        }
+    }
+}
+
+extension AugmentTier {
+    var cardTone: CardTone {
+        switch self {
+        case .silver: .silver
+        case .gold: .gold
+        case .prismatic: .prismatic
+        }
+    }
+}
+
+/// Grid card in the Augments catalog (mockup 03).
+struct AugmentCard: View {
+    let info: AugmentInfo
+
+    var body: some View {
+        VStack(spacing: 5) {
+            AugmentArt(info: info)
+                .frame(height: 84)
+                .padding(.top, 14)
+            Text(info.name)
+                .font(.system(size: 16, weight: .semibold))
+                .foregroundStyle(Palette.ink)
+                .lineLimit(1)
+                .minimumScaleFactor(0.75)
+            Text(info.cardText)
+                .font(.system(size: 13))
+                .foregroundStyle(Color(hex: 0x3D392F))
+                .multilineTextAlignment(.center)
+                .lineLimit(2)
+                .minimumScaleFactor(0.88)
+                .fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: 0)
+        }
+        .padding(.horizontal, 11)
+        .padding(.bottom, 14)
+        .frame(maxWidth: .infinity, minHeight: 192, alignment: .top)
+        .overlay(alignment: .topTrailing) { TierBadge(tier: info.tier, small: true).padding(10) }
+        .background {
+            if info.tier == .prismatic {
+                PrismaticSheen().clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
+            }
+        }
+        .cardSurface(info.tier.cardTone)
+        .contentShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("card-\(info.id)")
+    }
+}

@@ -1,20 +1,26 @@
 import SwiftUI
+import UIKit
+import AppCore
 
 @main
 struct AugmentedChessApp: App {
-    @State private var game = GameController(seed: AugmentedChessApp.launchSeed())
+    @State private var store: AppStore
+
+    init() {
+        let demo = ProcessInfo.processInfo.arguments.contains("-demo")
+        _store = State(initialValue: demo ? AppStore.demo() : AppStore.live())
+        // Inactive tab items in muted taupe; the selected one takes the sage tint.
+        UITabBar.appearance().unselectedItemTintColor = UIColor(red: 0.53, green: 0.51, blue: 0.47, alpha: 1)
+    }
 
     var body: some Scene {
         WindowGroup {
-            GameView(game: game)
-                .preferredColorScheme(.dark)
+            RootView()
+                .environment(store)
+                .environment(\.hapticsOn, store.profile.settings.haptics)
+                .tint(Palette.sage600)
+                .preferredColorScheme(.light)
+                .dynamicTypeSize(.xSmall ... .xxLarge)
         }
-    }
-
-    /// `-seed <n>` makes a launch deterministic (UI tests, screenshots).
-    static func launchSeed() -> UInt64 {
-        let args = ProcessInfo.processInfo.arguments
-        if let i = args.firstIndex(of: "-seed"), i + 1 < args.count, let v = UInt64(args[i + 1]) { return v }
-        return UInt64.random(in: 1...UInt64.max)
     }
 }

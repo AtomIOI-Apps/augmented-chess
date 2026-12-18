@@ -1,0 +1,147 @@
+import SwiftUI
+
+/// Sage capsule with a gold rim: the one primary action per screen.
+struct PrimaryButtonStyle: ButtonStyle {
+    var height: CGFloat = 56
+    @Environment(\.hapticsOn) private var hapticsOn
+    @Environment(\.isEnabled) private var isEnabled
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .font(.system(size: 19, weight: .semibold))
+            .labelStyle(ButtonLabelStyle())
+            .foregroundStyle(.white)
+            .frame(maxWidth: .infinity)
+            .frame(height: height)
+            .background {
+                Capsule()
+                    .fill(Gradients.sageButton)
+                    .overlay(Capsule().fill(LinearGradient(colors: [.white.opacity(0.22), .clear], startPoint: .top, endPoint: .center)))
+                    .overlay(Capsule().strokeBorder(Gradients.goldRim, lineWidth: 1.5))
+                    .shadow(color: Palette.sage700.opacity(configuration.isPressed ? 0.18 : 0.32),
+                            radius: configuration.isPressed ? 6 : 11, y: configuration.isPressed ? 3 : 8)
+            }
+            .opacity(isEnabled ? 1 : 0.5)
+            .scaleEffect(configuration.isPressed ? 0.97 : 1)
+            .animation(.spring(response: 0.26, dampingFraction: 0.7), value: configuration.isPressed)
+            .sensoryFeedback(.impact(flexibility: .soft, intensity: 0.75), trigger: configuration.isPressed) { _, pressed in
+                pressed && hapticsOn
+            }
+    }
+}
+
+/// Ivory capsule with a gold hairline ("Watch Replay", "Home").
+struct SecondaryButtonStyle: ButtonStyle {
+    var height: CGFloat = 52
+    @Environment(\.hapticsOn) private var hapticsOn
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .font(.system(size: 17, weight: .semibold))
+            .labelStyle(ButtonLabelStyle(iconColor: Palette.ink2))
+            .foregroundStyle(Palette.ink)
+            .frame(maxWidth: .infinity)
+            .frame(height: height)
+            .background {
+                Capsule().fill(Color(hex: 0xFFFDF8))
+                    .overlay(Capsule().strokeBorder(Palette.hairline, lineWidth: 1))
+                    .shadow(color: Palette.shadow.opacity(0.08), radius: 8, y: 4)
+            }
+            .scaleEffect(configuration.isPressed ? 0.97 : 1)
+            .animation(.spring(response: 0.26, dampingFraction: 0.7), value: configuration.isPressed)
+            .sensoryFeedback(.impact(flexibility: .soft, intensity: 0.5), trigger: configuration.isPressed) { _, pressed in
+                pressed && hapticsOn
+            }
+    }
+}
+
+/// Muted pill ("Cancel Search").
+struct QuietButtonStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .font(.system(size: 18, weight: .semibold))
+            .labelStyle(ButtonLabelStyle(iconColor: Palette.ink2))
+            .foregroundStyle(Palette.ink)
+            .padding(.horizontal, 28)
+            .frame(height: 52)
+            .background(Capsule().fill(Color(hex: 0xE6E0D2)))
+            .scaleEffect(configuration.isPressed ? 0.96 : 1)
+            .animation(.spring(response: 0.26, dampingFraction: 0.7), value: configuration.isPressed)
+    }
+}
+
+/// Tappable cards: a gentle press-in with a light tap.
+struct PressableStyle: ButtonStyle {
+    var scale: CGFloat = 0.97
+    @Environment(\.hapticsOn) private var hapticsOn
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .scaleEffect(configuration.isPressed ? scale : 1)
+            .brightness(configuration.isPressed ? -0.015 : 0)
+            .animation(.spring(response: 0.28, dampingFraction: 0.72), value: configuration.isPressed)
+            .sensoryFeedback(.impact(flexibility: .soft, intensity: 0.45), trigger: configuration.isPressed) { _, pressed in
+                pressed && hapticsOn
+            }
+    }
+}
+
+extension ButtonStyle where Self == PrimaryButtonStyle {
+    static var primary: PrimaryButtonStyle { PrimaryButtonStyle() }
+}
+
+extension ButtonStyle where Self == SecondaryButtonStyle {
+    static var secondary: SecondaryButtonStyle { SecondaryButtonStyle() }
+}
+
+extension ButtonStyle where Self == PressableStyle {
+    static var pressable: PressableStyle { PressableStyle() }
+}
+
+/// Icon + title with the spacing the mockups use.
+struct ButtonLabelStyle: LabelStyle {
+    var iconColor: Color? = nil
+
+    func makeBody(configuration: Configuration) -> some View {
+        HStack(spacing: 10) {
+            if let iconColor {
+                configuration.icon.foregroundStyle(iconColor)
+            } else {
+                configuration.icon
+            }
+            configuration.title
+        }
+    }
+}
+
+/// 46 pt round frosted button (Liquid Glass) with a gold line icon.
+struct GlassIconButton: View {
+    let systemImage: String
+    var tint: Color = Palette.goldDeep
+    var size: CGFloat = 46
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            GlassIcon(systemImage: systemImage, tint: tint, size: size)
+        }
+        .buttonStyle(.pressable)
+    }
+}
+
+/// The visual of `GlassIconButton`, usable inside a NavigationLink.
+struct GlassIcon: View {
+    let systemImage: String
+    var tint: Color = Palette.goldDeep
+    var size: CGFloat = 46
+
+    var body: some View {
+        Image(systemName: systemImage)
+            .font(.system(size: size * 0.42, weight: .medium))
+            .foregroundStyle(tint)
+            .frame(width: size, height: size)
+            .glassEffect(.regular.tint(Color.white.opacity(0.45)).interactive(), in: .circle)
+            .shadow(color: Palette.shadow.opacity(0.12), radius: 8, y: 5)
+            .contentShape(Circle())
+    }
+}

@@ -1,0 +1,161 @@
+import Foundation
+import ChessCore
+
+/// Display copy and art for the 18 Set 1 augments. Gameplay lives in ChessCore; this is what
+/// the catalog, draft cards and detail sheet show. Ids match ChessCore's `AugmentID`s.
+public struct AugmentInfo: Identifiable, Hashable, Sendable {
+    public let id: String
+    public let name: String
+    public let tier: AugmentTier
+    public let archetype: AugmentArchetype
+    /// One short sentence for grid cards (fits two lines at card width).
+    public let cardText: String
+    /// Full rule text for the detail sheet and draft panel.
+    public let rules: String
+    /// "How it plays" explanation next to the diagram.
+    public let howItPlays: String
+    /// Draft stages (1-based) where this tier can be offered.
+    public var stages: [Int] {
+        switch tier {
+        case .silver: [1, 2]
+        case .gold: [1, 2, 3]
+        case .prismatic: [2, 3]
+        }
+    }
+
+    public var augmentID: AugmentID { AugmentID(id) }
+    public var artAsset: String { "aug-\(id)" }
+}
+
+public extension AugmentArchetype {
+    var title: String {
+        switch self {
+        case .pieceEvolution: "Piece Evolution"
+        case .boardControl: "Board Control"
+        case .tempoEconomy: "Tempo"
+        case .captureTrigger: "Capture Trigger"
+        case .riskReward: "Risk & Reward"
+        case .alternateWinCondition: "Win Condition"
+        }
+    }
+
+    /// SF Symbol for filter chips and meta lines.
+    var symbol: String {
+        switch self {
+        case .pieceEvolution: "figure.stand"
+        case .boardControl: "square.grid.3x3.square"
+        case .tempoEconomy: "bolt"
+        case .captureTrigger: "scope"
+        case .riskReward: "dice"
+        case .alternateWinCondition: "crown"
+        }
+    }
+
+    /// Order of the filter chips.
+    static let chipOrder: [AugmentArchetype] = [
+        .pieceEvolution, .boardControl, .tempoEconomy, .captureTrigger, .riskReward, .alternateWinCondition,
+    ]
+}
+
+public extension AugmentTier {
+    var badge: String { description.uppercased() }
+}
+
+public enum AugmentLibrary {
+    public static let setName = "Set 1"
+
+    public static let all: [AugmentInfo] = [
+        // Silver
+        AugmentInfo(id: "forwardMarch", name: "Forward March", tier: .silver, archetype: .pieceEvolution,
+                    cardText: "Pawns capture 1 square straight forward.",
+                    rules: "Your pawns may also capture the piece directly in front of them, in addition to capturing diagonally.",
+                    howItPlays: "A pawn on e4 can take a piece standing on e5."),
+        AugmentInfo(id: "flankGuard", name: "Flank Guard", tier: .silver, archetype: .pieceEvolution,
+                    cardText: "Rooks leap over 1 friendly piece.",
+                    rules: "Your Rooks can jump over one friendly piece along a rank or file.",
+                    howItPlays: "A Rook on a1 can pass a Knight on b1 and keep sliding."),
+        AugmentInfo(id: "sanctuaryTiles", name: "Sanctuary Tiles", tier: .silver, archetype: .boardControl,
+                    cardText: "Sanctuary tiles grant a 1-hit capture shield.",
+                    rules: "Two mirrored squares on ranks 4 and 5 become Sanctuaries. The first friendly piece to end a turn on one gains a shield that blocks one capture.",
+                    howItPlays: "Park a piece on a glowing tile to earn a shield."),
+        AugmentInfo(id: "bountyHunter", name: "Bounty Hunter", tier: .silver, archetype: .tempoEconomy,
+                    cardText: "Your next 2 captures earn bonus rerolls.",
+                    rules: "Your next 2 captures each grant +1 reroll for future augment drafts.",
+                    howItPlays: "Captures now pay off in better drafts later."),
+        AugmentInfo(id: "quickCastling", name: "Quick Castling", tier: .silver, archetype: .tempoEconomy,
+                    cardText: "Castle even after your King has moved.",
+                    rules: "Once per match you may castle even if your King has already moved once, or through an attacked square.",
+                    howItPlays: "A King that stepped to f1 can still castle short."),
+        AugmentInfo(id: "twinStep", name: "Twin Step", tier: .silver, archetype: .tempoEconomy,
+                    cardText: "Once per match, move two pawns in one turn.",
+                    rules: "Activate once per match to move two different pawns in a single turn.",
+                    howItPlays: "Push both center pawns at once to seize space."),
+        // Gold
+        AugmentInfo(id: "knightlyMajesty", name: "Knightly Majesty", tier: .gold, archetype: .pieceEvolution,
+                    cardText: "Queen permanently gains Knight movement.",
+                    rules: "Your Queen can also move like a Knight, in addition to her normal moves.",
+                    howItPlays: "The Queen adds every L-shaped jump to her reach."),
+        AugmentInfo(id: "ricochetBishops", name: "Ricochet Bishops", tier: .gold, archetype: .pieceEvolution,
+                    cardText: "Bishops bounce once off the board edges.",
+                    rules: "Your Bishops can bounce once off the a-file or h-file edge in a single move.",
+                    howItPlays: "Diagonals continue past the edge as if mirrored. One bounce per move."),
+        AugmentInfo(id: "phantomCavalry", name: "Phantom Cavalry", tier: .gold, archetype: .boardControl,
+                    cardText: "Knights leave ghosts that block sliders.",
+                    rules: "Whenever your Knight moves, it leaves a Ghost on the square it left for one turn. Ghosts block sliding pieces and can't be captured.",
+                    howItPlays: "Jump a Knight to wall off a Rook's file for a turn."),
+        AugmentInfo(id: "heirApparent", name: "Heir Apparent", tier: .gold, archetype: .pieceEvolution,
+                    cardText: "Two pawns promote early, on the 6th rank.",
+                    rules: "Two random surviving pawns become Heirs and promote as soon as they reach the 6th rank (the 3rd rank for Black).",
+                    howItPlays: "Crowned pawns are two steps from a Queen."),
+        AugmentInfo(id: "necromancersToll", name: "Necromancer's Toll", tier: .gold, archetype: .captureTrigger,
+                    cardText: "After 4 captures, raise a fallen piece.",
+                    rules: "After capturing 4 enemy pieces, your most valuable fallen non-Queen piece returns to an empty square on your back rank.",
+                    howItPlays: "Trade actively: the fourth capture brings a Rook home."),
+        AugmentInfo(id: "vanguardSwap", name: "Vanguard Swap", tier: .gold, archetype: .tempoEconomy,
+                    cardText: "Every 4 turns, swap two adjacent pieces.",
+                    rules: "Every 4 turns you may spend your turn swapping two orthogonally adjacent friendly pieces.",
+                    howItPlays: "Swap a Rook behind a pinned piece to break the pin."),
+        // Prismatic
+        AugmentInfo(id: "ascendedMonarch", name: "Ascended Monarch", tier: .prismatic, archetype: .pieceEvolution,
+                    cardText: "King moves up to 2 squares; immune to Pawns.",
+                    rules: "Your King can move up to 2 squares in any direction and can't be captured by Pawns.",
+                    howItPlays: "Your King joins the attack without fearing pawn storms."),
+        AugmentInfo(id: "sixfoldCheck", name: "Sixfold Check", tier: .prismatic, archetype: .alternateWinCondition,
+                    cardText: "Deliver 6 checks to win instantly.",
+                    rules: "Delivering 6 total checks to the enemy King wins the match.",
+                    howItPlays: "Every check counts toward six, even ones they escape."),
+        AugmentInfo(id: "recombobulator", name: "Recombobulator", tier: .prismatic, archetype: .riskReward,
+                    cardText: "Minor pieces transform into stronger ones.",
+                    rules: "Your Knights and Bishops immediately transform into random stronger pieces, and you gain a bonus Pawn.",
+                    howItPlays: "Roll the dice on your minors: Rooks are likely."),
+        AugmentInfo(id: "doubleTime", name: "Double Time", tier: .prismatic, archetype: .tempoEconomy,
+                    cardText: "Every 5th turn, move twice.",
+                    rules: "Every 5th full turn you take two moves in a row. The first move can't capture the King.",
+                    howItPlays: "Set up a threat, then cash it in on the second move."),
+        AugmentInfo(id: "shatteredBoard", name: "Shattered Board", tier: .prismatic, archetype: .boardControl,
+                    cardText: "Outer tiles collapse into impassable Voids.",
+                    rules: "Every 3 full turns, 4 mirrored edge squares collapse into Voids. Pieces on them are destroyed; Kings step inward.",
+                    howItPlays: "Cracks warn you a turn early. Clear the edges in time."),
+        AugmentInfo(id: "glassCannon", name: "Glass Cannon", tier: .prismatic, archetype: .riskReward,
+                    cardText: "Sacrifice Knights; shield Rooks and Bishops.",
+                    rules: "Both your Knights are sacrificed. Your Rooks and Bishops gain a capture shield that regrows after 6 turns.",
+                    howItPlays: "Give up two Knights for four shielded heavy hitters."),
+    ]
+
+    public static func info(_ id: String) -> AugmentInfo? { all.first { $0.id == id } }
+    public static func info(_ id: AugmentID) -> AugmentInfo? { info(id.rawValue) }
+
+    public static func filtered(tier: AugmentTier?, archetype: AugmentArchetype?, query: String = "") -> [AugmentInfo] {
+        let q = query.trimmingCharacters(in: .whitespaces).lowercased()
+        return all.filter { a in
+            (tier == nil || a.tier == tier)
+                && (archetype == nil || a.archetype == archetype)
+                && (q.isEmpty || a.name.lowercased().contains(q) || a.cardText.lowercased().contains(q))
+        }
+    }
+
+    /// The augment featured on the Play tab; rotates once a day.
+    public static func spotlight(dayIndex: Int) -> AugmentInfo {
+        all[((dayIndex % all.count) + all.count) % all.count]
+    }
+}

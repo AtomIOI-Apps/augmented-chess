@@ -3,21 +3,23 @@ name: AugmentedChess
 options:
   bundleIdPrefix: com.juanbenavides
   deploymentTarget:
-    iOS: "17.0"
+    iOS: "26.0"
   createIntermediateGroups: true
   developmentLanguage: en
 
 settings:
   base:
     SWIFT_VERSION: "5.0"
-    MARKETING_VERSION: "0.1.0"
+    MARKETING_VERSION: "0.2.0"
     CURRENT_PROJECT_VERSION: "1"
-    DEVELOPMENT_TEAM: ""          # set by CI from the APPLE_TEAM_ID secret
+    DEVELOPMENT_TEAM: ""          # set by CI
     CODE_SIGN_STYLE: Automatic
 
 packages:
   ChessCore:
     path: ChessCore
+  AppCore:
+    path: AppCore
 
 targets:
   AugmentedChess:
@@ -26,20 +28,29 @@ targets:
     sources:
       - path: App/Sources
       - path: App/Assets.xcassets
+      - path: App/Resources
     dependencies:
       - package: ChessCore
         product: ChessCore
+      - package: AppCore
+        product: AppCore
     info:
       path: App/Info.plist
       properties:
         CFBundleDisplayName: Augmented Chess
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
-        UILaunchScreen: {}
+        UILaunchScreen:
+          UIColorName: LaunchBackground
         UISupportedInterfaceOrientations:
           - UIInterfaceOrientationPortrait
         UIApplicationSupportsIndirectInputEvents: true
-        UIUserInterfaceStyle: Dark
+        UIUserInterfaceStyle: Light
+        UIAppFonts:
+          - PlayfairDisplay-Bold.ttf
+          - PlayfairDisplay-MediumItalic.ttf
+          - Cinzel-Bold.ttf
+          - Cinzel-ExtraBold.ttf
         ITSAppUsesNonExemptEncryption: false
         LSRequiresIPhoneOS: true
     settings:
