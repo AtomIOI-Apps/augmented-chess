@@ -44,6 +44,14 @@ public struct MoveAnimationBatch: Equatable, Sendable {
     }
 }
 
+/// Everything the bot needs to choose its next action, copied out of the controller.
+public struct BotSearchRequest: Sendable {
+    public let state: MatchState
+    public let color: PlayerColor
+    public let strength: Int
+    public let engine: ChessEngine
+}
+
 /// Owns one live match: the engine state, the human's input (tap-tap moves, promotion,
 /// confirm-move, draft picks), the bot opponent, clocks, the pass-and-play curtain and
 /// recording the result. UI-free so it is fully testable on Linux.
@@ -81,6 +89,8 @@ public final class MatchController {
     public private(set) var passAndPlayCurtainFor: PlayerColor?
     public private(set) var manualOutcome: ManualOutcome?
     public private(set) var recordedMatch: MatchRecord?
+    /// True while the app is in the background: clocks, draft timers and the bot all stop.
+    public private(set) var isPaused: Bool = false
 
     // MARK: Clocks
 
@@ -97,7 +107,7 @@ public final class MatchController {
             seed: MatchSeed(setup.seed ?? UInt64.random(in: 1...UInt64.max)),
             rules: RuleConfig(),
             clock: setup.timeControl.clock,
-            draft: setup.draftStyle.draftConfig,
+            draft: setup.effectiveDraftConfig,
             startFEN: nil,
             augmentPool: nil)
         self.init(setup: setup, settings: settings, config: config, engine: engine, startTime: startTime)
@@ -163,7 +173,7 @@ public final class MatchController {
     }
 
     public var needsBotAction: Bool {
-        !isFinished && !isPassAndPlay && engine.actors(state).contains(setup.opponentColor)
+        !isFinished && !isPaused && !isPassAndPlay && engine.actors(state).contains(setup.opponentColor)
     }
 
     /// The draft the active human can still act on (nil once locked, hidden or finished).
@@ -343,9 +353,14 @@ public final class MatchController {
 
     // MARK: - Clock
 
+    /// Stops (true) or resumes (false) clocks, draft timers and bot turns, e.g. while backgrounded.
+    public func setPaused(_ paused: Bool) {
+        isPaused = paused
+    }
+
     /// Advances the running clock (play) or the draft timer by `elapsedMs`.
     public func tick(elapsedMs: Int) {
-        guard elapsedMs > 0, !isFinished, passAndPlayCurtainFor == nil, !botThinking else { return }
+        guard elapsedMs > 0, !isPaused, !isFinished, passAndPlayCurtainFor == nil, !botThinking else { return }
         switch state.phase {
         case .play:
             let side = state.sideToMove
@@ -386,15 +401,35 @@ public final class MatchController {
         botThinking = thinking
     }
 
-    /// Plays one bot action (a draft pick/reroll or a move). Returns false if the bot has nothing to do.
+    /// Plays one bot action (a draft pick/reroll or a move) synchronously. Returns false if the
+    /// bot has nothing to do. The app uses the off-main pair below instead.
     @discardableResult
     public func performBotActionIfNeeded() -> Bool {
-        guard needsBotAction else { return false }
-        let color = setup.opponentColor
-        let bot = BotPlayer(profile: setup.opponent ?? BotRoster.all[0], engine: engine)
+        guard let request = botSearchRequest() else { return false }
         defer { botThinking = false }
-        guard let action = bot.chooseAction(in: state, for: color) else { return false }
+        guard let action = Self.searchBotAction(request) else { return false }
+        return applyBotAction(action, for: request)
+    }
 
+    /// A value snapshot the bot can search on any thread; nil when the bot has nothing to do.
+    public func botSearchRequest() -> BotSearchRequest? {
+        guard needsBotAction else { return nil }
+        return BotSearchRequest(state: state, color: setup.opponentColor,
+                                strength: (setup.opponent ?? BotRoster.all[0]).strength, engine: engine)
+    }
+
+    /// Runs the bot search. Pure and `Sendable`, so callers can run it off the main actor.
+    public nonisolated static func searchBotAction(_ request: BotSearchRequest) -> Action? {
+        BotPlayer(strength: request.strength, engine: request.engine)
+            .chooseAction(in: request.state, for: request.color)
+    }
+
+    /// Applies a searched action if the match hasn't moved on since `request` was taken
+    /// (resign, pause, flag fall or a new state all make it stale).
+    @discardableResult
+    public func applyBotAction(_ action: Action, for request: BotSearchRequest) -> Bool {
+        guard needsBotAction, request.state == state, request.color == setup.opponentColor else { return false }
+        let color = request.color
         var elapsed = 0
         if state.phase == .play {
             elapsed = max(400, turnElapsedMs)

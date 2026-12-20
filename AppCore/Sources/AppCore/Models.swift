@@ -120,10 +120,12 @@ public struct MatchSetup: Identifiable, Hashable, Sendable {
     public var draftStyle: DraftStyle
     public var playedWhite: Bool
     public var seed: UInt64?
+    /// False plays plain chess: no drafts, so no augments (the lobby's choice until Set 1 is playable).
+    public var augmentsEnabled: Bool
 
     public init(id: UUID = UUID(), mode: GameMode, opponent: BotProfile?, opponentName: String,
                 playerName: String, timeControl: TimeControl, draftStyle: DraftStyle,
-                playedWhite: Bool = true, seed: UInt64? = nil) {
+                playedWhite: Bool = true, seed: UInt64? = nil, augmentsEnabled: Bool = true) {
         self.id = id
         self.mode = mode
         self.opponent = opponent
@@ -133,7 +135,11 @@ public struct MatchSetup: Identifiable, Hashable, Sendable {
         self.draftStyle = draftStyle
         self.playedWhite = playedWhite
         self.seed = seed
+        self.augmentsEnabled = augmentsEnabled
     }
+
+    /// The draft schedule this match actually uses.
+    public var effectiveDraftConfig: DraftConfig { augmentsEnabled ? draftStyle.draftConfig : .none }
 
     public var humanColor: PlayerColor { playedWhite ? .white : .black }
     public var opponentColor: PlayerColor { humanColor.opponent }
@@ -142,7 +148,16 @@ public struct MatchSetup: Identifiable, Hashable, Sendable {
     public func rematch(swapSides: Bool = false) -> MatchSetup {
         MatchSetup(mode: mode, opponent: opponent, opponentName: opponentName,
                    playerName: playerName, timeControl: timeControl, draftStyle: draftStyle,
-                   playedWhite: swapSides ? !playedWhite : playedWhite, seed: nil)
+                   playedWhite: swapSides ? !playedWhite : playedWhite, seed: nil,
+                   augmentsEnabled: augmentsEnabled)
+    }
+
+    /// Fixed casual match for UI tests: same seed every run, untimed, plain chess, human plays White.
+    public static var uiTest: MatchSetup {
+        let bot = BotRoster.bot(id: "elena") ?? BotRoster.all[0]
+        return MatchSetup(mode: .casual, opponent: bot, opponentName: bot.name, playerName: "Player",
+                          timeControl: .untimed, draftStyle: .classic, playedWhite: true, seed: 20261220,
+                          augmentsEnabled: false)
     }
 }
 
