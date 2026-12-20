@@ -119,3 +119,42 @@ final class AugmentedChessUITests: XCTestCase {
         shot("12-friend-duel")
     }
 }
+
+/// Fast targeted smoke test for branch slices (run via -only-testing:AugmentedChessUITests/LobbySmokeUITests).
+final class LobbySmokeUITests: XCTestCase {
+    private var app: XCUIApplication!
+
+    override func setUp() {
+        continueAfterFailure = true
+        app = XCUIApplication()
+        app.launchArguments = ["-demo"]
+        app.launch()
+    }
+
+    private func shot(_ name: String) {
+        let a = XCTAttachment(screenshot: app.screenshot())
+        a.name = name
+        a.lifetime = .keepAlways
+        add(a)
+    }
+
+    func testLobbySmoke() {
+        let playRanked = app.buttons["playRanked"]
+        XCTAssertTrue(playRanked.waitForExistence(timeout: 15), "Play tab should show")
+        Thread.sleep(forTimeInterval: 0.8)
+        shot("01-play")
+
+        playRanked.tap()
+        XCTAssertTrue(app.staticTexts["searching"].waitForExistence(timeout: 5), "Ranked search should start")
+        Thread.sleep(forTimeInterval: 0.8)
+        shot("09-lobby-searching")
+
+        app.buttons["seg-Casual"].tap()
+        Thread.sleep(forTimeInterval: 0.8)
+        shot("11-casual")
+
+        app.buttons["seg-Friend Duel"].tap()
+        Thread.sleep(forTimeInterval: 0.8)
+        shot("12-friend-duel")
+    }
+}
