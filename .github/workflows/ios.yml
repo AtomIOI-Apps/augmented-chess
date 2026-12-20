@@ -176,13 +176,15 @@ jobs:
           restore-keys: |
             derived-ios-${{ runner.os }}-
 
-      - name: Pick a simulator
+      - name: Pick and pre-boot simulator
         id: sim
         run: |
           set -o pipefail
           UDID=$(xcrun simctl list devices available -j | python3 ci/pick-sim.py)
           echo "udid=$UDID" >> "$GITHUB_OUTPUT"
           xcrun simctl list devices | grep "$UDID"
+          # Pre-boot in background while Xcode compiles; redirect all FDs so step exits immediately.
+          nohup xcrun simctl boot "$UDID" </dev/null >/dev/null 2>&1 &
 
       - name: Build for testing
         run: |
