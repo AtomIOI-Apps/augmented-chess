@@ -13,7 +13,7 @@ swift test --package-path AppCore      # Swift 6.4 tested
 | `MatchController.swift` | `@MainActor @Observable` live match. It owns the `MatchState`, turns taps into actions, runs drafts, clocks, bot turns, pass-and-play handoffs, promotion and confirm-move flows, resign and draw, and records the result. |
 | `BotPlayer.swift` | Tiered search with augment-aware evaluation. `BotPlayer(strength: 1...5)` or `BotPlayer(profile:)`, then `chooseAction(in:for:salt:)`. |
 | `Bots.swift` | `BotProfile` and the `BotRoster` ladder (name, rating, level, strength, persona, portrait). |
-| `Models.swift` | `GameMode`, `MatchResult`, `EndReason`, `TimeControl`, `DraftStyle` (+ `draftConfig`), `MatchSetup`, `MatchRecord`, `BoardView`, `GameSettings`, `PlayerProfile`, `BoardTheme`, `PieceTheme`. |
+| `Models.swift` | `GameMode`, `MatchResult`, `EndReason`, `TimeControl`, `DraftStyle` (+ `draftConfig`), `MatchSetup` (+ `augmentsEnabled`, `effectiveDraftConfig`, `rematch`, `.uiTest`), `MatchRecord`, `BoardView`, `GameSettings`, `PlayerProfile`, `BoardTheme`, `PieceTheme`. |
 | `AppStore.swift` | `@Observable` store for the profile and match history; JSON persistence; `.live()` and `.demo()`. |
 | `Elo.swift`, `Rank.swift` | Rating updates; rank tiers, divisions and progress. |
 | `CareerStats.swift` | Win rate, streaks and similar stats from match history. |
@@ -42,17 +42,28 @@ controller.activateAbility(ability); controller.revealCurtain()
 controller.resign(); controller.agreeDraw()
 
 // Host loop (about every 100 ms):
-controller.tick(elapsedMs: ms)
+controller.tick(elapsedMs: ms)                 // no-op while paused or finished
 if controller.needsBotAction && !controller.botThinking {
     controller.setBotThinking(true)
-    // short natural delay, then:
-    controller.performBotActionIfNeeded()
+    // short natural delay, then search off the main actor:
+    if let request = controller.botSearchRequest() {
+        let action = await Task.detached { MatchController.searchBotAction(request) }.value
+        if let action { controller.applyBotAction(action, for: request) }   // ignored if the match moved on
+    }
     controller.setBotThinking(false)
 }
+// (Tests and simple callers can use controller.performBotActionIfNeeded() instead.)
+
+// App lifecycle:
+controller.setPaused(scenePhase != .active)    // stops clocks, draft timers and bot turns
 
 // When finished:
 controller.recordIfFinished(into: store)   // once; updates rating, XP and history
 ```
+
+Plain chess: `MatchSetup(..., augmentsEnabled: false)` starts with no drafts (`effectiveDraftConfig == .none`); `rematch` keeps the choice. `MatchSetup.uiTest` is a fixed-seed, untimed, plain-chess casual match for UI tests.
+
+Bot speed (strength 5, release build, open middlegame): ~35 ms per move, 50 ms max (`LiveLoopTests.testStrongestBotMoveLatency`).
 
 Orientation: `viewerColor` / `bottomColor` / `topColor` say which side sits at the bottom of the screen. In pass-and-play this follows the player to move.
 

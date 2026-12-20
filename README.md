@@ -30,16 +30,20 @@ swift test --package-path AppCore       # match controller, bots, ratings, store
 - **Toolchain:** Swift 6.4 is tested, on Linux or macOS. Older 6.x releases may crash on `@MainActor` XCTest cases in AppCore.
 - **App target:** compiles only in CI, or on a Mac after `xcodegen generate`.
 - **Launch arguments:** `-demo` loads sample profile and history data; `-startTab <play|augments|history|profile>` opens a tab.
+- **Feature switches:** unfinished features hide behind `App/Sources/AppFeatures.swift`. `augmentDrafts` is currently off, so matches are plain chess (King Capture) and the lobby hides draft options.
+- **Workflow:** develop on a feature branch. Logic goes into ChessCore/AppCore with tests (they run on Linux); views stay thin, because only CI compiles the app. Run the UI-test job on the branch by manual dispatch, review the screenshots, then merge to `main` to ship.
 
 ## CI → TestFlight
 | Trigger | What runs |
 |---|---|
 | Push to `main` | ChessCore + AppCore tests → archive → TestFlight upload. Doc-only pushes don't build. |
 | Pull request | UI tests + screenshots (artifact `screenshots`). No upload. |
+| Manual dispatch on a branch (`ui_tests=true`, `testflight=false`) | Same as a pull request; the usual way to check a feature branch. |
 | `[ui]` in a commit message on `main` | UI tests + screenshots too. |
 | Manual dispatch | Choose `testflight` and/or `ui_tests`. |
 
-- A push to any other branch runs nothing on its own. Open a pull request to get builds and screenshots.
+- A push to any other branch runs nothing on its own. Dispatch the workflow on that branch (or open a pull request) to get builds and screenshots.
+- Screenshots: the `screenshots` artifact holds the xcresult images plus `manifest.json`, which maps file names to screenshot names.
 - Runner: `macos-15` with Xcode 26.
 - **Signing:** the App Store Connect API key comes from secrets (`ASC_KEY_ID`, `ASC_ISSUER_ID`, and `ASC_KEY_P8` or `ASC_KEY_P8_BASE64`). CI registers the bundle ID and reads the Team ID from Apple. `APPLE_TEAM_ID` is optional. Without credentials, CI runs an unsigned compile check instead of uploading.
 - **Build number:** `run_number * 10 + run_attempt`.
