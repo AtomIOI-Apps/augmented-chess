@@ -68,7 +68,8 @@ struct RankedSearchView: View {
             do { try await Task.sleep(for: .seconds(1)) } catch { return }
         }
         onStart(MatchSetup(mode: .ranked, opponent: bot, opponentName: bot.name, playerName: store.profile.name,
-                           timeControl: .ranked, draftStyle: .classic))
+                           timeControl: .ranked, draftStyle: .classic, playedWhite: Bool.random(),
+                           augmentsEnabled: AppFeatures.augmentDrafts))
     }
 }
 
@@ -172,9 +173,11 @@ struct OpponentFoundView: View {
                 .offset(y: appeared ? 0 : 24)
                 .opacity(appeared ? 1 : 0)
 
-                DraftLadderCard(timeControl: .ranked, tiers: DraftStyle.classic.tiers)
-                    .padding(.horizontal, 18)
-                    .padding(.top, 22)
+                if AppFeatures.augmentDrafts {
+                    DraftLadderCard(timeControl: .ranked, tiers: DraftStyle.classic.tiers)
+                        .padding(.horizontal, 18)
+                        .padding(.top, 22)
+                }
 
                 HStack(spacing: 14) {
                     CountdownRing(value: countdown)

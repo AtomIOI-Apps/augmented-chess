@@ -13,17 +13,6 @@ enum LobbyMode: String, Hashable, CaseIterable {
     }
 }
 
-/// What the lobby hands to the game once a match is set up.
-struct MatchSetup: Identifiable, Hashable {
-    let id = UUID()
-    var mode: GameMode
-    var opponent: BotProfile?
-    var opponentName: String
-    var playerName: String
-    var timeControl: TimeControl
-    var draftStyle: DraftStyle
-}
-
 /// Match Lobby (mockup 01): Ranked search, Casual bot picker, Friend Duel setup.
 struct LobbyView: View {
     @State private var mode: LobbyMode

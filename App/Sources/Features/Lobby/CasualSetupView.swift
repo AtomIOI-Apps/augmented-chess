@@ -61,6 +61,7 @@ struct CasualSetupView: View {
                     }
                 }
 
+                if AppFeatures.augmentDrafts {
                 label("Draft Style", trailing: nil)
                 VStack(spacing: 0) {
                     ForEach(Array(DraftStyle.allCases.enumerated()), id: \.element) { i, style in
@@ -83,6 +84,7 @@ struct CasualSetupView: View {
                 }
                 .cardSurface()
                 .padding(.horizontal, 18)
+                }
 
                 label("Play As", trailing: nil)
                 PillSegmented(options: SideChoice.allCases, selection: $side, compact: true) { $0.title }
@@ -94,7 +96,9 @@ struct CasualSetupView: View {
         .safeAreaInset(edge: .bottom) {
             PinnedAction {
                 onStart(MatchSetup(mode: .casual, opponent: bot, opponentName: bot.name, playerName: store.profile.name,
-                                   timeControl: timeControl, draftStyle: draftStyle))
+                                   timeControl: timeControl, draftStyle: draftStyle,
+                                   playedWhite: side == .random ? Bool.random() : side == .white,
+                                   augmentsEnabled: AppFeatures.augmentDrafts))
             } label: {
                 Label("Play \(bot.name)", image: "icon-knight")
             }
