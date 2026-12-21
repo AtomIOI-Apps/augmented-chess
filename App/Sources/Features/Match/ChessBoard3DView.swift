@@ -989,7 +989,7 @@ final class BoardScene {
         return mat
     }
 
-    private static func unlitMaterial(color: UIColor, opacity: Float) -> UnlitMaterial {
+    nonisolated private static func unlitMaterial(color: UIColor, opacity: Float) -> UnlitMaterial {
         var mat = UnlitMaterial()
         mat.color = .init(tint: color)
         mat.blending = .transparent(opacity: .init(floatLiteral: opacity))
