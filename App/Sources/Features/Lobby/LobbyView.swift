@@ -13,17 +13,6 @@ enum LobbyMode: String, Hashable, CaseIterable {
     }
 }
 
-/// What the lobby hands to the game once a match is set up.
-struct MatchSetup: Identifiable, Hashable {
-    let id = UUID()
-    var mode: GameMode
-    var opponent: BotProfile?
-    var opponentName: String
-    var playerName: String
-    var timeControl: TimeControl
-    var draftStyle: DraftStyle
-}
-
 /// Match Lobby (mockup 01): Ranked search, Casual bot picker, Friend Duel setup.
 struct LobbyView: View {
     @State private var mode: LobbyMode
@@ -59,32 +48,11 @@ struct LobbyView: View {
             }
         }
         .fullScreenCover(item: $starting) { setup in
-            GameLaunchPlaceholder(setup: setup)
+            MatchView(setup: setup)
         }
-    }
-}
-
-/// Stand-in until the 3D board lands in the next build.
-struct GameLaunchPlaceholder: View {
-    let setup: MatchSetup
-    @Environment(\.dismiss) private var dismiss
-
-    var body: some View {
-        VStack(spacing: 18) {
-            Spacer()
-            Image("knight-medallion").resizable().frame(width: 150, height: 150)
-            ScreenTitle(title: "vs \(setup.opponentName)", subtitle: setup.timeControl.longLabel)
-            Text("The 3D board arrives in the next build.")
-                .font(.body)
-                .foregroundStyle(Palette.ink2)
-            Spacer()
-            Button("Back to Lobby") { dismiss() }
-                .buttonStyle(.secondary)
-                .padding(.horizontal, 40)
-                .padding(.bottom, 30)
+        .task {
+            await BoardScene.preloadTemplates()
         }
-        .frame(maxWidth: .infinity)
-        .background(ParchmentBackground())
     }
 }
 

@@ -1,0 +1,893 @@
+import SwiftUI
+import AppCore
+import ChessCore
+
+/// Live 3D chess match screen: full-bleed RealityKit board, glass player HUDs,
+/// turn indicator, camera/menu controls, bot/clock loop, and modal overlays.
+struct MatchView: View {
+    let setup: MatchSetup
+    var onExit: (() -> Void)? = nil
+
+    @Environment(AppStore.self) private var store
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.hapticsOn) private var hapticsOn
+
+    @State private var controller: MatchController?
+    @State private var boardReady = false
+    @State private var showResult = false
+    @State private var confirmClose = false
+    @State private var confirmResign = false
+    @State private var confirmDraw = false
+    @State private var showBoardSettings = false
+    @State private var winHaptic = 0
+    @State private var lossHaptic = 0
+    @State private var cameraHaptic = 0
+
+    private let isUITestLaunch = ProcessInfo.processInfo.arguments.contains("-uiTestMatch")
+
+    private var boardTheme: BoardTheme {
+        BoardTheme(rawValue: store.profile.boardTheme) ?? .courtyard
+    }
+
+    private var pieceTheme: PieceTheme {
+        PieceTheme(rawValue: store.profile.pieceTheme) ?? .classic
+    }
+
+    var body: some View {
+        let themeStyle = BoardThemeStyle.forTheme(boardTheme)
+
+        ZStack {
+            matchBackdrop(style: themeStyle)
+
+            if let controller {
+                matchContent(controller: controller)
+            }
+        }
+        .onAppear {
+            if controller == nil {
+                controller = MatchController(setup: setup, settings: store.profile.settings)
+            }
+        }
+        .task(id: controller?.setup.id) {
+            await runMatchLoop()
+        }
+        .onChange(of: scenePhase) { _, phase in
+            controller?.setPaused(phase != .active)
+        }
+        .onChange(of: controller?.isFinished ?? false) { _, finished in
+            handleMatchFinished(finished)
+        }
+        .sensoryFeedback(.success, trigger: winHaptic) { _, _ in hapticsOn }
+        .sensoryFeedback(.error, trigger: lossHaptic) { _, _ in hapticsOn }
+        .sensoryFeedback(.selection, trigger: cameraHaptic) { _, _ in hapticsOn }
+        .statusBarHidden(false)
+    }
+
+    // MARK: - Backdrop
+
+    private func matchBackdrop(style: BoardThemeStyle) -> some View {
+        ZStack {
+            LinearGradient(
+                colors: [style.backgroundTop, style.backgroundMid, style.backgroundBottom],
+                startPoint: .top,
+                endPoint: .bottom
+            )
+            RadialGradient(
+                colors: [style.ambientGlow.opacity(0.45), .clear],
+                center: UnitPoint(x: 0.5, y: 0.28),
+                startRadius: 20,
+                endRadius: 360
+            )
+        }
+        .ignoresSafeArea()
+    }
+
+    // MARK: - Main Layer Stack
+
+    @ViewBuilder
+    private func matchContent(controller: MatchController) -> some View {
+        let snapshot = makeSnapshot(for: controller)
+
+        ZStack {
+            ChessBoard3DView(
+                snapshot: snapshot,
+                onTap: { square in controller.tapSquare(square) },
+                onReady: { boardReady = true }
+            )
+            .ignoresSafeArea()
+
+            VStack(spacing: 10) {
+                topBar(controller: controller)
+                    .padding(.horizontal, 16)
+                    .padding(.top, 6)
+
+                turnPill(controller: controller)
+
+                Spacer(minLength: 0)
+
+                if let pendingMove = controller.pendingConfirmMove,
+                   controller.pendingPromotion == nil,
+                   controller.passAndPlayCurtainFor == nil,
+                   !controller.isFinished {
+                    confirmMoveBar(move: pendingMove, controller: controller)
+                        .padding(.horizontal, 16)
+                        .transition(.move(edge: .bottom).combined(with: .opacity))
+                }
+
+                bottomHUD(controller: controller)
+                    .padding(.horizontal, 16)
+
+                controlRow(controller: controller)
+                    .padding(.horizontal, 16)
+                    .padding(.top, 4)
+                    .padding(.bottom, 8)
+            }
+            .animation(.easeInOut(duration: 0.2), value: controller.pendingConfirmMove != nil)
+
+            // Modal layer 3: Promotion picker
+            if let pending = controller.pendingPromotion,
+               controller.passAndPlayCurtainFor == nil,
+               !controller.isFinished {
+                promotionOverlay(pending: pending, controller: controller)
+                    .transition(.opacity.combined(with: .scale(scale: 0.96)))
+            }
+
+            // Modal layer 2: Pass-and-Play privacy curtain
+            if !showResult,
+               !controller.isFinished,
+               controller.passAndPlayCurtainFor != nil {
+                PassAndPlayCurtainView(controller: controller)
+                    .transition(.opacity)
+            }
+
+            // Modal layer 1: Match Result ceremony
+            if showResult, controller.isFinished {
+                MatchResultView(
+                    controller: controller,
+                    onPlayAgain: { startRematch(from: controller) },
+                    onHome: exitMatch
+                )
+                .transition(.opacity)
+            }
+        }
+        .animation(.easeOut(duration: 0.22), value: controller.pendingPromotion != nil)
+        .animation(.easeOut(duration: 0.22), value: controller.passAndPlayCurtainFor != nil)
+        .confirmationDialog("Leave Match?", isPresented: $confirmClose, titleVisibility: .visible) {
+            Button("Leave Match", role: .destructive) { exitMatch() }
+            Button("Stay", role: .cancel) {}
+        } message: {
+            Text("Your progress in this match will not be saved.")
+        }
+        .confirmationDialog("Resign Match?", isPresented: $confirmResign, titleVisibility: .visible) {
+            Button("Resign Match", role: .destructive) {
+                controller.resign()
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("This will immediately end the match as a resignation.")
+        }
+        .confirmationDialog("Offer Draw?", isPresented: $confirmDraw, titleVisibility: .visible) {
+            Button("Accept Draw") {
+                controller.agreeDraw()
+            }
+            Button("Decline", role: .cancel) {}
+        } message: {
+            Text("Pass the device to \(controller.playerName(for: controller.activeHumanColor.opponent)) to accept the draw.")
+        }
+        .sheet(isPresented: $showBoardSettings) {
+            MatchBoardSettingsSheet(controller: controller)
+                .presentationDetents([.medium, .large])
+                .presentationDragIndicator(.visible)
+        }
+    }
+
+    private func makeSnapshot(for controller: MatchController) -> BoardSnapshot {
+        let inputLocked = !controller.isHumanTurn
+            || controller.botThinking
+            || controller.isFinished
+            || controller.passAndPlayCurtainFor != nil
+            || controller.pendingPromotion != nil
+
+        return BoardSnapshot(
+            projection: controller.projection,
+            hints: controller.moveHints,
+            selected: controller.selectedSquare,
+            pendingTo: controller.pendingConfirmMove?.to,
+            batch: controller.animationBatch,
+            viewer: controller.viewerColor,
+            boardView: controller.settings.boardView,
+            boardTheme: boardTheme,
+            pieceTheme: pieceTheme,
+            showCoordinates: controller.settings.showCoordinates,
+            showLegalMoves: controller.settings.showLegalMoves,
+            inputLocked: inputLocked
+        )
+    }
+
+    // MARK: - Top Bar & Opponent HUD
+
+    private func topBar(controller: MatchController) -> some View {
+        let color = controller.topColor
+        let hud = controller.hud(for: color)
+        let isBotSide = !controller.isPassAndPlay && color == controller.setup.opponentColor
+        let showThinking = isBotSide && controller.botThinking
+        let clockMs = controller.liveClockMs(for: color)
+
+        return HStack(spacing: 10) {
+            GlassIconButton(systemImage: "xmark", tint: Palette.ink, size: 42) {
+                confirmClose = true
+            }
+            .accessibilityIdentifier("matchClose")
+            .accessibilityLabel("Close Match")
+
+            HStack(spacing: 10) {
+                playerAvatar(for: color, controller: controller, size: 40)
+
+                VStack(alignment: .leading, spacing: 3) {
+                    HStack(spacing: 6) {
+                        Text(controller.playerName(for: color))
+                            .font(.system(size: 15, weight: .semibold))
+                            .foregroundStyle(Palette.ink)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.85)
+
+                        if hud.kingCapturable {
+                            checkChip
+                        }
+                    }
+
+                    HStack(spacing: 6) {
+                        if showThinking {
+                            thinkingPill
+                        } else if controller.setup.mode == .ranked,
+                                  let rank = playerRank(for: color, controller: controller) {
+                            compactRankPill(rank: rank)
+                        } else {
+                            Text(color == .white ? "White" : "Black")
+                                .font(.system(size: 11.5, weight: .semibold))
+                                .foregroundStyle(Palette.ink2)
+                        }
+
+                        if AppFeatures.augmentDrafts && !hud.pills.isEmpty {
+                            HStack(spacing: 3) {
+                                ForEach(hud.pills.prefix(3), id: \.id) { pill in
+                                    TierGem(tier: pill.tier, size: 15)
+                                }
+                            }
+                        }
+                    }
+                }
+
+                Spacer(minLength: 4)
+
+                if let clockMs {
+                    ClockBadge(ms: clockMs, running: hud.clockRunning, style: .plain)
+                }
+            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 8)
+            .background(hudGlassSurface)
+            .accessibilityElement(children: .contain)
+            .accessibilityIdentifier("hudTop")
+        }
+    }
+
+    // MARK: - Centre Turn Pill
+
+    private func turnPill(controller: MatchController) -> some View {
+        let turnNumber = controller.projection.fullTurnsCompleted + 1
+        let label: String = {
+            if let nextDraft = controller.nextDraftFullTurn {
+                return "Turn \(turnNumber) · Next Draft: Turn \(nextDraft)"
+            }
+            return "Turn \(turnNumber)"
+        }()
+
+        return Text(label)
+            .font(.system(size: 11.5, weight: .semibold))
+            .foregroundStyle(Palette.ink2)
+            .lineLimit(1)
+            .padding(.horizontal, 14)
+            .padding(.vertical, 5)
+            .background(
+                Capsule(style: .continuous)
+                    .fill(.ultraThinMaterial)
+                    .overlay(Capsule(style: .continuous).fill(Color(hex: 0xFAF6EA, opacity: 0.78)))
+                    .overlay(Capsule(style: .continuous).strokeBorder(Color.white.opacity(0.75), lineWidth: 1))
+                    .shadow(color: Palette.shadow.opacity(0.1), radius: 6, y: 2)
+            )
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(label)
+            .accessibilityIdentifier("turnPill")
+    }
+
+    // MARK: - Bottom Player HUD
+
+    private func bottomHUD(controller: MatchController) -> some View {
+        let color = controller.bottomColor
+        let hud = controller.hud(for: color)
+        let clockMs = controller.liveClockMs(for: color)
+        let isTurn = controller.projection.sideToMove == color && !controller.isFinished
+
+        return HStack(spacing: 12) {
+            playerAvatar(for: color, controller: controller, size: 42)
+
+            VStack(alignment: .leading, spacing: 4) {
+                HStack(spacing: 6) {
+                    Text(controller.playerName(for: color))
+                        .font(.system(size: 15.5, weight: .semibold))
+                        .foregroundStyle(Palette.ink)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.85)
+
+                    if hud.kingCapturable {
+                        checkChip
+                    }
+                }
+
+                if let clockMs {
+                    ClockBadge(ms: clockMs, running: hud.clockRunning, style: .capsule)
+                } else {
+                    HStack(spacing: 5) {
+                        Circle()
+                            .fill(isTurn ? Palette.sage600 : Palette.ink3.opacity(0.4))
+                            .frame(width: 7, height: 7)
+                        Text(isTurn ? "Your Turn" : (color == .white ? "White" : "Black"))
+                            .font(.system(size: 12, weight: .semibold))
+                            .foregroundStyle(isTurn ? Palette.sage700 : Palette.ink3)
+                    }
+                }
+            }
+
+            Spacer(minLength: 8)
+
+            if AppFeatures.augmentDrafts {
+                // Reserved for Phase 4 augment slots.
+                EmptyView()
+            } else if controller.setup.mode == .ranked,
+                      let rank = playerRank(for: color, controller: controller) {
+                compactRankPill(rank: rank)
+            }
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 10)
+        .background(hudGlassSurface)
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("hudBottom")
+    }
+
+    // MARK: - Bottom Control Row
+
+    private func controlRow(controller: MatchController) -> some View {
+        let is3D = controller.settings.boardView == .threeD
+
+        return HStack(spacing: 12) {
+            GlassIconButton(
+                systemImage: is3D ? "square.grid.2x2" : "cube",
+                tint: Palette.ink,
+                size: 44
+            ) {
+                let next: BoardView = is3D ? .topDown : .threeD
+                store.update { $0.settings.boardView = next }
+                controller.updateSettings(store.profile.settings)
+                cameraHaptic += 1
+            }
+            .accessibilityIdentifier("cameraToggle")
+            .accessibilityLabel(is3D ? "Switch to Top-Down View" : "Switch to 3D View")
+
+            Spacer(minLength: 0)
+
+            if isUITestLaunch {
+                Button {
+                    controller.tapSquare(.named("e2"))
+                    controller.tapSquare(.named("e4"))
+                    if controller.pendingConfirmMove != nil {
+                        controller.confirmPendingMove()
+                    }
+                } label: {
+                    Color.white.opacity(0.01)
+                        .frame(width: 36, height: 36)
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("uiTestPlayE2E4")
+                .accessibilityLabel("Play e2 to e4")
+            }
+
+            Spacer(minLength: 0)
+
+            Menu {
+                Button("Board Settings", systemImage: "slider.horizontal.3") {
+                    showBoardSettings = true
+                }
+                if controller.setup.mode == .duel {
+                    Button("Offer Draw", systemImage: "equal.circle") {
+                        confirmDraw = true
+                    }
+                }
+                Button("Resign", systemImage: "flag", role: .destructive) {
+                    confirmResign = true
+                }
+            } label: {
+                GlassIcon(systemImage: "gearshape.fill", tint: Palette.ink, size: 44)
+            }
+            .accessibilityIdentifier("matchMenu")
+            .accessibilityLabel("Match Menu")
+        }
+    }
+
+    // MARK: - Confirm Move Bar & Promotion Picker
+
+    private func confirmMoveBar(move: MoveHint, controller: MatchController) -> some View {
+        HStack(spacing: 10) {
+            Text("Move to \(move.to.name.uppercased())?")
+                .font(.system(size: 14.5, weight: .semibold))
+                .foregroundStyle(Palette.ink)
+                .lineLimit(1)
+
+            Spacer(minLength: 6)
+
+            Button("Cancel") {
+                controller.cancelPendingMove()
+            }
+            .font(.system(size: 14, weight: .semibold))
+            .foregroundStyle(Palette.ink2)
+            .padding(.horizontal, 14)
+            .padding(.vertical, 8)
+            .background(Capsule().fill(Color.white.opacity(0.75)))
+            .overlay(Capsule().strokeBorder(Palette.hairline, lineWidth: 1))
+            .accessibilityIdentifier("cancelMove")
+
+            Button("Confirm") {
+                controller.confirmPendingMove()
+            }
+            .font(.system(size: 14, weight: .semibold))
+            .foregroundStyle(.white)
+            .padding(.horizontal, 16)
+            .padding(.vertical, 8)
+            .background(Capsule().fill(Gradients.sageButton))
+            .accessibilityIdentifier("confirmMove")
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 10)
+        .background(hudGlassSurface)
+    }
+
+    private func promotionOverlay(pending: PendingPromotion, controller: MatchController) -> some View {
+        let moverColor = controller.projection.sideToMove
+
+        return ZStack {
+            Color.black.opacity(0.28)
+                .ignoresSafeArea()
+                .onTapGesture { controller.cancelPromotion() }
+
+            VStack(spacing: 14) {
+                Text("PROMOTE PAWN")
+                    .capsStyle(Palette.ink2)
+
+                HStack(spacing: 10) {
+                    ForEach(pending.choices, id: \.self) { kind in
+                        Button {
+                            controller.choosePromotion(kind)
+                        } label: {
+                            VStack(spacing: 4) {
+                                Text(promotionGlyph(kind, color: moverColor))
+                                    .font(.system(size: 32))
+                                Text(promotionTitle(kind))
+                                    .font(.system(size: 11.5, weight: .semibold))
+                                    .foregroundStyle(Palette.ink2)
+                            }
+                            .frame(width: 64, height: 72)
+                            .background(
+                                RoundedRectangle(cornerRadius: 14, style: .continuous)
+                                    .fill(Color.white.opacity(0.85))
+                            )
+                            .overlay(
+                                RoundedRectangle(cornerRadius: 14, style: .continuous)
+                                    .strokeBorder(Palette.goldRim.opacity(0.6), lineWidth: 1)
+                            )
+                        }
+                        .buttonStyle(.pressable)
+                        .accessibilityIdentifier("promote-\(promotionTitle(kind).lowercased())")
+                    }
+                }
+
+                Button("Cancel") {
+                    controller.cancelPromotion()
+                }
+                .font(.system(size: 14, weight: .semibold))
+                .foregroundStyle(Palette.ink2)
+                .padding(.top, 2)
+            }
+            .padding(20)
+            .cardSurface(.ivory, radius: 22)
+            .padding(.horizontal, 24)
+        }
+    }
+
+    // MARK: - HUD Subviews
+
+    private var hudGlassSurface: some View {
+        RoundedRectangle(cornerRadius: 20, style: .continuous)
+            .fill(.ultraThinMaterial)
+            .overlay(
+                RoundedRectangle(cornerRadius: 20, style: .continuous)
+                    .fill(Color(hex: 0xFAF6EA, opacity: 0.72))
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: 20, style: .continuous)
+                    .strokeBorder(Color.white.opacity(0.75), lineWidth: 1)
+            )
+            .shadow(color: Palette.shadow.opacity(0.14), radius: 10, y: 4)
+    }
+
+    private var thinkingPill: some View {
+        HStack(spacing: 5) {
+            ProgressView()
+                .controlSize(.mini)
+                .tint(Palette.sage600)
+            Text("Thinking...")
+                .font(.system(size: 11, weight: .semibold))
+                .foregroundStyle(Palette.sage700)
+                .lineLimit(1)
+        }
+        .padding(.horizontal, 8)
+        .padding(.vertical, 2.5)
+        .background(Capsule().fill(Palette.sageTint))
+    }
+
+    private var checkChip: some View {
+        Text("CHECK")
+            .font(.system(size: 9.5, weight: .bold))
+            .tracking(0.6)
+            .foregroundStyle(Palette.loss)
+            .padding(.horizontal, 6)
+            .padding(.vertical, 2)
+            .background(Capsule().fill(Palette.lossTint))
+    }
+
+    private func compactRankPill(rank: Rank) -> some View {
+        HStack(spacing: 4) {
+            RankBadge(rank: rank, size: 17)
+            Text(rank.title)
+                .font(.system(size: 11, weight: .semibold))
+                .foregroundStyle(Palette.ink2)
+                .lineLimit(1)
+                .minimumScaleFactor(0.8)
+        }
+        .padding(.horizontal, 7)
+        .padding(.vertical, 2)
+        .background(
+            Capsule()
+                .fill(Color.white.opacity(0.65))
+                .overlay(Capsule().strokeBorder(Palette.hairline, lineWidth: 1))
+        )
+    }
+
+    @ViewBuilder
+    private func playerAvatar(for color: PlayerColor, controller: MatchController, size: CGFloat) -> some View {
+        if controller.isPassAndPlay {
+            if color == (controller.setup.playedWhite ? .white : .black) {
+                Avatar(profile: store.profile, size: size, ring: 2.5, showLevel: true)
+            } else {
+                let name = controller.playerName(for: color)
+                let initial = String(name.prefix(1)).uppercased()
+                Avatar(content: .monogram(initial.isEmpty ? "P" : initial, hue: 0.56), size: size, ring: 2.5, level: nil)
+            }
+        } else if color == controller.setup.humanColor {
+            Avatar(profile: store.profile, size: size, ring: 2.5, showLevel: true)
+        } else if let bot = controller.setup.opponent {
+            Avatar(bot: bot, size: size, ring: 2.5, showLevel: true)
+        } else {
+            let name = controller.playerName(for: color)
+            let initial = String(name.prefix(1)).uppercased()
+            Avatar(content: .monogram(initial.isEmpty ? "O" : initial, hue: 0.12), size: size, ring: 2.5, level: nil)
+        }
+    }
+
+    private func playerRank(for color: PlayerColor, controller: MatchController) -> Rank? {
+        guard !controller.isPassAndPlay else { return nil }
+        if color == controller.setup.humanColor {
+            return store.profile.rank
+        }
+        return controller.setup.opponent?.rank
+    }
+
+    private func promotionGlyph(_ kind: PieceKind, color: PlayerColor) -> String {
+        switch (kind, color) {
+        case (.queen, .white): return "♕"
+        case (.queen, .black): return "♛"
+        case (.rook, .white): return "♖"
+        case (.rook, .black): return "♜"
+        case (.bishop, .white): return "♗"
+        case (.bishop, .black): return "♝"
+        case (.knight, .white): return "♘"
+        case (.knight, .black): return "♞"
+        default: return "♕"
+        }
+    }
+
+    private func promotionTitle(_ kind: PieceKind) -> String {
+        switch kind {
+        case .queen: return "Queen"
+        case .rook: return "Rook"
+        case .bishop: return "Bishop"
+        case .knight: return "Knight"
+        default: return "Piece"
+        }
+    }
+
+    // MARK: - Loop, Lifecycle & Actions
+
+    @MainActor
+    private func runMatchLoop() async {
+        guard let controller else { return }
+        let clock = ContinuousClock()
+        var lastTick = clock.now
+        var botTask: Task<Void, Never>?
+        defer { botTask?.cancel() }
+
+        while !Task.isCancelled {
+            try? await clock.sleep(for: .milliseconds(100))
+            guard !Task.isCancelled else { break }
+
+            let now = clock.now
+            let elapsed = lastTick.duration(to: now)
+            lastTick = now
+            guard boardReady else { continue }
+            let ms = Int(elapsed.components.seconds) * 1000
+                + Int(elapsed.components.attoseconds / 1_000_000_000_000_000)
+            if ms > 0 {
+                controller.tick(elapsedMs: ms)
+            }
+
+            if controller.needsBotAction
+                && !controller.botThinking
+                && !controller.isPaused
+                && !controller.isFinished {
+                controller.setBotThinking(true)
+                botTask?.cancel()
+                botTask = Task { @MainActor in
+                    let delayMs = isUITestLaunch ? 1600 : Int.random(in: 450...800)
+                    try? await Task.sleep(for: .milliseconds(delayMs))
+                    guard !Task.isCancelled else {
+                        controller.setBotThinking(false)
+                        return
+                    }
+                    guard controller.needsBotAction,
+                          !controller.isFinished,
+                          !controller.isPaused,
+                          let request = controller.botSearchRequest() else {
+                        controller.setBotThinking(false)
+                        return
+                    }
+                    let action = await Task.detached(priority: .userInitiated) {
+                        MatchController.searchBotAction(request)
+                    }.value
+                    guard !Task.isCancelled else {
+                        controller.setBotThinking(false)
+                        return
+                    }
+                    if let action {
+                        _ = controller.applyBotAction(action, for: request)
+                    }
+                    controller.setBotThinking(false)
+                }
+            }
+        }
+    }
+
+    private func handleMatchFinished(_ finished: Bool) {
+        guard finished, let controller else { return }
+        controller.recordIfFinished(into: store)
+
+        if controller.matchResult == .win || (controller.setup.mode == .duel && controller.winnerColor != nil) {
+            winHaptic += 1
+        } else {
+            lossHaptic += 1
+        }
+
+        if controller.manualOutcome != nil {
+            withAnimation(.easeOut(duration: 0.25)) {
+                showResult = true
+            }
+        } else {
+            let finishedID = controller.setup.id
+            Task { @MainActor in
+                try? await Task.sleep(for: .milliseconds(550))
+                if self.controller?.setup.id == finishedID, self.controller?.isFinished == true {
+                    withAnimation(.easeOut(duration: 0.25)) {
+                        showResult = true
+                    }
+                }
+            }
+        }
+    }
+
+    private func startRematch(from current: MatchController) {
+        let nextSetup = current.setup.rematch(swapSides: current.setup.mode == .duel)
+        showResult = false
+        controller = MatchController(setup: nextSetup, settings: store.profile.settings)
+    }
+
+    private func exitMatch() {
+        if let onExit {
+            onExit()
+        } else {
+            dismiss()
+        }
+    }
+}
+
+// MARK: - Clock Badge
+
+private struct ClockBadge: View {
+    enum Style { case plain, capsule }
+
+    let ms: Int
+    let running: Bool
+    let style: Style
+
+    @State private var pulse = false
+
+    private var isLow: Bool { ms < 10_000 }
+
+    private var foreground: Color {
+        if isLow { return Palette.loss }
+        return running ? Palette.sage700 : Palette.ink2
+    }
+
+    var body: some View {
+        HStack(spacing: 4) {
+            Image(systemName: running ? "stopwatch.fill" : "hourglass")
+                .font(.system(size: 11, weight: .semibold))
+                .opacity(running && pulse ? 0.45 : 1.0)
+            Text(Format.clock(milliseconds: ms))
+                .font(.system(size: style == .plain ? 15.5 : 12.5, weight: .bold).monospacedDigit())
+                .lineLimit(1)
+        }
+        .foregroundStyle(foreground)
+        .padding(.horizontal, style == .capsule ? 9 : 4)
+        .padding(.vertical, style == .capsule ? 3.5 : 2)
+        .background {
+            if style == .capsule {
+                Capsule(style: .continuous)
+                    .fill(isLow ? Palette.lossTint : (running ? Palette.sageTint : Color.white.opacity(0.6)))
+                    .overlay(
+                        Capsule(style: .continuous)
+                            .strokeBorder(isLow ? Palette.loss.opacity(0.5) : (running ? Palette.teal.opacity(0.5) : Palette.hairline), lineWidth: 1)
+                    )
+            }
+        }
+        .onAppear { updatePulse(running) }
+        .onChange(of: running) { _, nowRunning in updatePulse(nowRunning) }
+    }
+
+    private func updatePulse(_ active: Bool) {
+        if active {
+            withAnimation(.easeInOut(duration: 0.85).repeatForever(autoreverses: true)) {
+                pulse = true
+            }
+        } else {
+            withAnimation(.default) {
+                pulse = false
+            }
+        }
+    }
+}
+
+// MARK: - In-Match Board Settings Sheet
+
+private struct MatchBoardSettingsSheet: View {
+    let controller: MatchController
+
+    @Environment(AppStore.self) private var store
+    @Environment(\.dismiss) private var dismiss
+
+    private var selectedTheme: BoardTheme {
+        BoardTheme(rawValue: store.profile.boardTheme) ?? .courtyard
+    }
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 18) {
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text("THEME")
+                            .capsStyle()
+                            .padding(.leading, 4)
+                        HStack(spacing: 10) {
+                            ForEach(BoardTheme.allCases, id: \.self) { theme in
+                                Button {
+                                    store.update { $0.boardTheme = theme.rawValue }
+                                } label: {
+                                    Text(theme.title)
+                                        .font(.system(size: 13.5, weight: .semibold))
+                                        .foregroundStyle(selectedTheme == theme ? Palette.sage700 : Palette.ink2)
+                                        .frame(maxWidth: .infinity)
+                                        .padding(.vertical, 10)
+                                        .background(
+                                            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                                .fill(selectedTheme == theme ? Palette.sageTint : Color.white.opacity(0.7))
+                                        )
+                                        .overlay(
+                                            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                                .strokeBorder(selectedTheme == theme ? Palette.sage600 : Palette.hairline, lineWidth: 1.2)
+                                        )
+                                }
+                                .buttonStyle(.pressable)
+                            }
+                        }
+                    }
+
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text("BOARD")
+                            .capsStyle()
+                            .padding(.leading, 4)
+                        VStack(spacing: 0) {
+                            HStack(spacing: 12) {
+                                IconTile(systemImage: "cube", color: Palette.sage600)
+                                Text("View")
+                                    .font(.system(size: 16))
+                                    .foregroundStyle(Palette.ink)
+                                Spacer()
+                                PillSegmented(options: BoardView.allCases, selection: setting(\.boardView), compact: true) {
+                                    $0.title
+                                }
+                                .frame(width: 164)
+                            }
+                            .padding(.horizontal, 14)
+                            .frame(minHeight: 54)
+
+                            Divider().overlay(Palette.divider).padding(.leading, 56)
+                            toggleRow("Legal Move Hints", icon: "eye", tile: Palette.sage500, key: \.showLegalMoves)
+                            Divider().overlay(Palette.divider).padding(.leading, 56)
+                            toggleRow("Coordinates", icon: "character", tile: Color(hex: 0xA89E8A), key: \.showCoordinates)
+                            Divider().overlay(Palette.divider).padding(.leading, 56)
+                            toggleRow("Confirm Moves", icon: "checkmark", tile: Palette.sage600, key: \.confirmMoves)
+                            Divider().overlay(Palette.divider).padding(.leading, 56)
+                            toggleRow("Auto-Queen", icon: "crown.fill", tile: Palette.gold, key: \.autoQueen)
+                        }
+                        .cardSurface(radius: 20)
+                    }
+                }
+                .padding(20)
+            }
+            .background(ParchmentBackground())
+            .navigationTitle("Board Settings")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button("Done") { dismiss() }
+                        .fontWeight(.semibold)
+                        .foregroundStyle(Palette.sage700)
+                }
+            }
+        }
+    }
+
+    private func setting<T>(_ key: WritableKeyPath<GameSettings, T>) -> Binding<T> {
+        Binding(
+            get: { store.profile.settings[keyPath: key] },
+            set: { value in
+                store.update { $0.settings[keyPath: key] = value }
+                controller.updateSettings(store.profile.settings)
+            }
+        )
+    }
+
+    private func toggleRow(_ title: String, icon: String, tile: Color, key: WritableKeyPath<GameSettings, Bool>) -> some View {
+        HStack(spacing: 12) {
+            IconTile(systemImage: icon, color: tile)
+            Text(title)
+                .font(.system(size: 16))
+                .foregroundStyle(Palette.ink)
+            Spacer()
+            Toggle("", isOn: setting(key))
+                .labelsHidden()
+                .tint(Palette.sage600)
+        }
+        .padding(.horizontal, 14)
+        .frame(minHeight: 54)
+    }
+}

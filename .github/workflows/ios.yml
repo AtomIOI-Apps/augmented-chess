@@ -23,6 +23,10 @@ on:
         description: Run UI tests and export screenshots
         type: boolean
         default: false
+      only_testing:
+        description: Optional -only-testing target (blank = full tour)
+        type: string
+        default: ''
 
 concurrency:
   group: ios-${{ github.ref }}
@@ -171,25 +175,55 @@ jobs:
           UDID=$(xcrun simctl list devices available -j | python3 ci/pick-sim.py)
           echo "udid=$UDID" >> "$GITHUB_OUTPUT"
           xcrun simctl list devices | grep "$UDID"
+          xcrun simctl boot "$UDID" || true
 
-      - name: Build and UI test
+      - name: Build for testing
         run: |
           set -o pipefail
-          xcodebuild test \
+          xcodebuild build-for-testing \
             -project AugmentedChess.xcodeproj \
             -scheme AugmentedChess \
             -destination "id=${{ steps.sim.outputs.udid }}" \
+            -derivedDataPath build/DerivedData \
+            | xcbeautify
+
+      - name: Run UI tests
+        env:
+          ONLY_TESTING: ${{ inputs.only_testing }}
+        run: |
+          set -o pipefail
+          xcrun simctl bootstatus "${{ steps.sim.outputs.udid }}" -b
+          ARGS=()
+          if [ -n "$ONLY_TESTING" ]; then
+            ARGS+=(-only-testing:"$ONLY_TESTING")
+          else
+            ARGS+=(-only-testing:AugmentedChessUITests/AugmentedChessUITests -only-testing:AugmentedChessUITests/LiveMatchUITests)
+          fi
+          xcodebuild test-without-building \
+            -project AugmentedChess.xcodeproj \
+            -scheme AugmentedChess \
+            -destination "id=${{ steps.sim.outputs.udid }}" \
+            -derivedDataPath build/DerivedData \
             -resultBundlePath build/Tests.xcresult \
+            "${ARGS[@]}" \
             | xcbeautify
 
       - name: Export screenshots
         if: always()
         run: |
-          mkdir -p build/screenshots
+          mkdir -p build/screenshots build/screenshots-sheet
           if [ -d build/Tests.xcresult ]; then
             xcrun xcresulttool export attachments --path build/Tests.xcresult --output-path build/screenshots || true
+            swift ci/make-sheet.swift build/screenshots build/screenshots-sheet || true
           fi
-          ls -la build/screenshots
+          ls -la build/screenshots build/screenshots-sheet
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: screenshots-sheet
+          path: build/screenshots-sheet
+          if-no-files-found: warn
 
       - uses: actions/upload-artifact@v4
         if: always()

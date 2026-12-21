@@ -105,17 +105,137 @@ final class AugmentedChessUITests: XCTestCase {
         XCTAssertTrue(playRanked.waitForExistence(timeout: 5))
         playRanked.tap()
         XCTAssertTrue(app.staticTexts["searching"].waitForExistence(timeout: 5), "Ranked search should start")
-        settle(1.4)
+        settle(0.4)
         shot("09-lobby-searching")
-        XCTAssertTrue(app.staticTexts["opponentFound"].waitForExistence(timeout: 8), "Opponent should be found")
-        settle(1.0)
-        shot("10-opponent-found")
 
         app.buttons["seg-Casual"].tap()
-        settle(1.4)
+        settle(1.0)
         shot("11-casual")
         app.buttons["seg-Friend Duel"].tap()
-        settle(1.2)
+        settle(1.0)
         shot("12-friend-duel")
+
+        app.buttons["seg-Ranked"].tap()
+        XCTAssertTrue(app.staticTexts["opponentFound"].waitForExistence(timeout: 8), "Opponent should be found")
+        settle(0.5)
+        shot("10-opponent-found")
+    }
+}
+
+/// Fast targeted smoke test for branch slices (run via -only-testing:AugmentedChessUITests/LobbySmokeUITests).
+final class LobbySmokeUITests: XCTestCase {
+    private var app: XCUIApplication!
+
+    override func setUp() {
+        continueAfterFailure = true
+        app = XCUIApplication()
+        app.launchArguments = ["-demo"]
+        app.launch()
+    }
+
+    private func shot(_ name: String) {
+        let a = XCTAttachment(screenshot: app.screenshot())
+        a.name = name
+        a.lifetime = .keepAlways
+        add(a)
+    }
+
+    func testLobbySmoke() {
+        let playRanked = app.buttons["playRanked"]
+        XCTAssertTrue(playRanked.waitForExistence(timeout: 15), "Play tab should show")
+        Thread.sleep(forTimeInterval: 0.8)
+        shot("01-play")
+
+        playRanked.tap()
+        XCTAssertTrue(app.staticTexts["searching"].waitForExistence(timeout: 5), "Ranked search should start")
+        Thread.sleep(forTimeInterval: 0.8)
+        shot("09-lobby-searching")
+
+        app.buttons["seg-Casual"].tap()
+        Thread.sleep(forTimeInterval: 0.8)
+        shot("11-casual")
+
+        app.buttons["seg-Friend Duel"].tap()
+        Thread.sleep(forTimeInterval: 0.8)
+        shot("12-friend-duel")
+    }
+}
+
+/// Live 3D match tour (run via -only-testing:AugmentedChessUITests/LiveMatchUITests).
+final class LiveMatchUITests: XCTestCase {
+    private var app: XCUIApplication!
+
+    override func setUp() {
+        continueAfterFailure = true
+        app = XCUIApplication()
+        app.launchArguments = ["-demo", "-uiTestMatch"]
+        app.launch()
+    }
+
+    private func shot(_ name: String) {
+        let a = XCTAttachment(screenshot: app.screenshot())
+        a.name = name
+        a.lifetime = .keepAlways
+        add(a)
+    }
+
+    private func settle(_ seconds: TimeInterval = 0.8) {
+        Thread.sleep(forTimeInterval: seconds)
+    }
+
+    func testLiveMatch() {
+        let board = app.descendants(matching: .any)["board3D"].firstMatch
+        XCTAssertTrue(board.waitForExistence(timeout: 15), "3D board should appear")
+        settle(1.6)
+        shot("21-board-3d")
+
+        // Coordinate tap at board centre verifies gesture wiring does not crash.
+        board.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+        settle(0.4)
+
+        let playE2E4 = app.buttons["uiTestPlayE2E4"].firstMatch
+        XCTAssertTrue(playE2E4.waitForExistence(timeout: 5), "uiTestPlayE2E4 button should exist")
+        playE2E4.tap()
+        settle(0.55)
+        shot("22-after-move")
+
+        // Wait up to 6 s for bot reply (Thinking... disappears and Turn 2 begins).
+        let thinking = app.staticTexts["Thinking..."].firstMatch
+        let turnPill = app.descendants(matching: .any)["turnPill"].firstMatch
+        let deadline = Date().addingTimeInterval(6.0)
+        while Date() < deadline {
+            let stillThinking = thinking.exists
+            let label = turnPill.exists ? turnPill.label : ""
+            if !stillThinking && label.contains("Turn 2") {
+                break
+            }
+            Thread.sleep(forTimeInterval: 0.15)
+        }
+        XCTAssertFalse(thinking.exists, "Bot should finish thinking within 6s")
+        settle(0.9)
+        shot("23-bot-replied")
+
+        let cameraToggle = app.buttons["cameraToggle"].firstMatch
+        XCTAssertTrue(cameraToggle.waitForExistence(timeout: 5), "cameraToggle should exist")
+        cameraToggle.tap()
+        settle(1.0)
+        shot("24-top-down")
+
+        let menu = app.buttons["matchMenu"].firstMatch
+        XCTAssertTrue(menu.waitForExistence(timeout: 5), "matchMenu should exist")
+        menu.tap()
+
+        let resignMenu = app.buttons["Resign"].firstMatch
+        XCTAssertTrue(resignMenu.waitForExistence(timeout: 5), "Resign menu item should exist")
+        resignMenu.tap()
+
+        let confirmResign = app.buttons["Resign Match"].firstMatch
+        XCTAssertTrue(confirmResign.waitForExistence(timeout: 5), "Resign confirmation should appear")
+        confirmResign.tap()
+
+        let resultTitle = app.descendants(matching: .any)["resultTitle"].firstMatch
+        XCTAssertTrue(resultTitle.waitForExistence(timeout: 5), "MatchResultView should appear after resign")
+        settle(1.0)
+        shot("25-result")
     }
 }

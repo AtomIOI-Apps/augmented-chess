@@ -63,7 +63,9 @@ struct DuelSetupView: View {
 
                 VStack(spacing: 0) {
                     toggleRow("Pass-the-phone screen",
-                              "Hides the board between turns so each player's augment picks stay secret.",
+                              AppFeatures.augmentDrafts
+                                  ? "Hides the board between turns so each player's augment picks stay secret."
+                                  : "Hides the board between turns until the next player taps to reveal.",
                               \.passAndPlayCurtain)
                     Divider().overlay(Palette.divider).padding(.leading, 16)
                     toggleRow("Turn board to the player", "The camera swings to whoever moves next.", \.turnBoardToPlayer)
@@ -83,7 +85,8 @@ struct DuelSetupView: View {
                 let p1 = whiteName.trimmingCharacters(in: .whitespaces)
                 let p2 = blackName.trimmingCharacters(in: .whitespaces)
                 onStart(MatchSetup(mode: .duel, opponent: nil, opponentName: p2.isEmpty ? "Player 2" : p2,
-                                   playerName: p1.isEmpty ? "Player 1" : p1, timeControl: timeControl, draftStyle: .classic))
+                                   playerName: p1.isEmpty ? "Player 1" : p1, timeControl: timeControl, draftStyle: .classic,
+                                   augmentsEnabled: AppFeatures.augmentDrafts))
             } label: {
                 Label("Start Duel", image: "icon-duel")
             }

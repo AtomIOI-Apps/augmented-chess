@@ -56,14 +56,16 @@ extension Avatar {
     }
 }
 
-/// Gold laurel branches around the profile crest.
+/// Laurel branches framing a crest or victory crown (gold by default).
 struct LaurelWreath: View {
+    var colors: [Color] = [Color(hex: 0xF6DD9C), Color(hex: 0xD2A552), Color(hex: 0xA97F38)]
+
     var body: some View {
         Canvas { ctx, size in
             let c = CGPoint(x: size.width / 2, y: size.height / 2)
             let r = min(size.width, size.height) * 0.42
             let shading = GraphicsContext.Shading.linearGradient(
-                Gradient(colors: [Color(hex: 0xF6DD9C), Color(hex: 0xD2A552), Color(hex: 0xA97F38)]),
+                Gradient(colors: colors),
                 startPoint: CGPoint(x: 0, y: 0), endPoint: CGPoint(x: size.width * 0.3, y: size.height))
             for side in [-1.0, 1.0] {
                 // Stem: from the bottom up each side, open at the top.

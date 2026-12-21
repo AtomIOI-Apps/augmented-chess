@@ -1,0 +1,1052 @@
+import SwiftUI
+import UIKit
+import RealityKit
+import Observation
+import OSLog
+import simd
+import AppCore
+import ChessCore
+
+/// Immutable snapshot passed from MatchView into ChessBoard3DView on each render.
+struct BoardSnapshot: Equatable, Sendable {
+    let projection: MatchProjection
+    let hints: [MoveHint]
+    let selected: Square?
+    let pendingTo: Square?
+    let batch: MoveAnimationBatch
+    let viewer: PlayerColor
+    let boardView: BoardView
+    let boardTheme: BoardTheme
+    let pieceTheme: PieceTheme
+    let showCoordinates: Bool
+    let showLegalMoves: Bool
+    let inputLocked: Bool
+}
+
+/// Non-AR RealityKit 3D chess board rendered over the MatchView backdrop.
+struct ChessBoard3DView: View {
+    let snapshot: BoardSnapshot
+    let onTap: (Square) -> Void
+    var onReady: (() -> Void)? = nil
+
+    @Environment(\.hapticsOn) private var hapticsOn
+    @State private var scene = BoardScene()
+
+    var body: some View {
+        RealityView { content in
+            content.camera = .virtual
+            scene.onReady = onReady
+            scene.build(into: &content, snapshot: snapshot, hapticsEnabled: hapticsOn)
+        } update: { _ in
+            scene.sync(snapshot, hapticsEnabled: hapticsOn)
+        } placeholder: {
+            Color.clear
+        }
+        .task {
+            scene.onReady = onReady
+            await scene.loadTemplates()
+            scene.finishInitialSync(snapshot)
+        }
+        .background(.clear)
+        .gesture(
+            SpatialTapGesture()
+                .targetedToAnyEntity()
+                .onEnded { value in
+                    guard !snapshot.inputLocked, !scene.isAnimating else { return }
+                    if let square = scene.square(forEntity: value.entity) {
+                        onTap(square)
+                    }
+                }
+        )
+        .onDisappear {
+            scene.cancelTasks()
+        }
+        .accessibilityIdentifier("board3D")
+    }
+}
+
+// MARK: - BoardScene
+
+@MainActor
+@Observable
+final class BoardScene {
+    private static let logger = Logger(subsystem: Bundle.main.bundleIdentifier ?? "AugmentedChess", category: "BoardScene")
+    private static var cachedTemplates: [PieceKind: Entity] = [:]
+    private static var preloadTask: Task<Void, Never>?
+
+    private enum Layout {
+        static let squareSize: Float = 0.12
+        static let boardSize: Float = 0.96
+        static let tileHeight: Float = 0.012
+        static let frameSize: Float = 1.08
+        static let frameHeight: Float = 0.05
+        static let frameTopY: Float = -0.004
+        static let trimWidth: Float = 0.01
+        static let trimHeight: Float = 0.004
+        static let overlaySize: Float = 0.115
+        static let overlayY: Float = 0.002
+        static let markerY: Float = 0.0024
+        static let haloY: Float = 0.0014
+        static let voidCapY: Float = -0.02
+        static let coordY: Float = -0.0032
+        static let coordOffset: Float = 0.515
+        static let coordSize: Float = 0.044
+        static let moveDotDiameter: Float = 0.035
+        static let ringBarThickness: Float = 0.010
+        static let haloDiameter: Float = 0.095
+        static let pieceScale: Float = 0.18
+    }
+
+    private enum Anim {
+        static let liftHeight: Float = 0.06
+        static let liftDuration: TimeInterval = 0.12
+        static let slideDuration: TimeInterval = 0.26
+        static let settleDuration: TimeInterval = 0.10
+        static let captureDuration: TimeInterval = 0.18
+        static let shieldFlashDuration: TimeInterval = 0.40
+        static let cameraDuration: TimeInterval = 0.60
+        static let viewerFlipDuration: TimeInterval = 0.35
+        static let pulseHalfPeriod: TimeInterval = 0.55
+    }
+
+    private struct ThemeKey: Equatable {
+        let board: BoardTheme
+        let piece: PieceTheme
+    }
+
+    private struct PieceMeta: Equatable {
+        let kind: PieceKind
+        let color: PlayerColor
+    }
+
+    private struct OverlayMaterials {
+        let kingCapturable: UnlitMaterial
+        let selected: UnlitMaterial
+        let pendingTo: UnlitMaterial
+        let captureRing: UnlitMaterial
+        let moveDot: UnlitMaterial
+        let augmentDot: UnlitMaterial
+        let lastMove: UnlitMaterial
+        let sanctuary: UnlitMaterial
+        let ghost: UnlitMaterial
+        let voidCap: UnlitMaterial
+        let shieldFlash: UnlitMaterial
+        let halo: UnlitMaterial
+
+        init() {
+            let red = UIColor(red: 0.78, green: 0.19, blue: 0.16, alpha: 1)
+            let gold = UIColor(red: 0.83, green: 0.65, blue: 0.22, alpha: 1)
+            let sage = UIColor(red: 0.30, green: 0.50, blue: 0.34, alpha: 1)
+            let teal = UIColor(red: 0.18, green: 0.62, blue: 0.60, alpha: 1)
+            let obsidian = UIColor(red: 0.08, green: 0.08, blue: 0.09, alpha: 1)
+
+            kingCapturable = BoardScene.unlitMaterial(color: red, opacity: 0.55)
+            selected = BoardScene.unlitMaterial(color: gold, opacity: 0.45)
+            pendingTo = BoardScene.unlitMaterial(color: gold, opacity: 0.60)
+            captureRing = BoardScene.unlitMaterial(color: red, opacity: 0.60)
+            moveDot = BoardScene.unlitMaterial(color: sage, opacity: 0.55)
+            augmentDot = BoardScene.unlitMaterial(color: gold, opacity: 0.65)
+            let lastGold = UIColor(red: 0.86, green: 0.63, blue: 0.15, alpha: 1)
+            lastMove = BoardScene.unlitMaterial(color: lastGold, opacity: 0.44)
+            sanctuary = BoardScene.unlitMaterial(color: teal, opacity: 0.32)
+            ghost = BoardScene.unlitMaterial(color: .white, opacity: 0.25)
+            voidCap = BoardScene.unlitMaterial(color: obsidian, opacity: 0.85)
+            shieldFlash = BoardScene.unlitMaterial(color: gold, opacity: 0.78)
+            halo = BoardScene.unlitMaterial(color: gold, opacity: 0.55)
+        }
+    }
+
+    // Scene graph
+    @ObservationIgnored private let root = AnchorEntity(world: .zero)
+    @ObservationIgnored private let boardRoot = Entity()
+    @ObservationIgnored private let coordRoot = Entity()
+    @ObservationIgnored private let cameraAnchor = AnchorEntity(world: .zero)
+    @ObservationIgnored private let camera = PerspectiveCamera()
+
+    @ObservationIgnored private var frameEntity: ModelEntity?
+    @ObservationIgnored private var trimBars: [ModelEntity] = []
+    @ObservationIgnored private var squares: [ModelEntity] = []
+    @ObservationIgnored private var voidCaps: [ModelEntity] = []
+    @ObservationIgnored private var overlays: [ModelEntity] = []
+    @ObservationIgnored private var captureRings: [Entity] = []
+    @ObservationIgnored private var moveDots: [ModelEntity] = []
+    @ObservationIgnored private var halos: [ModelEntity] = []
+    @ObservationIgnored private var fileLabels: [ModelEntity] = []
+    @ObservationIgnored private var rankLabels: [ModelEntity] = []
+
+    @ObservationIgnored private var pieces: [PieceID: Entity] = [:]
+    @ObservationIgnored private var pieceMeta: [PieceID: PieceMeta] = [:]
+    @ObservationIgnored private var templates: [PieceKind: Entity] = [:]
+
+    // Materials
+    @ObservationIgnored private let overlayMaterials = OverlayMaterials()
+    @ObservationIgnored private var whitePieceMaterial = PhysicallyBasedMaterial()
+    @ObservationIgnored private var blackPieceMaterial = PhysicallyBasedMaterial()
+
+    // Sync & animation state
+    @ObservationIgnored var onReady: (() -> Void)?
+    @ObservationIgnored private var isBuilt = false
+    @ObservationIgnored private var templatesLoaded = false
+    @ObservationIgnored private var isReady = false
+    @ObservationIgnored private var lastSequence: Int = -1
+    @ObservationIgnored private var lastBoardView: BoardView?
+    @ObservationIgnored private var lastViewer: PlayerColor?
+    @ObservationIgnored private var lastThemeKey: ThemeKey?
+    @ObservationIgnored private var lastSnapshot: BoardSnapshot?
+    @ObservationIgnored private var latestSnapshot: BoardSnapshot?
+    @ObservationIgnored private var hapticsEnabled = true
+    @ObservationIgnored private var animationGeneration = 0
+    @ObservationIgnored private var animationTask: Task<Void, Never>?
+    @ObservationIgnored private var pulseTask: Task<Void, Never>?
+    @ObservationIgnored private var pulsingSquares: Set<Int> = []
+    @ObservationIgnored private var flashTasks: [Int: Task<Void, Never>] = [:]
+    @ObservationIgnored private var flashingSquares: Set<Int> = []
+
+    @ObservationIgnored private let landHaptic = UIImpactFeedbackGenerator(style: .medium)
+    @ObservationIgnored private let captureHaptic = UIImpactFeedbackGenerator(style: .rigid)
+
+    @ObservationIgnored private(set) var isAnimating = false
+
+    // MARK: - Build & Lifecycle
+
+    func build(into content: inout RealityViewCameraContent, snapshot: BoardSnapshot, hapticsEnabled: Bool) {
+        latestSnapshot = snapshot
+        self.hapticsEnabled = hapticsEnabled
+        guard !isBuilt else { return }
+        isBuilt = true
+
+        let boardStyle = BoardThemeStyle.forTheme(snapshot.boardTheme)
+        let pieceStyle = PieceThemeStyle.forTheme(snapshot.pieceTheme)
+        updatePieceMaterials(style: pieceStyle)
+        lastThemeKey = ThemeKey(board: snapshot.boardTheme, piece: snapshot.pieceTheme)
+
+        root.addChild(boardRoot)
+        root.addChild(coordRoot)
+        buildLights()
+        buildFrame(style: boardStyle)
+        buildSquaresAndOverlays(style: boardStyle)
+        buildCoordinateLabels(style: boardStyle)
+        configureCamera(initialView: snapshot.boardView)
+        applyViewer(snapshot.viewer, animated: false)
+        layoutCoordinates(viewer: snapshot.viewer, show: snapshot.showCoordinates)
+
+        content.add(root)
+        content.add(cameraAnchor)
+
+        if applyCachedTemplatesIfAvailable() || templatesLoaded {
+            finishInitialSync(snapshot)
+        }
+    }
+
+    static func preloadTemplates() async {
+        if cachedTemplates.count == PieceKind.allCases.count { return }
+        if let existing = preloadTask {
+            await existing.value
+            return
+        }
+        let task = Task { @MainActor in
+            for kind in PieceKind.allCases {
+                if cachedTemplates[kind] != nil { continue }
+                let name = resourceName(for: kind)
+                let url = Bundle.main.url(forResource: name, withExtension: "usdz", subdirectory: "Pieces")
+                    ?? Bundle.main.url(forResource: name, withExtension: "usdz", subdirectory: nil)
+                if let url {
+                    do {
+                        let entity = try await Entity(contentsOf: url)
+                        cachedTemplates[kind] = entity
+                        continue
+                    } catch {
+                        logger.error("Failed to load USDZ for \(name, privacy: .public): \(error.localizedDescription, privacy: .public)")
+                    }
+                } else {
+                    logger.warning("Missing USDZ asset for \(name, privacy: .public); using fallback cylinder")
+                }
+                cachedTemplates[kind] = makeFallbackTemplate(for: kind)
+            }
+        }
+        preloadTask = task
+        await task.value
+        preloadTask = nil
+    }
+
+    private func applyCachedTemplatesIfAvailable() -> Bool {
+        guard Self.cachedTemplates.count == PieceKind.allCases.count else { return false }
+        if templates.isEmpty {
+            templates = Self.cachedTemplates
+        }
+        templatesLoaded = true
+        return true
+    }
+
+    func loadTemplates() async {
+        if !applyCachedTemplatesIfAvailable() {
+            await Self.preloadTemplates()
+            _ = applyCachedTemplatesIfAvailable()
+        }
+    }
+
+    func finishInitialSync(_ snapshot: BoardSnapshot) {
+        guard isBuilt, templatesLoaded, !isReady else { return }
+        let current = latestSnapshot ?? snapshot
+        isReady = true
+        lastSequence = current.batch.sequence
+        lastSnapshot = current
+        reconcile(current.projection)
+        applyOverlays(current)
+        applyTheme(board: current.boardTheme, piece: current.pieceTheme)
+        applyViewer(current.viewer, animated: false)
+        layoutCoordinates(viewer: current.viewer, show: current.showCoordinates)
+        setCamera(current.boardView, animated: false)
+        onReady?()
+    }
+
+    func cancelTasks() {
+        animationGeneration &+= 1
+        animationTask?.cancel()
+        animationTask = nil
+        pulseTask?.cancel()
+        pulseTask = nil
+        for idx in pulsingSquares where idx < overlays.count {
+            overlays[idx].scale = [1, 1, 1]
+        }
+        pulsingSquares.removeAll()
+        for task in flashTasks.values { task.cancel() }
+        flashTasks.removeAll()
+        flashingSquares.removeAll()
+        isAnimating = false
+    }
+
+    func reset() {
+        cancelTasks()
+
+        for entity in pieces.values {
+            entity.removeFromParent()
+        }
+        pieces.removeAll()
+        pieceMeta.removeAll()
+        lastSequence = -1
+        lastSnapshot = nil
+    }
+
+    // MARK: - Scene Construction
+
+    private func buildLights() {
+        let keyLight = DirectionalLight()
+        keyLight.light.color = UIColor(red: 1.0, green: 0.985, blue: 0.955, alpha: 1)
+        keyLight.light.intensity = 1750
+        keyLight.shadow = DirectionalLightComponent.Shadow(maximumDistance: 4.5, depthBias: 1.5)
+        keyLight.look(at: [0, 0, 0], from: [-0.55, 3.4, 0.75], relativeTo: nil)
+        root.addChild(keyLight)
+
+        let fillLight = DirectionalLight()
+        fillLight.light.color = UIColor(red: 0.92, green: 0.95, blue: 1.0, alpha: 1)
+        fillLight.light.intensity = 380
+        fillLight.shadow = nil
+        fillLight.look(at: [0, 0, 0], from: [1.5, 1.5, -1.4], relativeTo: nil)
+        root.addChild(fillLight)
+    }
+
+    private func buildFrame(style: BoardThemeStyle) {
+        let frameMat = Self.frameMaterial(style: style)
+        let frameMesh = MeshResource.generateBox(
+            size: [Layout.frameSize, Layout.frameHeight, Layout.frameSize],
+            cornerRadius: 0.008
+        )
+        let frame = ModelEntity(mesh: frameMesh, materials: [frameMat])
+        frame.position = [0, Layout.frameTopY - Layout.frameHeight * 0.5, 0]
+        boardRoot.addChild(frame)
+        frameEntity = frame
+
+        let trimMat = Self.trimMaterial(style: style)
+        let outerLen = Layout.boardSize + Layout.trimWidth * 2
+        let offset = Layout.boardSize * 0.5 + Layout.trimWidth * 0.5
+        let trimY = Layout.frameTopY + Layout.trimHeight * 0.5
+
+        let specs: [(SIMD3<Float>, SIMD3<Float>)] = [
+            ([outerLen, Layout.trimHeight, Layout.trimWidth], [0, trimY, -offset]),
+            ([outerLen, Layout.trimHeight, Layout.trimWidth], [0, trimY, offset]),
+            ([Layout.trimWidth, Layout.trimHeight, Layout.boardSize], [-offset, trimY, 0]),
+            ([Layout.trimWidth, Layout.trimHeight, Layout.boardSize], [offset, trimY, 0]),
+        ]
+        trimBars = specs.map { size, pos in
+            let bar = ModelEntity(mesh: .generateBox(size: size), materials: [trimMat])
+            bar.position = pos
+            boardRoot.addChild(bar)
+            return bar
+        }
+    }
+
+    private func buildSquaresAndOverlays(style: BoardThemeStyle) {
+        let tileMesh = MeshResource.generateBox(size: [Layout.squareSize, Layout.tileHeight, Layout.squareSize])
+        let tileCollision = CollisionComponent(shapes: [.generateBox(size: [Layout.squareSize, 0.02, Layout.squareSize])])
+        let overlayMesh = MeshResource.generatePlane(width: Layout.overlaySize, depth: Layout.overlaySize)
+        let dotMesh = MeshResource.generatePlane(
+            width: Layout.moveDotDiameter,
+            depth: Layout.moveDotDiameter,
+            cornerRadius: Layout.moveDotDiameter * 0.5
+        )
+        let haloMesh = MeshResource.generatePlane(
+            width: Layout.haloDiameter,
+            depth: Layout.haloDiameter,
+            cornerRadius: Layout.haloDiameter * 0.5
+        )
+
+        squares.reserveCapacity(64)
+        voidCaps.reserveCapacity(64)
+        overlays.reserveCapacity(64)
+        captureRings.reserveCapacity(64)
+        moveDots.reserveCapacity(64)
+        halos.reserveCapacity(64)
+
+        for index in 0..<64 {
+            let sq = Square(index: index)
+            let pos = Self.squarePosition(sq)
+            let isLight = (sq.file + sq.rank) % 2 == 1
+            let tileMat = BoardTextures.squareMaterial(
+                color: isLight ? style.lightSquare : style.darkSquare,
+                roughness: style.squareRoughness,
+                contrast: style.grainContrast,
+                seed: UInt64(index &+ 1)
+            )
+
+            let tile = ModelEntity(mesh: tileMesh, materials: [tileMat])
+            tile.name = "sq-\(index)"
+            tile.position = [pos.x, -Layout.tileHeight * 0.5, pos.z]
+            tile.components.set(InputTargetComponent())
+            tile.components.set(tileCollision)
+            boardRoot.addChild(tile)
+            squares.append(tile)
+
+            let voidCap = ModelEntity(mesh: overlayMesh, materials: [overlayMaterials.voidCap])
+            voidCap.position = [pos.x, Layout.voidCapY, pos.z]
+            voidCap.isEnabled = false
+            boardRoot.addChild(voidCap)
+            voidCaps.append(voidCap)
+
+            let overlay = ModelEntity(mesh: overlayMesh, materials: [overlayMaterials.selected])
+            overlay.position = [pos.x, Layout.overlayY, pos.z]
+            overlay.isEnabled = false
+            boardRoot.addChild(overlay)
+            overlays.append(overlay)
+
+            let ring = Self.makeCaptureRing(material: overlayMaterials.captureRing)
+            ring.position = [pos.x, Layout.markerY, pos.z]
+            ring.isEnabled = false
+            boardRoot.addChild(ring)
+            captureRings.append(ring)
+
+            let dot = ModelEntity(mesh: dotMesh, materials: [overlayMaterials.moveDot])
+            dot.position = [pos.x, Layout.markerY, pos.z]
+            dot.isEnabled = false
+            boardRoot.addChild(dot)
+            moveDots.append(dot)
+
+            let halo = ModelEntity(mesh: haloMesh, materials: [overlayMaterials.halo])
+            halo.position = [pos.x, Layout.haloY, pos.z]
+            halo.isEnabled = false
+            boardRoot.addChild(halo)
+            halos.append(halo)
+        }
+    }
+
+    private func buildCoordinateLabels(style: BoardThemeStyle) {
+        let mesh = MeshResource.generatePlane(width: Layout.coordSize, depth: Layout.coordSize)
+        let files = ["a", "b", "c", "d", "e", "f", "g", "h"]
+        let ranks = ["1", "2", "3", "4", "5", "6", "7", "8"]
+
+        fileLabels = files.map { text in
+            let mat = Self.coordinateMaterial(label: text, ink: style.coordinateInk)
+            let entity = ModelEntity(mesh: mesh, materials: [mat])
+            coordRoot.addChild(entity)
+            return entity
+        }
+        rankLabels = ranks.map { text in
+            let mat = Self.coordinateMaterial(label: text, ink: style.coordinateInk)
+            let entity = ModelEntity(mesh: mesh, materials: [mat])
+            coordRoot.addChild(entity)
+            return entity
+        }
+    }
+
+    private func configureCamera(initialView: BoardView) {
+        camera.camera.fieldOfViewInDegrees = 40
+        camera.camera.fieldOfViewOrientation = .vertical
+        cameraAnchor.addChild(camera)
+        setCamera(initialView, animated: false)
+    }
+
+    // MARK: - Sync & State Application
+
+    func sync(_ snapshot: BoardSnapshot, hapticsEnabled: Bool) {
+        self.hapticsEnabled = hapticsEnabled
+        latestSnapshot = snapshot
+        guard isReady else { return }
+        if lastSnapshot == snapshot { return }
+        let previousSnapshot = lastSnapshot
+        lastSnapshot = snapshot
+
+        applyTheme(board: snapshot.boardTheme, piece: snapshot.pieceTheme)
+        applyViewer(snapshot.viewer, animated: true)
+        layoutCoordinates(viewer: snapshot.viewer, show: snapshot.showCoordinates)
+        setCamera(snapshot.boardView, animated: true)
+
+        if snapshot.batch.sequence < lastSequence {
+            // Fresh match or rematch on a reused scene.
+            reset()
+            lastSnapshot = snapshot
+            latestSnapshot = snapshot
+            lastSequence = snapshot.batch.sequence
+            reconcile(snapshot.projection)
+            applyOverlays(snapshot)
+            return
+        }
+
+        if snapshot.batch.sequence != lastSequence {
+            lastSequence = snapshot.batch.sequence
+            if snapshot.batch.events.isEmpty {
+                if !isAnimating {
+                    reconcile(snapshot.projection)
+                }
+                applyOverlays(snapshot)
+            } else {
+                animationTask?.cancel()
+                if isAnimating, let prev = previousSnapshot {
+                    reconcile(prev.projection)
+                }
+                applyOverlays(snapshot)
+                animationGeneration &+= 1
+                let generation = animationGeneration
+                let batch = snapshot.batch
+                animationTask = Task { [weak self] in
+                    guard let self else { return }
+                    await self.animate(batch, generation: generation)
+                }
+            }
+            return
+        }
+
+        if !isAnimating {
+            reconcile(snapshot.projection)
+        }
+        applyOverlays(snapshot)
+    }
+
+    func setCamera(_ view: BoardView, animated: Bool) {
+        guard lastBoardView != view else { return }
+        lastBoardView = view
+        let target = Self.cameraTransform(for: view)
+        if animated {
+            camera.move(to: target, relativeTo: cameraAnchor, duration: Anim.cameraDuration, timingFunction: .easeInOut)
+        } else {
+            camera.transform = target
+        }
+    }
+
+    private func applyTheme(board: BoardTheme, piece: PieceTheme) {
+        let key = ThemeKey(board: board, piece: piece)
+        guard lastThemeKey != key else { return }
+        let boardChanged = lastThemeKey?.board != board
+        let pieceChanged = lastThemeKey?.piece != piece
+        lastThemeKey = key
+
+        if boardChanged {
+            let style = BoardThemeStyle.forTheme(board)
+            frameEntity?.model?.materials = [Self.frameMaterial(style: style)]
+            let trimMat = Self.trimMaterial(style: style)
+            for bar in trimBars {
+                bar.model?.materials = [trimMat]
+            }
+            for index in 0..<squares.count {
+                let sq = Square(index: index)
+                let isLight = (sq.file + sq.rank) % 2 == 1
+                let mat = BoardTextures.squareMaterial(
+                    color: isLight ? style.lightSquare : style.darkSquare,
+                    roughness: style.squareRoughness,
+                    contrast: style.grainContrast,
+                    seed: UInt64(index &+ 1)
+                )
+                squares[index].model?.materials = [mat]
+            }
+            let files = ["a", "b", "c", "d", "e", "f", "g", "h"]
+            let ranks = ["1", "2", "3", "4", "5", "6", "7", "8"]
+            for (i, label) in fileLabels.enumerated() {
+                label.model?.materials = [Self.coordinateMaterial(label: files[i], ink: style.coordinateInk)]
+            }
+            for (i, label) in rankLabels.enumerated() {
+                label.model?.materials = [Self.coordinateMaterial(label: ranks[i], ink: style.coordinateInk)]
+            }
+        }
+
+        if pieceChanged {
+            let style = PieceThemeStyle.forTheme(piece)
+            updatePieceMaterials(style: style)
+            for (id, entity) in pieces {
+                if let meta = pieceMeta[id] {
+                    let mat = meta.color == .white ? whitePieceMaterial : blackPieceMaterial
+                    Self.applyMaterial(mat, to: entity)
+                }
+            }
+        }
+    }
+
+    private func updatePieceMaterials(style: PieceThemeStyle) {
+        whitePieceMaterial = BoardTextures.pieceMaterial(
+            color: style.whiteColor,
+            roughness: style.whiteRoughness,
+            clearcoat: style.clearcoat
+        )
+        blackPieceMaterial = BoardTextures.pieceMaterial(
+            color: style.blackColor,
+            roughness: style.blackRoughness,
+            clearcoat: style.clearcoat
+        )
+    }
+
+    private func applyViewer(_ viewer: PlayerColor, animated: Bool) {
+        guard lastViewer != viewer else { return }
+        lastViewer = viewer
+        let angle: Float = viewer == .black ? .pi : 0
+        let target = Transform(rotation: simd_quatf(angle: angle, axis: [0, 1, 0]))
+        if animated {
+            boardRoot.move(to: target, relativeTo: root, duration: Anim.viewerFlipDuration, timingFunction: .easeInOut)
+        } else {
+            boardRoot.transform = target
+        }
+    }
+
+    private func layoutCoordinates(viewer: PlayerColor, show: Bool) {
+        coordRoot.isEnabled = show
+        guard show else { return }
+        for i in 0..<8 {
+            let fileSlot = viewer == .white ? i : (7 - i)
+            let x = (Float(fileSlot) - 3.5) * Layout.squareSize
+            fileLabels[i].position = [x, Layout.coordY, Layout.coordOffset]
+
+            let rankSlot = viewer == .white ? i : (7 - i)
+            let z = (3.5 - Float(rankSlot)) * Layout.squareSize
+            rankLabels[i].position = [-Layout.coordOffset, Layout.coordY, z]
+        }
+    }
+
+    // MARK: - Piece Reconciliation
+
+    func reconcile(_ projection: MatchProjection) {
+        var liveIDs = Set<PieceID>()
+
+        for sqView in projection.squares {
+            let index = sqView.square.index
+            let isVoid = sqView.tile.kind == .void
+            if index < squares.count {
+                squares[index].isEnabled = !isVoid
+                voidCaps[index].isEnabled = isVoid
+            }
+
+            guard let piece = sqView.piece else { continue }
+            liveIDs.insert(piece.id)
+            let targetPos = Self.squarePosition(sqView.square)
+            let expectedMeta = PieceMeta(kind: piece.kind, color: piece.color)
+
+            if let existing = pieces[piece.id], pieceMeta[piece.id] == expectedMeta {
+                existing.name = "pc-\(index)"
+                existing.scale = [1, 1, 1]
+                existing.position = targetPos
+            } else {
+                pieces[piece.id]?.removeFromParent()
+                let spawned = spawnPiece(piece, at: sqView.square)
+                pieces[piece.id] = spawned
+                pieceMeta[piece.id] = expectedMeta
+            }
+        }
+
+        let staleIDs = pieces.keys.filter { !liveIDs.contains($0) }
+        for id in staleIDs {
+            pieces[id]?.removeFromParent()
+            pieces.removeValue(forKey: id)
+            pieceMeta.removeValue(forKey: id)
+        }
+    }
+
+    private func spawnPiece(_ piece: Piece, at square: Square) -> Entity {
+        let container = Entity()
+        container.name = "pc-\(square.index)"
+        container.position = Self.squarePosition(square)
+
+        let template = templates[piece.kind] ?? Self.makeFallbackTemplate(for: piece.kind)
+        let model = template.clone(recursive: true)
+        model.scale = SIMD3<Float>(repeating: Layout.pieceScale)
+        // Knight USDZ forward axis points +Z (toward rank 1); rotate White knights 180 deg to face rank 8.
+        if piece.kind == .knight && piece.color == .white {
+            model.orientation = simd_quatf(angle: .pi, axis: [0, 1, 0])
+        }
+        let mat = piece.color == .white ? whitePieceMaterial : blackPieceMaterial
+        Self.applyMaterial(mat, to: model)
+        container.addChild(model)
+
+        let hitBox = Entity()
+        hitBox.position = [0, 0.08, 0]
+        hitBox.components.set(InputTargetComponent())
+        hitBox.components.set(CollisionComponent(shapes: [.generateBox(size: [0.095, 0.16, 0.095])]))
+        container.addChild(hitBox)
+
+        boardRoot.addChild(container)
+        return container
+    }
+
+    // MARK: - Overlays & Halos
+
+    func applyOverlays(_ snapshot: BoardSnapshot) {
+        var hintsByTo: [Square: [MoveHint]] = [:]
+        if snapshot.showLegalMoves {
+            for hint in snapshot.hints {
+                hintsByTo[hint.to, default: []].append(hint)
+            }
+        }
+
+        var newPulsing = Set<Int>()
+
+        for sqView in snapshot.projection.squares {
+            let idx = sqView.square.index
+            guard idx < overlays.count else { continue }
+
+            let isVoid = sqView.tile.kind == .void
+            squares[idx].isEnabled = !isVoid
+            voidCaps[idx].isEnabled = isVoid
+
+            let hasHalo = sqView.piece != nil && (
+                (sqView.status?.shield ?? 0) > 0
+                || sqView.status?.isHeir == true
+                || !sqView.badges.isEmpty
+            )
+            halos[idx].isEnabled = hasHalo && !isVoid
+
+            if isVoid {
+                overlays[idx].isEnabled = false
+                captureRings[idx].isEnabled = false
+                moveDots[idx].isEnabled = false
+                continue
+            }
+
+            if sqView.overlays.contains(.shieldBlocked) && !flashingSquares.contains(idx) {
+                flashShield(at: idx)
+            }
+
+            if flashingSquares.contains(idx) {
+                overlays[idx].model?.materials = [overlayMaterials.shieldFlash]
+                overlays[idx].isEnabled = true
+                captureRings[idx].isEnabled = false
+                moveDots[idx].isEnabled = false
+                continue
+            }
+
+            let squareHints = hintsByTo[sqView.square]
+            let isLegalCapture = squareHints?.contains(where: \.isCapture) == true
+            let isLegalMove = squareHints != nil && !isLegalCapture
+            let isAugmentMove = squareHints?.contains(where: { $0.origin.augmentID != nil }) == true
+            let isLastMove = sqView.overlays.contains(.lastMoveFrom) || sqView.overlays.contains(.lastMoveTo)
+
+            overlays[idx].isEnabled = false
+            captureRings[idx].isEnabled = false
+            moveDots[idx].isEnabled = false
+
+            // Strict priority order: highest wins.
+            if sqView.overlays.contains(.kingCapturable) {
+                overlays[idx].model?.materials = [overlayMaterials.kingCapturable]
+                overlays[idx].isEnabled = true
+                newPulsing.insert(idx)
+            } else if snapshot.selected == sqView.square {
+                overlays[idx].model?.materials = [overlayMaterials.selected]
+                overlays[idx].isEnabled = true
+            } else if snapshot.pendingTo == sqView.square {
+                overlays[idx].model?.materials = [overlayMaterials.pendingTo]
+                overlays[idx].isEnabled = true
+            } else if isLegalCapture {
+                captureRings[idx].isEnabled = true
+            } else if isLegalMove {
+                moveDots[idx].model?.materials = [isAugmentMove ? overlayMaterials.augmentDot : overlayMaterials.moveDot]
+                moveDots[idx].isEnabled = true
+            } else if isLastMove {
+                overlays[idx].model?.materials = [overlayMaterials.lastMove]
+                overlays[idx].isEnabled = true
+            } else if sqView.tile.kind == .sanctuary {
+                overlays[idx].model?.materials = [overlayMaterials.sanctuary]
+                overlays[idx].isEnabled = true
+            } else if sqView.tile.kind == .ghost {
+                overlays[idx].model?.materials = [overlayMaterials.ghost]
+                overlays[idx].isEnabled = true
+            }
+        }
+
+        updateKingPulse(newPulsing)
+    }
+
+    private func updateKingPulse(_ next: Set<Int>) {
+        guard next != pulsingSquares else { return }
+        pulseTask?.cancel()
+        pulseTask = nil
+        for idx in pulsingSquares where idx < overlays.count {
+            overlays[idx].scale = [1, 1, 1]
+        }
+        pulsingSquares = next
+        guard !next.isEmpty else { return }
+
+        pulseTask = Task { [weak self] in
+            var shrunk = false
+            while !Task.isCancelled {
+                guard let self else { return }
+                let scale: Float = shrunk ? 1.0 : 0.95
+                shrunk.toggle()
+                for idx in self.pulsingSquares where idx < self.overlays.count {
+                    let overlay = self.overlays[idx]
+                    let target = Transform(scale: [scale, 1, scale], translation: overlay.position)
+                    overlay.move(to: target, relativeTo: self.boardRoot, duration: Anim.pulseHalfPeriod, timingFunction: .easeInOut)
+                }
+                try? await Task.sleep(nanoseconds: UInt64(Anim.pulseHalfPeriod * 1_000_000_000))
+            }
+        }
+    }
+
+    private func flashShield(at index: Int) {
+        guard index < overlays.count else { return }
+        flashTasks[index]?.cancel()
+        flashingSquares.insert(index)
+        overlays[index].model?.materials = [overlayMaterials.shieldFlash]
+        overlays[index].isEnabled = true
+        captureRings[index].isEnabled = false
+        moveDots[index].isEnabled = false
+
+        flashTasks[index] = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: UInt64(Anim.shieldFlashDuration * 1_000_000_000))
+            guard let self, !Task.isCancelled else { return }
+            self.flashingSquares.remove(index)
+            self.flashTasks.removeValue(forKey: index)
+            if let latest = self.latestSnapshot {
+                self.applyOverlays(latest)
+            }
+        }
+    }
+
+    // MARK: - Move Animation
+
+    func animate(_ batch: MoveAnimationBatch, generation: Int) async {
+        isAnimating = true
+        defer {
+            if animationGeneration == generation {
+                isAnimating = false
+                if let latest = latestSnapshot {
+                    reconcile(latest.projection)
+                    applyOverlays(latest)
+                }
+            }
+        }
+
+        for event in batch.events {
+            if Task.isCancelled { break }
+            guard let pieceEntity = pieces[event.pieceID] else { continue }
+
+            let start = pieceEntity.position
+            let lift = SIMD3<Float>(start.x, Anim.liftHeight, start.z)
+            let end = Self.squarePosition(event.landedOn)
+            let hover = SIMD3<Float>(end.x, Anim.liftHeight, end.z)
+
+            // 1. Lift
+            pieceEntity.move(
+                to: Transform(translation: lift),
+                relativeTo: boardRoot,
+                duration: Anim.liftDuration,
+                timingFunction: .easeOut
+            )
+            try? await Task.sleep(nanoseconds: UInt64(Anim.liftDuration * 1_000_000_000))
+            if Task.isCancelled { break }
+
+            // 2. Slide (with capture shrink or shield flash)
+            let victimID = event.shieldAbsorbed ? nil : event.captured?.id
+            if let victimID, let victim = pieces[victimID] {
+                victim.move(
+                    to: Transform(scale: SIMD3<Float>(repeating: 0.01), translation: victim.position),
+                    relativeTo: boardRoot,
+                    duration: Anim.captureDuration,
+                    timingFunction: .easeIn
+                )
+            }
+            if event.shieldAbsorbed {
+                flashShield(at: event.move.to.index)
+            }
+
+            pieceEntity.move(
+                to: Transform(translation: hover),
+                relativeTo: boardRoot,
+                duration: Anim.slideDuration,
+                timingFunction: .easeInOut
+            )
+            try? await Task.sleep(nanoseconds: UInt64(Anim.slideDuration * 1_000_000_000))
+            if Task.isCancelled { break }
+
+            if let victimID, let victim = pieces.removeValue(forKey: victimID) {
+                victim.removeFromParent()
+                pieceMeta.removeValue(forKey: victimID)
+            }
+
+            // 3. Settle
+            pieceEntity.move(
+                to: Transform(translation: end),
+                relativeTo: boardRoot,
+                duration: Anim.settleDuration,
+                timingFunction: .easeIn
+            )
+            try? await Task.sleep(nanoseconds: UInt64(Anim.settleDuration * 1_000_000_000))
+            if Task.isCancelled { break }
+
+            triggerHaptic(capture: event.captured != nil || event.shieldAbsorbed)
+        }
+    }
+
+    private func triggerHaptic(capture: Bool) {
+        guard hapticsEnabled else { return }
+        if capture {
+            captureHaptic.impactOccurred()
+        } else {
+            landHaptic.impactOccurred()
+        }
+    }
+
+    // MARK: - Hit Testing & Helpers
+
+    func square(forEntity entity: Entity) -> Square? {
+        var cursor: Entity? = entity
+        while let node = cursor {
+            if node.name.hasPrefix("pc-") || node.name.hasPrefix("sq-"),
+               let idx = Int(node.name.dropFirst(3)),
+               (0..<64).contains(idx) {
+                return Square(index: idx)
+            }
+            cursor = node.parent
+        }
+        return nil
+    }
+
+    private static func squarePosition(_ square: Square) -> SIMD3<Float> {
+        let x = (Float(square.file) - 3.5) * Layout.squareSize
+        let z = (3.5 - Float(square.rank)) * Layout.squareSize
+        return [x, 0, z]
+    }
+
+    private static func cameraTransform(for view: BoardView) -> Transform {
+        let pitchDeg: Float
+        let distance: Float
+        let lookAtZ: Float
+        switch view {
+        case .threeD:
+            pitchDeg = 54
+            distance = 3.72
+            lookAtZ = 0.04
+        case .topDown:
+            pitchDeg = 86
+            distance = 3.40
+            lookAtZ = 0.04
+        }
+        let pitch = pitchDeg * .pi / 180
+        let from = SIMD3<Float>(0, distance * sin(pitch), lookAtZ + distance * cos(pitch))
+        let scratch = Entity()
+        scratch.look(at: [0, 0, lookAtZ], from: from, relativeTo: nil)
+        return scratch.transform
+    }
+
+    private static func resourceName(for kind: PieceKind) -> String {
+        switch kind {
+        case .pawn: "pawn"
+        case .knight: "knight"
+        case .bishop: "bishop"
+        case .rook: "rook"
+        case .queen: "queen"
+        case .king: "king"
+        }
+    }
+
+    private static func makeFallbackTemplate(for kind: PieceKind) -> Entity {
+        let height: Float = switch kind {
+        case .pawn: 0.565
+        case .knight: 0.789
+        case .bishop: 0.903
+        case .rook: 0.638
+        case .queen: 0.955
+        case .king: 1.000
+        }
+        let cylinder = ModelEntity(
+            mesh: .generateCylinder(height: height, radius: 0.18),
+            materials: [PhysicallyBasedMaterial()]
+        )
+        cylinder.position = [0, height * 0.5, 0]
+        let wrapper = Entity()
+        wrapper.addChild(cylinder)
+        return wrapper
+    }
+
+    private static func makeCaptureRing(material: UnlitMaterial) -> Entity {
+        let group = Entity()
+        let span = Layout.overlaySize
+        let bar = Layout.ringBarThickness
+        let inner = span - bar * 2
+        let offset = (span - bar) * 0.5
+
+        let hMesh = MeshResource.generatePlane(width: span, depth: bar)
+        let vMesh = MeshResource.generatePlane(width: bar, depth: inner)
+
+        let placements: [(MeshResource, SIMD3<Float>)] = [
+            (hMesh, [0, 0, -offset]),
+            (hMesh, [0, 0, offset]),
+            (vMesh, [-offset, 0, 0]),
+            (vMesh, [offset, 0, 0]),
+        ]
+        for (mesh, pos) in placements {
+            let part = ModelEntity(mesh: mesh, materials: [material])
+            part.position = pos
+            group.addChild(part)
+        }
+        return group
+    }
+
+    private static func applyMaterial(_ material: PhysicallyBasedMaterial, to entity: Entity) {
+        if var model = entity.components[ModelComponent.self] {
+            model.materials = Array(repeating: material, count: max(1, model.materials.count))
+            entity.components[ModelComponent.self] = model
+        }
+        for child in entity.children {
+            applyMaterial(material, to: child)
+        }
+    }
+
+    private static func frameMaterial(style: BoardThemeStyle) -> PhysicallyBasedMaterial {
+        BoardTextures.squareMaterial(
+            color: style.frameColor,
+            roughness: style.frameRoughness,
+            contrast: style.grainContrast * 0.65,
+            seed: 9001
+        )
+    }
+
+    private static func trimMaterial(style: BoardThemeStyle) -> PhysicallyBasedMaterial {
+        var mat = PhysicallyBasedMaterial()
+        mat.baseColor = .init(tint: style.trimGold)
+        mat.roughness = .init(floatLiteral: 0.28)
+        mat.metallic = .init(floatLiteral: 0.78)
+        return mat
+    }
+
+    nonisolated private static func unlitMaterial(color: UIColor, opacity: Float) -> UnlitMaterial {
+        var mat = UnlitMaterial()
+        mat.color = .init(tint: color)
+        mat.blending = .transparent(opacity: .init(floatLiteral: opacity))
+        return mat
+    }
+
+    private static func coordinateMaterial(label: String, ink: UIColor) -> UnlitMaterial {
+        var mat = UnlitMaterial()
+        if let tex = BoardTextures.coordinateTexture(label, color: ink) {
+            mat.color = .init(tint: .white, texture: .init(tex))
+        } else {
+            mat.color = .init(tint: ink)
+        }
+        mat.blending = .transparent(opacity: .init(floatLiteral: 1.0))
+        return mat
+    }
+}
