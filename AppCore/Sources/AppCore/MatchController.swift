@@ -89,6 +89,8 @@ public final class MatchController {
     public private(set) var passAndPlayCurtainFor: PlayerColor?
     public private(set) var manualOutcome: ManualOutcome?
     public private(set) var recordedMatch: MatchRecord?
+    /// Set when the human's draft timer expires and auto-picks an augment; cleared on manual draft input.
+    public private(set) var lastAutoPickedAugment: AugmentID?
     /// True while the app is in the background: clocks, draft timers and the bot all stop.
     public private(set) var isPaused: Bool = false
 
@@ -319,10 +321,12 @@ public final class MatchController {
     // MARK: - Draft input
 
     public func pickDraft(slot: Int) {
+        lastAutoPickedAugment = nil
         humanDraftAction(.draftPick(slot: slot))
     }
 
     public func rerollDraft(slot: Int) {
+        lastAutoPickedAugment = nil
         humanDraftAction(.draftReroll(slot: slot))
     }
 
@@ -382,7 +386,13 @@ public final class MatchController {
             if liveDraftRemainingMs <= 0 {
                 var next = state
                 if engine.timeout(color, state: &next) {
+                    let resolvedDraft = next.draftHistory.count > state.draftHistory.count
                     state = next
+                    if resolvedDraft, let picks = next.draftHistory.last?.picks, color.rawValue < picks.count {
+                        lastAutoPickedAugment = picks[color.rawValue]
+                    } else {
+                        lastAutoPickedAugment = next.draft?[color].pick
+                    }
                     draftElapsedMs = 0
                     turnElapsedMs = 0
                     clearSelection()
