@@ -21,7 +21,8 @@ struct AugmentedChessApp: App {
             ZStack {
                 RootView()
                 if showingUITestMatch {
-                    MatchView(setup: .uiTest, onExit: { showingUITestMatch = false })
+                    MatchView(setup: ProcessInfo.processInfo.arguments.contains("-uiTestDraft") ? .uiTestDraft : .uiTest,
+                              onExit: { showingUITestMatch = false })
                         .transition(.opacity)
                 }
             }

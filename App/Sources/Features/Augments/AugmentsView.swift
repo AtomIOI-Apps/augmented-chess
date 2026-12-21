@@ -66,7 +66,12 @@ struct AugmentsView: View {
 
                 LazyVGrid(columns: [GridItem(.flexible(), spacing: 12), GridItem(.flexible(), spacing: 12)], spacing: 12) {
                     ForEach(items) { info in
-                        Button { detail = info } label: { AugmentCard(info: info) }
+                        Button { detail = info } label: {
+                            AugmentCard(info: info)
+                                .overlay(alignment: .topLeading) {
+                                    if !AugmentLibrary.isPlayable(info.id) { ComingSoonTag().padding(8) }
+                                }
+                        }
                             .buttonStyle(.pressable)
                             .transition(.scale(scale: 0.92).combined(with: .opacity))
                     }

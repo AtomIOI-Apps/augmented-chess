@@ -1,0 +1,242 @@
+import SwiftUI
+import AppCore
+import ChessCore
+
+/// Augment draft overlay (Phase 4): stage header, optional countdown, 1–3 offer cards with
+/// pick / reroll / info. Mounted by `MatchView` only when `setup.augmentsEnabled`.
+struct DraftOverlayView: View {
+    let controller: MatchController
+
+    @Environment(\.hapticsOn) private var hapticsOn
+    @State private var pickTick = 0
+    @State private var flips: [Int: Double] = [:]
+    @State private var detail: AugmentInfo?
+
+    var body: some View {
+        ZStack {
+            Color.black.opacity(0.38)
+                .background(.ultraThinMaterial)
+                .ignoresSafeArea()
+                .contentShape(Rectangle())
+                .onTapGesture {}   // swallow board taps while drafting
+
+            if let draft = controller.activeDraftView {
+                content(draft)
+                    .padding(.horizontal, 18)
+            }
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("draftOverlay")
+        .sensoryFeedback(.selection, trigger: pickTick) { _, _ in hapticsOn }
+        .sheet(item: $detail) { info in
+            AugmentDetailSheet(info: info)
+        }
+    }
+
+    // MARK: - Layout
+
+    private func content(_ draft: DraftView) -> some View {
+        VStack(spacing: 16) {
+            header(draft)
+            if controller.setup.timeControl.minutes != nil {
+                countdown(draft)
+            }
+            HStack(alignment: .top, spacing: 10) {
+                ForEach(draft.offers, id: \.slot) { offer in
+                    VStack(spacing: 8) {
+                        card(offer, draft: draft)
+                        if offer.canReroll, !draft.locked {
+                            rerollButton(slot: offer.slot)
+                        }
+                    }
+                    .frame(maxWidth: draft.offers.count == 1 ? 220 : .infinity)
+                }
+            }
+            footer(draft)
+        }
+        .padding(18)
+        .background(glass)
+        .frame(maxWidth: 520)
+    }
+
+    private func header(_ draft: DraftView) -> some View {
+        VStack(spacing: 8) {
+            Text("Stage \(draft.stage + 1) Draft")
+                .font(.system(size: 22, weight: .semibold, design: .serif))
+                .foregroundStyle(Palette.titleInk)
+            HStack(spacing: 8) {
+                TierGem(tier: draft.tier, size: 16)
+                TierBadge(tier: draft.tier)
+            }
+            Text(draft.locked ? "Augment locked in" : "Choose one augment")
+                .font(.system(size: 13, weight: .medium))
+                .foregroundStyle(Palette.ink3)
+        }
+    }
+
+    private func countdown(_ draft: DraftView) -> some View {
+        TimelineView(.periodic(from: .now, by: 0.1)) { _ in
+            let remaining = controller.liveDraftRemainingMs
+            let total = max(draft.timeRemainingMs, remaining, 1)
+            let fraction = min(1, max(0, Double(remaining) / Double(total)))
+            let urgent = remaining < 5_000
+            let tint = urgent ? Color(hex: 0xE09A2B) : Palette.sage600
+            HStack(spacing: 10) {
+                GeometryReader { geo in
+                    ZStack(alignment: .leading) {
+                        Capsule().fill(Palette.track)
+                        Capsule().fill(tint)
+                            .frame(width: geo.size.width * fraction)
+                    }
+                }
+                .frame(height: 6)
+                Text("\(Int((Double(remaining) / 1000).rounded(.up)))s")
+                    .font(.system(size: 13, weight: .semibold).monospacedDigit())
+                    .foregroundStyle(urgent ? Color(hex: 0xB06F10) : Palette.ink2)
+                    .frame(minWidth: 30, alignment: .trailing)
+            }
+            .accessibilityIdentifier("draftCountdown")
+        }
+    }
+
+    @ViewBuilder
+    private func footer(_ draft: DraftView) -> some View {
+        if draft.locked && !draft.opponentLocked {
+            HStack(spacing: 8) {
+                ProgressView().controlSize(.small)
+                Text("Waiting for \(controller.playerName(for: controller.activeHumanColor.opponent))…")
+                    .font(.system(size: 13, weight: .medium))
+                    .foregroundStyle(Palette.ink2)
+            }
+            .accessibilityIdentifier("draftWaiting")
+        }
+    }
+
+    // MARK: - Cards
+
+    private func card(_ offer: DraftOfferView, draft: DraftView) -> some View {
+        let def = offer.definition
+        let info = AugmentLibrary.info(def.id)
+        let picked = draft.myPick == def.id
+        let dimmed = draft.locked && !picked
+        let tint = tierTint(def.tier)
+
+        return Button {
+            guard !draft.locked else { return }
+            pickTick += 1
+            withAnimation(.spring(response: 0.32, dampingFraction: 0.72)) {
+                controller.pickDraft(slot: offer.slot)
+            }
+        } label: {
+            VStack(spacing: 8) {
+                Group {
+                        if let info {
+                            AugmentArt(info: info)
+                        } else {
+                            ZStack {
+                                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                    .fill(tint.opacity(0.14))
+                                TierGem(tier: def.tier, size: 34)
+                            }
+                        }
+                }
+                    .frame(height: 104)
+                    .frame(maxWidth: .infinity)
+                    .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+
+                Text(info?.name ?? def.name)
+                    .font(.system(size: 15, weight: .semibold, design: .serif))
+                    .foregroundStyle(Palette.titleInk)
+                    .multilineTextAlignment(.center)
+                    .lineLimit(2)
+                    .minimumScaleFactor(0.8)
+
+                Text(info?.cardText ?? def.summary)
+                    .font(.system(size: 12))
+                    .foregroundStyle(Palette.ink2)
+                    .multilineTextAlignment(.center)
+                    .lineLimit(4)
+                    .fixedSize(horizontal: false, vertical: true)
+
+                TierBadge(tier: def.tier, small: true)
+            }
+            .padding(10)
+            .frame(maxWidth: .infinity)
+            .background(
+                RoundedRectangle(cornerRadius: 16, style: .continuous)
+                    .fill(Palette.card)
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: 16, style: .continuous)
+                    .strokeBorder(tint, lineWidth: picked ? 3 : 1.6)
+            )
+            .shadow(color: tint.opacity(picked ? 0.45 : 0.18), radius: picked ? 14 : 6, y: picked ? 8 : 3)
+        }
+        .buttonStyle(.plain)
+        .disabled(draft.locked)
+        .accessibilityIdentifier("draftCard-\(offer.slot)")
+        .overlay(alignment: .topTrailing) {
+            if let info {
+                Button { detail = info } label: {
+                    Image(systemName: "info.circle")
+                        .font(.system(size: 17, weight: .semibold))
+                        .foregroundStyle(Palette.ink2)
+                        .padding(5)
+                        .background(Circle().fill(.ultraThinMaterial))
+                }
+                .buttonStyle(.plain)
+                .padding(14)
+                .accessibilityIdentifier("draftInfo-\(offer.slot)")
+            }
+        }
+        .scaleEffect(picked ? 1.04 : 1)
+        .offset(y: picked ? -10 : 0)
+        .opacity(dimmed ? 0.45 : 1)
+        .rotation3DEffect(.degrees(flips[offer.slot] ?? 0), axis: (x: 0, y: 1, z: 0), perspective: 0.6)
+        .animation(.spring(response: 0.32, dampingFraction: 0.72), value: picked)
+        .animation(.easeOut(duration: 0.2), value: dimmed)
+    }
+
+    private func rerollButton(slot: Int) -> some View {
+        Button {
+            pickTick += 1
+            withAnimation(.easeInOut(duration: 0.45)) {
+                flips[slot, default: 0] += 360
+            }
+            controller.rerollDraft(slot: slot)
+        } label: {
+            Label("Reroll", systemImage: "arrow.triangle.2.circlepath")
+                .font(.system(size: 13, weight: .semibold))
+                .foregroundStyle(Palette.sage700)
+                .padding(.horizontal, 12)
+                .padding(.vertical, 6)
+                .background(Capsule().fill(Palette.sageTint))
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier("draftReroll-\(slot)")
+    }
+
+    // MARK: - Styling
+
+    private func tierTint(_ tier: AugmentTier) -> Color {
+        switch tier {
+        case .silver: Palette.silverInk
+        case .gold: Palette.gold
+        case .prismatic: Palette.teal
+        }
+    }
+
+    private var glass: some View {
+        RoundedRectangle(cornerRadius: 22, style: .continuous)
+            .fill(.ultraThinMaterial)
+            .overlay(
+                RoundedRectangle(cornerRadius: 22, style: .continuous)
+                    .fill(Color(hex: 0xFAF6EA, opacity: 0.82))
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: 22, style: .continuous)
+                    .strokeBorder(Palette.hairline, lineWidth: 1)
+            )
+            .shadow(color: Palette.shadow.opacity(0.22), radius: 18, y: 8)
+    }
+}

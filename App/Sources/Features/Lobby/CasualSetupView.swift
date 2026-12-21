@@ -72,6 +72,7 @@ struct CasualSetupView: View {
                             HStack(spacing: 12) {
                                 RadioDot(on: style == draftStyle)
                                 Text(style.title).font(.system(size: 16, weight: .semibold)).foregroundStyle(Palette.ink)
+                                if !style.isAvailable { ComingSoonTag() }
                                 Spacer()
                                 HStack(spacing: 3) { ForEach(Array(style.tiers.enumerated()), id: \.offset) { _, t in TierGem(tier: t, size: 18) } }
                             }
@@ -80,6 +81,8 @@ struct CasualSetupView: View {
                             .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
+                        .disabled(!style.isAvailable)
+                        .opacity(style.isAvailable ? 1 : 0.6)
                     }
                 }
                 .cardSurface()
