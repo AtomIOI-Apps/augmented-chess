@@ -180,11 +180,11 @@ enum BoardTextures {
         ) else { return nil }
 
         let colors = [
+            UIColor(white: 0.03, alpha: 0.48).cgColor,
             UIColor(white: 0.03, alpha: 0.34).cgColor,
-            UIColor(white: 0.03, alpha: 0.24).cgColor,
             UIColor(white: 0.03, alpha: 0.0).cgColor,
         ] as CFArray
-        let locations: [CGFloat] = [0.0, 0.55, 1.0]
+        let locations: [CGFloat] = [0.0, 0.52, 1.0]
         guard let gradient = CGGradient(colorsSpace: colorSpace, colors: colors, locations: locations) else {
             return nil
         }

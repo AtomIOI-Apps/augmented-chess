@@ -408,6 +408,10 @@ struct MatchView: View {
                         .font(.system(size: 1))
                         .opacity(0.01)
                         .accessibilityIdentifier("uiTestLastTap")
+                    Text(boardReady ? "ready" : "loading")
+                        .font(.system(size: 1))
+                        .opacity(0.01)
+                        .accessibilityIdentifier("uiTestBoardReady")
                     Button {
                         controller.tapSquare(.named("e2"))
                         controller.tapSquare(.named("e4"))

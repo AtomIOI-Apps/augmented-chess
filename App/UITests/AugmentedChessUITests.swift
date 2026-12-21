@@ -271,7 +271,15 @@ final class LiveMatchUITests: XCTestCase {
         XCTAssertTrue(board.waitForExistence(timeout: 15), "3D board should appear")
         let lastTap = app.staticTexts["uiTestLastTap"].firstMatch
         XCTAssertTrue(lastTap.waitForExistence(timeout: 5), "uiTestLastTap should exist")
-        settle(1.6)
+        let boardReady = app.staticTexts["uiTestBoardReady"].firstMatch
+        if boardReady.waitForExistence(timeout: 5) {
+            let readyDeadline = Date().addingTimeInterval(15)
+            while Date() < readyDeadline && boardReady.label != "ready" {
+                Thread.sleep(forTimeInterval: 0.1)
+            }
+            XCTAssertEqual(boardReady.label, "ready", "3D board templates should finish loading")
+        }
+        settle(0.8)
         shot("21-board-3d")
 
         // Verify skewed 3D touch sync across corners, rank 1/2/3 occlusion cases, and live 1. e4 via real taps.

@@ -698,7 +698,7 @@ final class BoardScene {
                 existing.scale = [1, 1, 1]
                 existing.position = targetPos
                 if piece.kind == .knight, let model = existing.children.first {
-                    model.orientation = Self.knightOrientation(at: sqView.square)
+                    model.orientation = Self.knightOrientation(for: piece.color, at: sqView.square)
                 }
             } else {
                 pieces[piece.id]?.removeFromParent()
@@ -724,10 +724,10 @@ final class BoardScene {
         let template = templates[piece.kind] ?? Self.makeFallbackTemplate(for: piece.kind)
         let model = template.clone(recursive: true)
         model.scale = Layout.pieceScale(for: piece.kind)
-        // Knight USDZ snout points +Z. Aim every knight toward the center of the board (0, 0)
-        // so paired knights converge symmetrically on the same focal point.
+        // Knight USDZ snout points +Z. Aim each knight symmetrically inward toward the center line
+        // ahead of its rank so paired knights converge on the same spot with a clear 3/4 profile.
         if piece.kind == .knight {
-            model.orientation = Self.knightOrientation(at: square)
+            model.orientation = Self.knightOrientation(for: piece.color, at: square)
         }
         let mat = piece.color == .white ? whitePieceMaterial : blackPieceMaterial
         Self.applyMaterial(mat, to: model)
@@ -977,10 +977,13 @@ final class BoardScene {
         return [x, 0, z]
     }
 
-    /// Orientation pointing a knight's +Z snout directly toward the center of the board (0, 0).
-    private static func knightOrientation(at square: Square) -> simd_quatf {
+    /// Orientation aiming a knight's +Z snout symmetrically inward toward the center line
+    /// 1.5 squares ahead of its rank (~59 deg inward on back rank) so paired knights converge
+    /// on the exact same focal spot while keeping a readable 3/4 horse-head profile.
+    private static func knightOrientation(for color: PlayerColor, at square: Square) -> simd_quatf {
         let pos = squarePosition(square)
-        let yaw = atan2(-pos.x, -pos.z)
+        let forwardDZ: Float = (color == .white ? -1.5 : 1.5) * Layout.squareSize
+        let yaw = atan2(-pos.x, forwardDZ)
         return simd_quatf(angle: yaw, axis: [0, 1, 0])
     }
 
@@ -1111,7 +1114,7 @@ final class BoardScene {
             mat.blending = .transparent(opacity: .init(floatLiteral: 1.0))
         } else {
             mat.color = .init(tint: UIColor(white: 0.03, alpha: 1))
-            mat.blending = .transparent(opacity: .init(floatLiteral: 0.22))
+            mat.blending = .transparent(opacity: .init(floatLiteral: 0.32))
         }
         return mat
     }
