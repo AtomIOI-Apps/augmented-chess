@@ -158,3 +158,82 @@ final class LobbySmokeUITests: XCTestCase {
         shot("12-friend-duel")
     }
 }
+
+/// Live 3D match tour (run via -only-testing:AugmentedChessUITests/LiveMatchUITests).
+final class LiveMatchUITests: XCTestCase {
+    private var app: XCUIApplication!
+
+    override func setUp() {
+        continueAfterFailure = true
+        app = XCUIApplication()
+        app.launchArguments = ["-demo", "-uiTestMatch"]
+        app.launch()
+    }
+
+    private func shot(_ name: String) {
+        let a = XCTAttachment(screenshot: app.screenshot())
+        a.name = name
+        a.lifetime = .keepAlways
+        add(a)
+    }
+
+    private func settle(_ seconds: TimeInterval = 0.8) {
+        Thread.sleep(forTimeInterval: seconds)
+    }
+
+    func testLiveMatch() {
+        let board = app.descendants(matching: .any)["board3D"].firstMatch
+        XCTAssertTrue(board.waitForExistence(timeout: 15), "3D board should appear")
+        settle(1.6)
+        shot("21-board-3d")
+
+        // Coordinate tap at board centre verifies gesture wiring does not crash.
+        board.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+        settle(0.4)
+
+        let playE2E4 = app.buttons["uiTestPlayE2E4"].firstMatch
+        XCTAssertTrue(playE2E4.waitForExistence(timeout: 5), "uiTestPlayE2E4 button should exist")
+        playE2E4.tap()
+        settle(0.35)
+        shot("22-after-move")
+
+        // Wait up to 5 s for bot reply (Thinking... disappears and Turn 2 begins).
+        let thinking = app.staticTexts["Thinking..."].firstMatch
+        let turnPill = app.descendants(matching: .any)["turnPill"].firstMatch
+        let deadline = Date().addingTimeInterval(5.0)
+        while Date() < deadline {
+            let stillThinking = thinking.exists
+            let label = turnPill.exists ? turnPill.label : ""
+            if !stillThinking && label.contains("Turn 2") {
+                break
+            }
+            Thread.sleep(forTimeInterval: 0.15)
+        }
+        XCTAssertFalse(thinking.exists, "Bot should finish thinking within 5s")
+        settle(0.7)
+        shot("23-bot-replied")
+
+        let cameraToggle = app.buttons["cameraToggle"].firstMatch
+        XCTAssertTrue(cameraToggle.waitForExistence(timeout: 5), "cameraToggle should exist")
+        cameraToggle.tap()
+        settle(1.0)
+        shot("24-top-down")
+
+        let menu = app.buttons["matchMenu"].firstMatch
+        XCTAssertTrue(menu.waitForExistence(timeout: 5), "matchMenu should exist")
+        menu.tap()
+
+        let resignMenu = app.buttons["Resign"].firstMatch
+        XCTAssertTrue(resignMenu.waitForExistence(timeout: 5), "Resign menu item should exist")
+        resignMenu.tap()
+
+        let confirmResign = app.buttons["Resign Match"].firstMatch
+        XCTAssertTrue(confirmResign.waitForExistence(timeout: 5), "Resign confirmation should appear")
+        confirmResign.tap()
+
+        let resultTitle = app.descendants(matching: .any)["resultTitle"].firstMatch
+        XCTAssertTrue(resultTitle.waitForExistence(timeout: 5), "MatchResultView should appear after resign")
+        settle(1.0)
+        shot("25-result")
+    }
+}

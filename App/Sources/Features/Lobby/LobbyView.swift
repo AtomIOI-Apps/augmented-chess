@@ -48,32 +48,8 @@ struct LobbyView: View {
             }
         }
         .fullScreenCover(item: $starting) { setup in
-            GameLaunchPlaceholder(setup: setup)
+            MatchView(setup: setup)
         }
-    }
-}
-
-/// Stand-in until the 3D board lands in the next build.
-struct GameLaunchPlaceholder: View {
-    let setup: MatchSetup
-    @Environment(\.dismiss) private var dismiss
-
-    var body: some View {
-        VStack(spacing: 18) {
-            Spacer()
-            Image("knight-medallion").resizable().frame(width: 150, height: 150)
-            ScreenTitle(title: "vs \(setup.opponentName)", subtitle: setup.timeControl.longLabel)
-            Text("The 3D board arrives in the next build.")
-                .font(.body)
-                .foregroundStyle(Palette.ink2)
-            Spacer()
-            Button("Back to Lobby") { dismiss() }
-                .buttonStyle(.secondary)
-                .padding(.horizontal, 40)
-                .padding(.bottom, 30)
-        }
-        .frame(maxWidth: .infinity)
-        .background(ParchmentBackground())
     }
 }
 

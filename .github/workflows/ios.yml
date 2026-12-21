@@ -191,14 +191,19 @@ jobs:
           ONLY_TESTING: ${{ inputs.only_testing }}
         run: |
           set -o pipefail
-          TARGET="${ONLY_TESTING:-AugmentedChessUITests/AugmentedChessUITests}"
+          ARGS=()
+          if [ -n "$ONLY_TESTING" ]; then
+            ARGS+=(-only-testing:"$ONLY_TESTING")
+          else
+            ARGS+=(-only-testing:AugmentedChessUITests/AugmentedChessUITests -only-testing:AugmentedChessUITests/LiveMatchUITests)
+          fi
           xcodebuild test-without-building \
             -project AugmentedChess.xcodeproj \
             -scheme AugmentedChess \
             -destination "id=${{ steps.sim.outputs.udid }}" \
             -derivedDataPath build/DerivedData \
             -resultBundlePath build/Tests.xcresult \
-            -only-testing:"$TARGET" \
+            "${ARGS[@]}" \
             | xcbeautify
 
       - name: Export screenshots
