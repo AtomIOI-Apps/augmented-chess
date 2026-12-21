@@ -84,6 +84,8 @@ final class BoardScene {
         static let trimWidth: Float = 0.01
         static let trimHeight: Float = 0.004
         static let overlaySize: Float = 0.115
+        static let contactShadowY: Float = 0.0008
+        static let contactShadowDiameter: Float = 0.104
         static let overlayY: Float = 0.002
         static let markerY: Float = 0.0024
         static let haloY: Float = 0.0014
@@ -183,6 +185,7 @@ final class BoardScene {
     @ObservationIgnored private var captureRings: [Entity] = []
     @ObservationIgnored private var moveDots: [ModelEntity] = []
     @ObservationIgnored private var halos: [ModelEntity] = []
+    @ObservationIgnored private var contactShadows: [ModelEntity] = []
     @ObservationIgnored private var fileLabels: [ModelEntity] = []
     @ObservationIgnored private var rankLabels: [ModelEntity] = []
 
@@ -343,28 +346,29 @@ final class BoardScene {
     // MARK: - Scene Construction
 
     private func buildLights() {
-        // Sculptural 3-point rig tuned for matte pieces: a 53 deg front-left key light
-        // carves side contours and casts grounding shadows onto the board, a cool right fill
-        // keeps dark-piece geometry legible, and a back-top rim outlines crowns & heads.
+        // Sculptural 3-point rig tuned for matte pieces: a ~60 deg front-left key light
+        // carves curved form without blowing out white albedo or throwing edge shadows onto
+        // the frame; a restrained cool fill deepens tonal contrast; a high back rim lifts
+        // top crowns, crosses, and knight profiles on dark pieces.
         let keyLight = DirectionalLight()
         keyLight.light.color = UIColor(red: 1.0, green: 0.975, blue: 0.935, alpha: 1)
-        keyLight.light.intensity = 1850
-        keyLight.shadow = DirectionalLightComponent.Shadow(maximumDistance: 5.0, depthBias: 0.8)
-        keyLight.look(at: [0, 0, 0], from: [-1.8, 2.8, 1.1], relativeTo: nil)
+        keyLight.light.intensity = 1550
+        keyLight.shadow = DirectionalLightComponent.Shadow(maximumDistance: 5.0, depthBias: 0.7)
+        keyLight.look(at: [0, 0, 0], from: [-1.45, 3.15, 1.15], relativeTo: nil)
         root.addChild(keyLight)
 
         let fillLight = DirectionalLight()
-        fillLight.light.color = UIColor(red: 0.86, green: 0.92, blue: 1.0, alpha: 1)
-        fillLight.light.intensity = 500
+        fillLight.light.color = UIColor(red: 0.84, green: 0.91, blue: 1.0, alpha: 1)
+        fillLight.light.intensity = 350
         fillLight.shadow = nil
-        fillLight.look(at: [0, 0, 0], from: [2.4, 1.4, 1.2], relativeTo: nil)
+        fillLight.look(at: [0, 0, 0], from: [2.4, 1.6, 1.0], relativeTo: nil)
         root.addChild(fillLight)
 
         let rimLight = DirectionalLight()
-        rimLight.light.color = UIColor(red: 1.0, green: 0.98, blue: 0.94, alpha: 1)
-        rimLight.light.intensity = 560
+        rimLight.light.color = UIColor(red: 0.98, green: 0.97, blue: 0.95, alpha: 1)
+        rimLight.light.intensity = 640
         rimLight.shadow = nil
-        rimLight.look(at: [0, 0, 0], from: [0.5, 1.6, -2.6], relativeTo: nil)
+        rimLight.look(at: [0, 0, 0], from: [0.35, 2.40, -2.30], relativeTo: nil)
         root.addChild(rimLight)
     }
 
@@ -412,6 +416,11 @@ final class BoardScene {
             depth: Layout.haloDiameter,
             cornerRadius: Layout.haloDiameter * 0.5
         )
+        let contactShadowMesh = MeshResource.generatePlane(
+            width: Layout.contactShadowDiameter,
+            depth: Layout.contactShadowDiameter
+        )
+        let contactShadowMat = Self.contactShadowMaterial()
 
         squares.reserveCapacity(64)
         voidCaps.reserveCapacity(64)
@@ -419,6 +428,7 @@ final class BoardScene {
         captureRings.reserveCapacity(64)
         moveDots.reserveCapacity(64)
         halos.reserveCapacity(64)
+        contactShadows.reserveCapacity(64)
 
         for index in 0..<64 {
             let sq = Square(index: index)
@@ -468,6 +478,12 @@ final class BoardScene {
             halo.isEnabled = false
             boardRoot.addChild(halo)
             halos.append(halo)
+
+            let contactShadow = ModelEntity(mesh: contactShadowMesh, materials: [contactShadowMat])
+            contactShadow.position = [pos.x, Layout.contactShadowY, pos.z]
+            contactShadow.isEnabled = false
+            boardRoot.addChild(contactShadow)
+            contactShadows.append(contactShadow)
         }
     }
 
@@ -662,6 +678,15 @@ final class BoardScene {
                 squares[index].isEnabled = !isVoid
                 voidCaps[index].isEnabled = isVoid
             }
+            if index < contactShadows.count {
+                if !isVoid, let piece = sqView.piece {
+                    let shadowScale: Float = piece.kind == .pawn ? 0.78 : 1.0
+                    contactShadows[index].scale = [shadowScale, 1, shadowScale]
+                    contactShadows[index].isEnabled = true
+                } else {
+                    contactShadows[index].isEnabled = false
+                }
+            }
 
             guard let piece = sqView.piece else { continue }
             liveIDs.insert(piece.id)
@@ -672,6 +697,9 @@ final class BoardScene {
                 existing.name = "pc-\(index)"
                 existing.scale = [1, 1, 1]
                 existing.position = targetPos
+                if piece.kind == .knight, let model = existing.children.first {
+                    model.orientation = Self.knightOrientation(at: sqView.square)
+                }
             } else {
                 pieces[piece.id]?.removeFromParent()
                 let spawned = spawnPiece(piece, at: sqView.square)
@@ -696,11 +724,10 @@ final class BoardScene {
         let template = templates[piece.kind] ?? Self.makeFallbackTemplate(for: piece.kind)
         let model = template.clone(recursive: true)
         model.scale = Layout.pieceScale(for: piece.kind)
-        // Knight USDZ snout points +Z. Angle knights into a 3/4 side profile (60 deg off Z)
-        // so the horse-head silhouette reads immediately from both White and Black viewpoints.
+        // Knight USDZ snout points +Z. Aim every knight toward the center of the board (0, 0)
+        // so paired knights converge symmetrically on the same focal point.
         if piece.kind == .knight {
-            let yaw: Float = piece.color == .white ? -(2 * .pi / 3) : (.pi / 3)
-            model.orientation = simd_quatf(angle: yaw, axis: [0, 1, 0])
+            model.orientation = Self.knightOrientation(at: square)
         }
         let mat = piece.color == .white ? whitePieceMaterial : blackPieceMaterial
         Self.applyMaterial(mat, to: model)
@@ -950,14 +977,21 @@ final class BoardScene {
         return [x, 0, z]
     }
 
+    /// Orientation pointing a knight's +Z snout directly toward the center of the board (0, 0).
+    private static func knightOrientation(at square: Square) -> simd_quatf {
+        let pos = squarePosition(square)
+        let yaw = atan2(-pos.x, -pos.z)
+        return simd_quatf(angle: yaw, axis: [0, 1, 0])
+    }
+
     private static func cameraTransform(for view: BoardView) -> Transform {
         let pitchDeg: Float
         let distance: Float
         let lookAtZ: Float
         switch view {
         case .threeD:
-            pitchDeg = 54
-            distance = 3.72
+            pitchDeg = 57
+            distance = 3.68
             lookAtZ = 0.04
         case .topDown:
             pitchDeg = 86
@@ -1067,6 +1101,18 @@ final class BoardScene {
             mat.color = .init(tint: ink)
         }
         mat.blending = .transparent(opacity: .init(floatLiteral: 1.0))
+        return mat
+    }
+
+    private static func contactShadowMaterial() -> UnlitMaterial {
+        var mat = UnlitMaterial()
+        if let tex = BoardTextures.contactShadowTexture() {
+            mat.color = .init(tint: .white, texture: .init(tex))
+            mat.blending = .transparent(opacity: .init(floatLiteral: 1.0))
+        } else {
+            mat.color = .init(tint: UIColor(white: 0.03, alpha: 1))
+            mat.blending = .transparent(opacity: .init(floatLiteral: 0.22))
+        }
         return mat
     }
 }

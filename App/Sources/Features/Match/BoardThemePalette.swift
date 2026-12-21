@@ -81,18 +81,18 @@ struct PieceThemeStyle {
         switch theme {
         case .classic:
             return PieceThemeStyle(
-                whiteColor: UIColor(red: 0.972, green: 0.954, blue: 0.910, alpha: 1),
-                blackColor: UIColor(red: 0.235, green: 0.225, blue: 0.220, alpha: 1),
-                whiteRoughness: 0.90,
-                blackRoughness: 0.86,
+                whiteColor: UIColor(red: 0.922, green: 0.892, blue: 0.832, alpha: 1),
+                blackColor: UIColor(red: 0.242, green: 0.232, blue: 0.228, alpha: 1),
+                whiteRoughness: 0.78,
+                blackRoughness: 0.75,
                 clearcoat: 0.0
             )
         case .boxwood:
             return PieceThemeStyle(
-                whiteColor: UIColor(red: 0.925, green: 0.820, blue: 0.615, alpha: 1),
-                blackColor: UIColor(red: 0.355, green: 0.185, blue: 0.145, alpha: 1),
-                whiteRoughness: 0.90,
-                blackRoughness: 0.86,
+                whiteColor: UIColor(red: 0.885, green: 0.775, blue: 0.568, alpha: 1),
+                blackColor: UIColor(red: 0.365, green: 0.190, blue: 0.148, alpha: 1),
+                whiteRoughness: 0.78,
+                blackRoughness: 0.75,
                 clearcoat: 0.0
             )
         }
@@ -170,8 +170,37 @@ enum BoardTextures {
         return try? TextureResource(image: cgImage, options: .init(semantic: .color))
     }
 
-    /// Matte PBR material for chess pieces — zero gloss or clearcoat so sculpted
-    /// silhouettes and directional shading stay crisp regardless of board theme.
+    /// Soft radial ambient-occlusion contact shadow placed beneath each piece base.
+    static func contactShadowTexture(size: Int = 64) -> TextureResource? {
+        let colorSpace = CGColorSpaceCreateDeviceRGB()
+        let bitmapInfo = CGImageAlphaInfo.premultipliedLast.rawValue
+        guard let ctx = CGContext(
+            data: nil, width: size, height: size, bitsPerComponent: 8,
+            bytesPerRow: size * 4, space: colorSpace, bitmapInfo: bitmapInfo
+        ) else { return nil }
+
+        let colors = [
+            UIColor(white: 0.03, alpha: 0.34).cgColor,
+            UIColor(white: 0.03, alpha: 0.24).cgColor,
+            UIColor(white: 0.03, alpha: 0.0).cgColor,
+        ] as CFArray
+        let locations: [CGFloat] = [0.0, 0.55, 1.0]
+        guard let gradient = CGGradient(colorsSpace: colorSpace, colors: colors, locations: locations) else {
+            return nil
+        }
+        let center = CGPoint(x: CGFloat(size) * 0.5, y: CGFloat(size) * 0.5)
+        ctx.drawRadialGradient(
+            gradient,
+            startCenter: center, startRadius: 0,
+            endCenter: center, endRadius: CGFloat(size) * 0.5,
+            options: []
+        )
+        guard let cgImage = ctx.makeImage() else { return nil }
+        return try? TextureResource(image: cgImage, options: .init(semantic: .color))
+    }
+
+    /// Velvet-matte PBR material for chess pieces — zero gloss or clearcoat, with
+    /// smooth directional falloff so sculpted curves read clearly on every board theme.
     static func pieceMaterial(color: UIColor, roughness: Float, clearcoat: Float) -> PhysicallyBasedMaterial {
         var mat = PhysicallyBasedMaterial()
         mat.baseColor = .init(tint: color)
@@ -179,7 +208,7 @@ enum BoardTextures {
         mat.metallic = .init(floatLiteral: 0.0)
         mat.clearcoat = .init(floatLiteral: clearcoat)
         mat.clearcoatRoughness = .init(floatLiteral: 1.0)
-        mat.specular = .init(floatLiteral: 0.12)
+        mat.specular = .init(floatLiteral: 0.18)
         return mat
     }
 

@@ -275,15 +275,15 @@ final class LiveMatchUITests: XCTestCase {
         shot("21-board-3d")
 
         // Verify skewed 3D touch sync across corners, rank 1/2/3 occlusion cases, and live 1. e4 via real taps.
-        assertBoardTap(board, lastTapLabel: lastTap, file: 0, rank: 7, expected: "a8", pitchDeg: 54, distance: 3.72)
-        assertBoardTap(board, lastTapLabel: lastTap, file: 7, rank: 7, expected: "h8", pitchDeg: 54, distance: 3.72)
-        assertBoardTap(board, lastTapLabel: lastTap, file: 0, rank: 0, expected: "a1", pitchDeg: 54, distance: 3.72)
-        assertBoardTap(board, lastTapLabel: lastTap, file: 7, rank: 0, expected: "h1", pitchDeg: 54, distance: 3.72)
-        assertBoardTap(board, lastTapLabel: lastTap, file: 4, rank: 0, expected: "e1", pitchDeg: 54, distance: 3.72)
-        assertBoardTap(board, lastTapLabel: lastTap, file: 4, rank: 2, expected: "e3", pitchDeg: 54, distance: 3.72)
+        assertBoardTap(board, lastTapLabel: lastTap, file: 0, rank: 7, expected: "a8", pitchDeg: 57, distance: 3.68)
+        assertBoardTap(board, lastTapLabel: lastTap, file: 7, rank: 7, expected: "h8", pitchDeg: 57, distance: 3.68)
+        assertBoardTap(board, lastTapLabel: lastTap, file: 0, rank: 0, expected: "a1", pitchDeg: 57, distance: 3.68)
+        assertBoardTap(board, lastTapLabel: lastTap, file: 7, rank: 0, expected: "h1", pitchDeg: 57, distance: 3.68)
+        assertBoardTap(board, lastTapLabel: lastTap, file: 4, rank: 0, expected: "e1", pitchDeg: 57, distance: 3.68)
+        assertBoardTap(board, lastTapLabel: lastTap, file: 4, rank: 2, expected: "e3", pitchDeg: 57, distance: 3.68)
         // Play 1. e4 directly by tapping e2 (behind e1 King) then e4 on the 3D board.
-        assertBoardTap(board, lastTapLabel: lastTap, file: 4, rank: 1, expected: "e2", pitchDeg: 54, distance: 3.72)
-        assertBoardTap(board, lastTapLabel: lastTap, file: 4, rank: 3, expected: "e4", pitchDeg: 54, distance: 3.72)
+        assertBoardTap(board, lastTapLabel: lastTap, file: 4, rank: 1, expected: "e2", pitchDeg: 57, distance: 3.68)
+        assertBoardTap(board, lastTapLabel: lastTap, file: 4, rank: 3, expected: "e4", pitchDeg: 57, distance: 3.68)
         settle(0.55)
         shot("22-after-move")
 
