@@ -14,6 +14,7 @@ struct MatchView: View {
     @Environment(\.hapticsOn) private var hapticsOn
 
     @State private var controller: MatchController?
+    @State private var boardReady = false
     @State private var showResult = false
     @State private var confirmClose = false
     @State private var confirmResign = false
@@ -89,9 +90,11 @@ struct MatchView: View {
         let snapshot = makeSnapshot(for: controller)
 
         ZStack {
-            ChessBoard3DView(snapshot: snapshot) { square in
-                controller.tapSquare(square)
-            }
+            ChessBoard3DView(
+                snapshot: snapshot,
+                onTap: { square in controller.tapSquare(square) },
+                onReady: { boardReady = true }
+            )
             .ignoresSafeArea()
 
             VStack(spacing: 10) {
@@ -631,6 +634,7 @@ struct MatchView: View {
             let now = clock.now
             let elapsed = lastTick.duration(to: now)
             lastTick = now
+            guard boardReady else { continue }
             let ms = Int(elapsed.components.seconds) * 1000
                 + Int(elapsed.components.attoseconds / 1_000_000_000_000_000)
             if ms > 0 {

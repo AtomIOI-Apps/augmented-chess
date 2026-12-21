@@ -27,6 +27,7 @@ struct BoardSnapshot: Equatable, Sendable {
 struct ChessBoard3DView: View {
     let snapshot: BoardSnapshot
     let onTap: (Square) -> Void
+    var onReady: (() -> Void)? = nil
 
     @Environment(\.hapticsOn) private var hapticsOn
     @State private var scene = BoardScene()
@@ -34,13 +35,17 @@ struct ChessBoard3DView: View {
     var body: some View {
         RealityView { content in
             content.camera = .virtual
+            scene.onReady = onReady
             scene.build(into: &content, snapshot: snapshot, hapticsEnabled: hapticsOn)
-            await scene.loadTemplates()
-            scene.finishInitialSync(snapshot)
         } update: { _ in
             scene.sync(snapshot, hapticsEnabled: hapticsOn)
         } placeholder: {
             Color.clear
+        }
+        .task {
+            scene.onReady = onReady
+            await scene.loadTemplates()
+            scene.finishInitialSync(snapshot)
         }
         .background(.clear)
         .gesture(
@@ -66,6 +71,8 @@ struct ChessBoard3DView: View {
 @Observable
 final class BoardScene {
     private static let logger = Logger(subsystem: Bundle.main.bundleIdentifier ?? "AugmentedChess", category: "BoardScene")
+    private static var cachedTemplates: [PieceKind: Entity] = [:]
+    private static var preloadTask: Task<Void, Never>?
 
     private enum Layout {
         static let squareSize: Float = 0.12
@@ -177,7 +184,9 @@ final class BoardScene {
     @ObservationIgnored private var blackPieceMaterial = PhysicallyBasedMaterial()
 
     // Sync & animation state
+    @ObservationIgnored var onReady: (() -> Void)?
     @ObservationIgnored private var isBuilt = false
+    @ObservationIgnored private var templatesLoaded = false
     @ObservationIgnored private var isReady = false
     @ObservationIgnored private var lastSequence: Int = -1
     @ObservationIgnored private var lastBoardView: BoardView?
@@ -223,30 +232,61 @@ final class BoardScene {
 
         content.add(root)
         content.add(cameraAnchor)
+
+        if applyCachedTemplatesIfAvailable() || templatesLoaded {
+            finishInitialSync(snapshot)
+        }
+    }
+
+    static func preloadTemplates() async {
+        if cachedTemplates.count == PieceKind.allCases.count { return }
+        if let existing = preloadTask {
+            await existing.value
+            return
+        }
+        let task = Task { @MainActor in
+            for kind in PieceKind.allCases {
+                if cachedTemplates[kind] != nil { continue }
+                let name = resourceName(for: kind)
+                let url = Bundle.main.url(forResource: name, withExtension: "usdz", subdirectory: "Pieces")
+                    ?? Bundle.main.url(forResource: name, withExtension: "usdz", subdirectory: nil)
+                if let url {
+                    do {
+                        let entity = try await Entity(contentsOf: url)
+                        cachedTemplates[kind] = entity
+                        continue
+                    } catch {
+                        logger.error("Failed to load USDZ for \(name, privacy: .public): \(error.localizedDescription, privacy: .public)")
+                    }
+                } else {
+                    logger.warning("Missing USDZ asset for \(name, privacy: .public); using fallback cylinder")
+                }
+                cachedTemplates[kind] = makeFallbackTemplate(for: kind)
+            }
+        }
+        preloadTask = task
+        await task.value
+        preloadTask = nil
+    }
+
+    private func applyCachedTemplatesIfAvailable() -> Bool {
+        guard Self.cachedTemplates.count == PieceKind.allCases.count else { return false }
+        if templates.isEmpty {
+            templates = Self.cachedTemplates
+        }
+        templatesLoaded = true
+        return true
     }
 
     func loadTemplates() async {
-        guard templates.isEmpty else { return }
-        for kind in PieceKind.allCases {
-            let name = Self.resourceName(for: kind)
-            let url = Bundle.main.url(forResource: name, withExtension: "usdz", subdirectory: "Pieces")
-                ?? Bundle.main.url(forResource: name, withExtension: "usdz", subdirectory: nil)
-            if let url {
-                do {
-                    let entity = try await Entity(contentsOf: url)
-                    templates[kind] = entity
-                    continue
-                } catch {
-                    Self.logger.error("Failed to load USDZ for \(name, privacy: .public): \(error.localizedDescription, privacy: .public)")
-                }
-            } else {
-                Self.logger.warning("Missing USDZ asset for \(name, privacy: .public); using fallback cylinder")
-            }
-            templates[kind] = Self.makeFallbackTemplate(for: kind)
+        if !applyCachedTemplatesIfAvailable() {
+            await Self.preloadTemplates()
+            _ = applyCachedTemplatesIfAvailable()
         }
     }
 
     func finishInitialSync(_ snapshot: BoardSnapshot) {
+        guard isBuilt, templatesLoaded, !isReady else { return }
         let current = latestSnapshot ?? snapshot
         isReady = true
         lastSequence = current.batch.sequence
@@ -257,6 +297,7 @@ final class BoardScene {
         applyViewer(current.viewer, animated: false)
         layoutCoordinates(viewer: current.viewer, show: current.showCoordinates)
         setCamera(current.boardView, animated: false)
+        onReady?()
     }
 
     func cancelTasks() {

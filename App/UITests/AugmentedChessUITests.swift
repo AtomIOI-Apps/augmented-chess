@@ -105,18 +105,20 @@ final class AugmentedChessUITests: XCTestCase {
         XCTAssertTrue(playRanked.waitForExistence(timeout: 5))
         playRanked.tap()
         XCTAssertTrue(app.staticTexts["searching"].waitForExistence(timeout: 5), "Ranked search should start")
-        settle(1.4)
+        settle(0.4)
         shot("09-lobby-searching")
-        XCTAssertTrue(app.staticTexts["opponentFound"].waitForExistence(timeout: 8), "Opponent should be found")
-        settle(1.0)
-        shot("10-opponent-found")
 
         app.buttons["seg-Casual"].tap()
-        settle(1.4)
+        settle(1.0)
         shot("11-casual")
         app.buttons["seg-Friend Duel"].tap()
-        settle(1.2)
+        settle(1.0)
         shot("12-friend-duel")
+
+        app.buttons["seg-Ranked"].tap()
+        XCTAssertTrue(app.staticTexts["opponentFound"].waitForExistence(timeout: 8), "Opponent should be found")
+        settle(0.5)
+        shot("10-opponent-found")
     }
 }
 

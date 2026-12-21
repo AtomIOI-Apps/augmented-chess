@@ -50,6 +50,9 @@ struct LobbyView: View {
         .fullScreenCover(item: $starting) { setup in
             MatchView(setup: setup)
         }
+        .task {
+            await BoardScene.preloadTemplates()
+        }
     }
 }
 
