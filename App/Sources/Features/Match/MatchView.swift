@@ -24,6 +24,7 @@ struct MatchView: View {
     @State private var lossHaptic = 0
     @State private var cameraHaptic = 0
     @State private var lastTappedSquare: Square?
+    @State private var toast: String?
 
     private let isUITestLaunch = ProcessInfo.processInfo.arguments.contains("-uiTestMatch")
 
@@ -58,6 +59,10 @@ struct MatchView: View {
         }
         .onChange(of: controller?.isFinished ?? false) { _, finished in
             handleMatchFinished(finished)
+        }
+        .onChange(of: controller?.state.draftHistory.count ?? 0) { old, new in
+            guard new > old else { return }
+            announceDraft()
         }
         .sensoryFeedback(.success, trigger: winHaptic) { _, _ in hapticsOn }
         .sensoryFeedback(.error, trigger: lossHaptic) { _, _ in hapticsOn }
@@ -159,6 +164,18 @@ struct MatchView: View {
             // Modal layer 2.5: Augment draft (below curtain, above promotion)
             if controller.setup.augmentsEnabled, controller.activeDraftView != nil {
                 DraftOverlayView(controller: controller).transition(.opacity)
+            }
+
+            // Toast layer: draft notices (below curtain)
+            if let toast {
+                VStack {
+                    MatchToast(text: toast) { withAnimation(.easeOut(duration: 0.25)) { self.toast = nil } }
+                        .padding(.top, 70)
+                        .padding(.horizontal, 24)
+                    Spacer()
+                }
+                .allowsHitTesting(false)
+                .transition(.move(edge: .top).combined(with: .opacity))
             }
 
             // Modal layer 2: Pass-and-Play privacy curtain
@@ -372,9 +389,8 @@ struct MatchView: View {
 
             Spacer(minLength: 8)
 
-            if AppFeatures.augmentDrafts {
-                // Reserved for Phase 4 augment slots.
-                EmptyView()
+            if AppFeatures.augmentDrafts, controller.setup.augmentsEnabled {
+                AugmentSlotsRow(controller: controller, color: color)
             } else if controller.setup.mode == .ranked,
                       let rank = playerRank(for: color, controller: controller) {
                 compactRankPill(rank: rank)
@@ -734,6 +750,24 @@ struct MatchView: View {
         let nextSetup = current.setup.rematch(swapSides: current.setup.mode == .duel)
         showResult = false
         controller = MatchController(setup: nextSetup, settings: store.profile.settings)
+    }
+
+    /// Shows a toast after a draft stage resolves: skipped stage or an auto-pick on timeout.
+    private func announceDraft() {
+        guard let controller, controller.setup.augmentsEnabled,
+              let record = controller.state.draftHistory.last else { return }
+        let idx = controller.activeHumanColor.rawValue
+        let pick: AugmentID? = record.picks.indices.contains(idx) ? record.picks[idx] : nil
+        let message: String?
+        if pick == nil {
+            message = "No \(record.tier.description) augments left. Stage skipped"
+        } else if let auto = controller.lastAutoPickedAugment {
+            message = "Auto-picked \(AugmentLibrary.info(auto)?.name ?? auto.rawValue)"
+        } else {
+            message = nil
+        }
+        guard let message else { return }
+        withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) { toast = message }
     }
 
     private func exitMatch() {

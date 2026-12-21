@@ -386,5 +386,10 @@ final class DraftOverlayUITests: XCTestCase {
         waitForExpectations(timeout: 10)
         settle()
         shot("20b-after-pick")
+
+        let slot = app.descendants(matching: .any)["augmentSlot-0"]
+        XCTAssertTrue(slot.waitForExistence(timeout: 5), "owned augment slot should appear in the bottom HUD")
+        settle(0.4)
+        shot("26-hud-slots")
     }
 }
