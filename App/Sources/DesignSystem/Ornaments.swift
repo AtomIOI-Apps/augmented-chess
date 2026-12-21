@@ -25,11 +25,15 @@ struct CrownShape: Shape {
 }
 
 struct CrownGlyph: View {
+    var fill: LinearGradient = Gradients.gold
+    var stroke: Color = Color(hex: 0xA97F38)
+    var shadow: Color = Palette.goldDeep.opacity(0.25)
+
     var body: some View {
         CrownShape()
-            .fill(Gradients.gold)
-            .overlay(CrownShape().stroke(Color(hex: 0xA97F38), lineWidth: 0.6))
-            .shadow(color: Palette.goldDeep.opacity(0.25), radius: 1.5, y: 1)
+            .fill(fill)
+            .overlay(CrownShape().stroke(stroke, lineWidth: 0.6))
+            .shadow(color: shadow, radius: 1.5, y: 1)
     }
 }
 
@@ -55,15 +59,16 @@ struct CrownOrnament: View {
     }
 }
 
-/// Thin rule with a small gold diamond in the middle (under the wordmark).
+/// Thin rule with a small diamond in the middle (under the wordmark or ceremony header).
 struct DiamondRule: View {
     var width: CGFloat = 150
     var color: Color = Palette.gold
+    var diamondFill: LinearGradient = Gradients.gold
 
     var body: some View {
         HStack(spacing: 6) {
             Capsule().fill(LinearGradient(colors: [color.opacity(0), color], startPoint: .leading, endPoint: .trailing)).frame(height: 1.1)
-            Rectangle().fill(Gradients.gold).frame(width: 7, height: 7).rotationEffect(.degrees(45))
+            Rectangle().fill(diamondFill).frame(width: 7, height: 7).rotationEffect(.degrees(45))
             Capsule().fill(LinearGradient(colors: [color, color.opacity(0)], startPoint: .leading, endPoint: .trailing)).frame(height: 1.1)
         }
         .frame(width: width, height: 10)
