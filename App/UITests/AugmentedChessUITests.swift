@@ -349,3 +349,42 @@ final class LiveMatchUITests: XCTestCase {
         shot("25-result")
     }
 }
+
+/// Slice 4b: augment draft overlay on the fixed UI-test match with drafts enabled.
+final class DraftOverlayUITests: XCTestCase {
+    private var app: XCUIApplication!
+
+    override func setUp() {
+        continueAfterFailure = true
+        app = XCUIApplication()
+        app.launchArguments = ["-demo", "-uiTestMatch", "-uiTestDraft"]
+        app.launch()
+    }
+
+    private func shot(_ name: String) {
+        let a = XCTAttachment(screenshot: app.screenshot())
+        a.name = name
+        a.lifetime = .keepAlways
+        add(a)
+    }
+
+    private func settle(_ seconds: TimeInterval = 0.8) {
+        Thread.sleep(forTimeInterval: seconds)
+    }
+
+    func testDraftPickClosesOverlay() {
+        let overlay = app.otherElements["draftOverlay"]
+        XCTAssertTrue(overlay.waitForExistence(timeout: 20), "draft overlay should open at match start")
+        let card = app.buttons["draftCard-0"]
+        XCTAssertTrue(card.waitForExistence(timeout: 5), "first draft card should be visible")
+        settle()
+        shot("20-draft")
+
+        card.tap()
+        let gone = NSPredicate(format: "exists == false")
+        expectation(for: gone, evaluatedWith: overlay)
+        waitForExpectations(timeout: 10)
+        settle()
+        shot("20b-after-pick")
+    }
+}

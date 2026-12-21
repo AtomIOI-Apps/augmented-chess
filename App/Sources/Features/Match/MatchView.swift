@@ -156,6 +156,11 @@ struct MatchView: View {
                     .transition(.opacity.combined(with: .scale(scale: 0.96)))
             }
 
+            // Modal layer 2.5: Augment draft (below curtain, above promotion)
+            if controller.setup.augmentsEnabled, controller.activeDraftView != nil {
+                DraftOverlayView(controller: controller).transition(.opacity)
+            }
+
             // Modal layer 2: Pass-and-Play privacy curtain
             if !showResult,
                !controller.isFinished,
@@ -177,6 +182,7 @@ struct MatchView: View {
         .animation(.easeInOut(duration: 0.22), value: isTopDown)
         .animation(.easeOut(duration: 0.22), value: controller.pendingPromotion != nil)
         .animation(.easeOut(duration: 0.22), value: controller.passAndPlayCurtainFor != nil)
+        .animation(.easeOut(duration: 0.22), value: controller.activeDraftView != nil)
         .confirmationDialog("Leave Match?", isPresented: $confirmClose, titleVisibility: .visible) {
             Button("Leave Match", role: .destructive) { exitMatch() }
             Button("Stay", role: .cancel) {}

@@ -159,6 +159,13 @@ public struct MatchSetup: Identifiable, Hashable, Sendable {
                           timeControl: .untimed, draftStyle: .classic, playedWhite: true, seed: 20261220,
                           augmentsEnabled: false)
     }
+
+    /// Same fixed UI-test match with augment drafts on (`-uiTestDraft`), used by `DraftOverlayUITests`.
+    public static var uiTestDraft: MatchSetup {
+        var setup = uiTest
+        setup.augmentsEnabled = true
+        return setup
+    }
 }
 
 public struct MatchRecord: Codable, Identifiable, Hashable, Sendable {
