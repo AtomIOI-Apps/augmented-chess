@@ -68,7 +68,7 @@ struct AugmentsView: View {
                     ForEach(items) { info in
                         Button { detail = info } label: {
                             AugmentCard(info: info)
-                                .overlay(alignment: .topTrailing) {
+                                .overlay(alignment: .topLeading) {
                                     if !AugmentLibrary.isPlayable(info.id) { ComingSoonTag().padding(8) }
                                 }
                         }
