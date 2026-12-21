@@ -99,6 +99,8 @@ struct MatchView: View {
                     .padding(.horizontal, 16)
                     .padding(.top, 6)
 
+                turnPill(controller: controller)
+
                 Spacer(minLength: 0)
 
                 if let pendingMove = controller.pendingConfirmMove,
@@ -110,13 +112,12 @@ struct MatchView: View {
                         .transition(.move(edge: .bottom).combined(with: .opacity))
                 }
 
-                turnPill(controller: controller)
-
                 bottomHUD(controller: controller)
                     .padding(.horizontal, 16)
 
                 controlRow(controller: controller)
                     .padding(.horizontal, 16)
+                    .padding(.top, 4)
                     .padding(.bottom, 8)
             }
             .animation(.easeInOut(duration: 0.2), value: controller.pendingConfirmMove != nil)
@@ -241,8 +242,8 @@ struct MatchView: View {
                             compactRankPill(rank: rank)
                         } else {
                             Text(color == .white ? "White" : "Black")
-                                .font(.system(size: 11, weight: .medium))
-                                .foregroundStyle(Palette.ink3)
+                                .font(.system(size: 11.5, weight: .semibold))
+                                .foregroundStyle(Palette.ink2)
                         }
 
                         if AppFeatures.augmentDrafts && !hud.pills.isEmpty {
@@ -643,7 +644,7 @@ struct MatchView: View {
                 controller.setBotThinking(true)
                 botTask?.cancel()
                 botTask = Task { @MainActor in
-                    let delayMs = Int.random(in: 450...800)
+                    let delayMs = isUITestLaunch ? 1600 : Int.random(in: 450...800)
                     try? await Task.sleep(for: .milliseconds(delayMs))
                     guard !Task.isCancelled else {
                         controller.setBotThinking(false)

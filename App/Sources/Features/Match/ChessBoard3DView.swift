@@ -83,7 +83,7 @@ final class BoardScene {
         static let voidCapY: Float = -0.02
         static let coordY: Float = -0.0032
         static let coordOffset: Float = 0.515
-        static let coordSize: Float = 0.036
+        static let coordSize: Float = 0.044
         static let moveDotDiameter: Float = 0.035
         static let ringBarThickness: Float = 0.010
         static let haloDiameter: Float = 0.095
@@ -139,7 +139,8 @@ final class BoardScene {
             captureRing = BoardScene.unlitMaterial(color: red, opacity: 0.60)
             moveDot = BoardScene.unlitMaterial(color: sage, opacity: 0.55)
             augmentDot = BoardScene.unlitMaterial(color: gold, opacity: 0.65)
-            lastMove = BoardScene.unlitMaterial(color: gold, opacity: 0.22)
+            let lastGold = UIColor(red: 0.86, green: 0.63, blue: 0.15, alpha: 1)
+            lastMove = BoardScene.unlitMaterial(color: lastGold, opacity: 0.44)
             sanctuary = BoardScene.unlitMaterial(color: teal, opacity: 0.32)
             ghost = BoardScene.unlitMaterial(color: .white, opacity: 0.25)
             voidCap = BoardScene.unlitMaterial(color: obsidian, opacity: 0.85)
@@ -290,17 +291,17 @@ final class BoardScene {
 
     private func buildLights() {
         let keyLight = DirectionalLight()
-        keyLight.light.color = .white
-        keyLight.light.intensity = 3000
-        keyLight.shadow = DirectionalLightComponent.Shadow(maximumDistance: 3, depthBias: 2)
-        keyLight.look(at: [0, 0, 0], from: [-1.4, 2.4, 1.4], relativeTo: nil)
+        keyLight.light.color = UIColor(red: 1.0, green: 0.985, blue: 0.955, alpha: 1)
+        keyLight.light.intensity = 1750
+        keyLight.shadow = DirectionalLightComponent.Shadow(maximumDistance: 4.5, depthBias: 1.5)
+        keyLight.look(at: [0, 0, 0], from: [-0.55, 3.4, 0.75], relativeTo: nil)
         root.addChild(keyLight)
 
         let fillLight = DirectionalLight()
-        fillLight.light.color = UIColor(red: 0.96, green: 0.97, blue: 1.0, alpha: 1)
-        fillLight.light.intensity = 750
+        fillLight.light.color = UIColor(red: 0.92, green: 0.95, blue: 1.0, alpha: 1)
+        fillLight.light.intensity = 380
         fillLight.shadow = nil
-        fillLight.look(at: [0, 0, 0], from: [1.6, 1.4, -1.4], relativeTo: nil)
+        fillLight.look(at: [0, 0, 0], from: [1.5, 1.5, -1.4], relativeTo: nil)
         root.addChild(fillLight)
     }
 
@@ -632,7 +633,8 @@ final class BoardScene {
         let template = templates[piece.kind] ?? Self.makeFallbackTemplate(for: piece.kind)
         let model = template.clone(recursive: true)
         model.scale = SIMD3<Float>(repeating: Layout.pieceScale)
-        if piece.kind == .knight && piece.color == .black {
+        // Knight USDZ forward axis points +Z (toward rank 1); rotate White knights 180 deg to face rank 8.
+        if piece.kind == .knight && piece.color == .white {
             model.orientation = simd_quatf(angle: .pi, axis: [0, 1, 0])
         }
         let mat = piece.color == .white ? whitePieceMaterial : blackPieceMaterial
@@ -893,13 +895,13 @@ final class BoardScene {
         let lookAtZ: Float
         switch view {
         case .threeD:
-            pitchDeg = 64
-            distance = 3.6
-            lookAtZ = 0.16
+            pitchDeg = 54
+            distance = 3.72
+            lookAtZ = 0.04
         case .topDown:
             pitchDeg = 86
-            distance = 3.55
-            lookAtZ = 0.14
+            distance = 3.40
+            lookAtZ = 0.04
         }
         let pitch = pitchDeg * .pi / 180
         let from = SIMD3<Float>(0, distance * sin(pitch), lookAtZ + distance * cos(pitch))

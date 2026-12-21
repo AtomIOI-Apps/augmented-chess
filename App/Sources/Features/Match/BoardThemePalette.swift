@@ -23,26 +23,26 @@ struct BoardThemeStyle {
         switch theme {
         case .courtyard:
             return BoardThemeStyle(
-                lightSquare: UIColor(red: 0.922, green: 0.886, blue: 0.808, alpha: 1),
-                darkSquare: UIColor(red: 0.443, green: 0.553, blue: 0.451, alpha: 1),
-                frameColor: UIColor(red: 0.835, green: 0.788, blue: 0.690, alpha: 1),
-                trimGold: UIColor(red: 0.773, green: 0.608, blue: 0.220, alpha: 1),
-                coordinateInk: UIColor(red: 0.408, green: 0.365, blue: 0.290, alpha: 0.88),
+                lightSquare: UIColor(red: 0.845, green: 0.796, blue: 0.698, alpha: 1),
+                darkSquare: UIColor(red: 0.415, green: 0.525, blue: 0.425, alpha: 1),
+                frameColor: UIColor(red: 0.675, green: 0.600, blue: 0.482, alpha: 1),
+                trimGold: UIColor(red: 0.785, green: 0.615, blue: 0.220, alpha: 1),
+                coordinateInk: UIColor(red: 0.220, green: 0.185, blue: 0.135, alpha: 0.95),
                 backgroundTop: Color(hex: 0xEFE6D2),
                 backgroundMid: Color(hex: 0xE6DBC1),
                 backgroundBottom: Color(hex: 0xD7CBB0),
                 ambientGlow: Color(hex: 0xFFFDF5),
-                squareRoughness: 0.56,
-                frameRoughness: 0.62,
-                grainContrast: 0.055
+                squareRoughness: 0.64,
+                frameRoughness: 0.66,
+                grainContrast: 0.060
             )
         case .porcelain:
             return BoardThemeStyle(
-                lightSquare: UIColor(red: 0.945, green: 0.945, blue: 0.933, alpha: 1),
-                darkSquare: UIColor(red: 0.431, green: 0.506, blue: 0.569, alpha: 1),
-                frameColor: UIColor(red: 0.867, green: 0.875, blue: 0.890, alpha: 1),
+                lightSquare: UIColor(red: 0.865, green: 0.875, blue: 0.865, alpha: 1),
+                darkSquare: UIColor(red: 0.410, green: 0.485, blue: 0.550, alpha: 1),
+                frameColor: UIColor(red: 0.745, green: 0.765, blue: 0.795, alpha: 1),
                 trimGold: UIColor(red: 0.765, green: 0.655, blue: 0.400, alpha: 1),
-                coordinateInk: UIColor(red: 0.340, green: 0.388, blue: 0.440, alpha: 0.88),
+                coordinateInk: UIColor(red: 0.220, green: 0.265, blue: 0.320, alpha: 0.95),
                 backgroundTop: Color(hex: 0xEEF1F4),
                 backgroundMid: Color(hex: 0xE1E6EC),
                 backgroundBottom: Color(hex: 0xD2D9E2),
@@ -81,11 +81,11 @@ struct PieceThemeStyle {
         switch theme {
         case .classic:
             return PieceThemeStyle(
-                whiteColor: UIColor(red: 0.961, green: 0.937, blue: 0.878, alpha: 1),
-                blackColor: UIColor(red: 0.204, green: 0.192, blue: 0.176, alpha: 1),
-                whiteRoughness: 0.26,
+                whiteColor: UIColor(red: 0.965, green: 0.935, blue: 0.860, alpha: 1),
+                blackColor: UIColor(red: 0.185, green: 0.175, blue: 0.165, alpha: 1),
+                whiteRoughness: 0.40,
                 blackRoughness: 0.28,
-                clearcoat: 0.30
+                clearcoat: 0.16
             )
         case .boxwood:
             return PieceThemeStyle(

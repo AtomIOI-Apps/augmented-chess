@@ -194,13 +194,13 @@ final class LiveMatchUITests: XCTestCase {
         let playE2E4 = app.buttons["uiTestPlayE2E4"].firstMatch
         XCTAssertTrue(playE2E4.waitForExistence(timeout: 5), "uiTestPlayE2E4 button should exist")
         playE2E4.tap()
-        settle(0.35)
+        settle(0.55)
         shot("22-after-move")
 
-        // Wait up to 5 s for bot reply (Thinking... disappears and Turn 2 begins).
+        // Wait up to 6 s for bot reply (Thinking... disappears and Turn 2 begins).
         let thinking = app.staticTexts["Thinking..."].firstMatch
         let turnPill = app.descendants(matching: .any)["turnPill"].firstMatch
-        let deadline = Date().addingTimeInterval(5.0)
+        let deadline = Date().addingTimeInterval(6.0)
         while Date() < deadline {
             let stillThinking = thinking.exists
             let label = turnPill.exists ? turnPill.label : ""
@@ -209,8 +209,8 @@ final class LiveMatchUITests: XCTestCase {
             }
             Thread.sleep(forTimeInterval: 0.15)
         }
-        XCTAssertFalse(thinking.exists, "Bot should finish thinking within 5s")
-        settle(0.7)
+        XCTAssertFalse(thinking.exists, "Bot should finish thinking within 6s")
+        settle(0.9)
         shot("23-bot-replied")
 
         let cameraToggle = app.buttons["cameraToggle"].firstMatch
