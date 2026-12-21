@@ -1,0 +1,361 @@
+import SwiftUI
+import UIKit
+import AppCore
+import ChessCore
+
+/// Dedicated high-contrast 2D top-down chess board driven by the same BoardSnapshot as
+/// ChessBoard3DView. Uses crisp Staunton vector silhouettes, exact 1:1 grid tap mapping,
+/// and smooth piece-slide animations.
+struct ChessBoard2DView: View {
+    let snapshot: BoardSnapshot
+    let onTap: (Square) -> Void
+    var onReady: (() -> Void)? = nil
+
+    @Environment(\.hapticsOn) private var hapticsOn
+    @State private var kingPulse = false
+    @State private var flashingSquares: Set<Int> = []
+    @State private var lastBatchSequence: Int = -1
+    @State private var flashTasks: [Int: Task<Void, Never>] = [:]
+
+    private static let landHaptic = UIImpactFeedbackGenerator(style: .medium)
+    private static let captureHaptic = UIImpactFeedbackGenerator(style: .rigid)
+
+    private static let redTint = Color(red: 0.78, green: 0.19, blue: 0.16)
+    private static let goldTint = Color(red: 0.83, green: 0.65, blue: 0.22)
+    private static let lastMoveTint = Color(red: 0.86, green: 0.63, blue: 0.15)
+    private static let sageTint = Color(red: 0.30, green: 0.50, blue: 0.34)
+    private static let tealTint = Color(red: 0.18, green: 0.62, blue: 0.60)
+    private static let voidTint = Color(red: 0.08, green: 0.08, blue: 0.09)
+
+    private struct PlacedPiece: Identifiable, Equatable {
+        let id: PieceID
+        let piece: Piece
+        let square: Square
+        let isLastMoveTo: Bool
+    }
+
+    var body: some View {
+        let boardStyle = BoardThemeStyle.forTheme(snapshot.boardTheme)
+        let hintsByTo = buildHintsByTo()
+        let placedPieces = buildPlacedPieces()
+        let hasCapturableKing = snapshot.projection.squares.contains { $0.overlays.contains(.kingCapturable) }
+
+        ZStack {
+            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                .fill(Color(uiColor: boardStyle.frameColor))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 14, style: .continuous)
+                        .fill(
+                            LinearGradient(
+                                colors: [Color.white.opacity(0.16), .clear, Color.black.opacity(0.14)],
+                                startPoint: .topLeading,
+                                endPoint: .bottomTrailing
+                            )
+                        )
+                )
+                .overlay(
+                    RoundedRectangle(cornerRadius: 14, style: .continuous)
+                        .strokeBorder(Color.white.opacity(0.32), lineWidth: 1)
+                )
+                .shadow(color: Palette.shadow.opacity(0.24), radius: 14, y: 6)
+
+            GeometryReader { geo in
+                let boardSide = min(geo.size.width, geo.size.height)
+                let sqSide = boardSide / 8.0
+
+                ZStack(alignment: .topLeading) {
+                    // Layer 1: 8×8 squares, tile overlays, coordinates, and status halos.
+                    VStack(spacing: 0) {
+                        ForEach(0..<8, id: \.self) { row in
+                            HStack(spacing: 0) {
+                                ForEach(0..<8, id: \.self) { col in
+                                    let sq = square(atCol: col, row: row)
+                                    let sqView = snapshot.projection.squares[sq.index]
+                                    squareCell(
+                                        sqView: sqView,
+                                        col: col,
+                                        row: row,
+                                        sqSide: sqSide,
+                                        boardStyle: boardStyle
+                                    )
+                                    .frame(width: sqSide, height: sqSide)
+                                }
+                            }
+                        }
+                    }
+
+                    // Layer 2: Animated 2D Staunton pieces keyed by stable PieceID.
+                    ZStack(alignment: .topLeading) {
+                        ForEach(placedPieces) { item in
+                            let pos = gridPosition(for: item.square)
+                            ChessPiece2DView(
+                                kind: item.piece.kind,
+                                color: item.piece.color,
+                                pieceTheme: snapshot.pieceTheme
+                            )
+                            .frame(width: sqSide * 0.90, height: sqSide * 0.90)
+                            .position(
+                                x: (CGFloat(pos.col) + 0.5) * sqSide,
+                                y: (CGFloat(pos.row) + 0.5) * sqSide
+                            )
+                            .zIndex(item.isLastMoveTo ? 1 : 0)
+                            .transition(.scale(scale: 0.25).combined(with: .opacity))
+                        }
+                    }
+                    .frame(width: boardSide, height: boardSide)
+                    .animation(.easeInOut(duration: 0.22), value: placedPieces)
+                    .allowsHitTesting(false)
+
+                    // Layer 3: Legal move dots & capture rings rendered cleanly above pieces.
+                    if snapshot.showLegalMoves {
+                        ForEach(hintsByTo.keys.sorted(), id: \.index) { targetSquare in
+                            if let squareHints = hintsByTo[targetSquare],
+                               snapshot.projection.squares[targetSquare.index].tile.kind != .void {
+                                let pos = gridPosition(for: targetSquare)
+                                let isCapture = squareHints.contains(where: \.isCapture)
+                                let isAugment = squareHints.contains(where: { $0.origin.augmentID != nil })
+
+                                moveHintMarker(isCapture: isCapture, isAugment: isAugment, sqSide: sqSide)
+                                    .position(
+                                        x: (CGFloat(pos.col) + 0.5) * sqSide,
+                                        y: (CGFloat(pos.row) + 0.5) * sqSide
+                                    )
+                            }
+                        }
+                        .allowsHitTesting(false)
+                    }
+                }
+                .frame(width: boardSide, height: boardSide)
+                .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 6, style: .continuous)
+                        .strokeBorder(Color(uiColor: boardStyle.trimGold), lineWidth: 1.5)
+                )
+                .contentShape(Rectangle())
+                .gesture(
+                    SpatialTapGesture()
+                        .onEnded { value in
+                            guard !snapshot.inputLocked, sqSide > 0 else { return }
+                            let col = min(7, max(0, Int(floor(value.location.x / sqSide))))
+                            let row = min(7, max(0, Int(floor(value.location.y / sqSide))))
+                            onTap(square(atCol: col, row: row))
+                        }
+                )
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel("Chess board")
+                .accessibilityIdentifier("board2D")
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
+            .padding(7)
+        }
+        .aspectRatio(1, contentMode: .fit)
+        .onAppear {
+            lastBatchSequence = snapshot.batch.sequence
+            updateKingPulse(active: hasCapturableKing)
+            onReady?()
+        }
+        .onDisappear {
+            for task in flashTasks.values { task.cancel() }
+            flashTasks.removeAll()
+            flashingSquares.removeAll()
+        }
+        .onChange(of: hasCapturableKing) { _, active in
+            updateKingPulse(active: active)
+        }
+        .onChange(of: snapshot.batch.sequence) { _, seq in
+            guard seq != lastBatchSequence else { return }
+            lastBatchSequence = seq
+            handleBatchEvents(snapshot.batch.events)
+        }
+    }
+
+    // MARK: - Square Cell
+
+    @ViewBuilder
+    private func squareCell(
+        sqView: SquareView,
+        col: Int,
+        row: Int,
+        sqSide: CGFloat,
+        boardStyle: BoardThemeStyle
+    ) -> some View {
+        let sq = sqView.square
+        let isLight = (sq.file + sq.rank) % 2 == 1
+        let isVoid = sqView.tile.kind == .void
+        let baseColor = isVoid
+            ? Self.voidTint.opacity(0.88)
+            : Color(uiColor: isLight ? boardStyle.lightSquare : boardStyle.darkSquare)
+        let coordColor = Color(uiColor: isLight ? boardStyle.darkSquare : boardStyle.lightSquare)
+
+        let isLastMove = sqView.overlays.contains(.lastMoveFrom) || sqView.overlays.contains(.lastMoveTo)
+        let isKingDanger = sqView.overlays.contains(.kingCapturable)
+        let isFlashing = flashingSquares.contains(sq.index)
+        let isSelected = snapshot.selected == sq
+        let isPendingTo = snapshot.pendingTo == sq
+        let hasHalo = !isVoid && sqView.piece != nil && (
+            (sqView.status?.shield ?? 0) > 0
+            || sqView.status?.isHeir == true
+            || !sqView.badges.isEmpty
+        )
+
+        ZStack {
+            baseColor
+
+            if !isVoid {
+                if isFlashing {
+                    Self.goldTint.opacity(0.75)
+                } else if isKingDanger {
+                    RadialGradient(
+                        colors: [
+                            Self.redTint.opacity(kingPulse ? 0.80 : 0.62),
+                            Self.redTint.opacity(kingPulse ? 0.36 : 0.22)
+                        ],
+                        center: .center,
+                        startRadius: sqSide * 0.08,
+                        endRadius: sqSide * 0.62
+                    )
+                } else if isSelected {
+                    Self.goldTint.opacity(0.46)
+                        .overlay(Rectangle().strokeBorder(Self.goldTint.opacity(0.85), lineWidth: 2))
+                } else if isPendingTo {
+                    Self.goldTint.opacity(0.60)
+                        .overlay(Rectangle().strokeBorder(Self.goldTint.opacity(0.95), lineWidth: 2))
+                } else if isLastMove {
+                    Self.lastMoveTint.opacity(0.40)
+                } else if sqView.tile.kind == .sanctuary {
+                    Self.tealTint.opacity(0.32)
+                } else if sqView.tile.kind == .ghost {
+                    Color.white.opacity(0.28)
+                }
+
+                if hasHalo {
+                    Circle()
+                        .strokeBorder(Self.goldTint.opacity(0.78), lineWidth: max(2.0, sqSide * 0.06))
+                        .frame(width: sqSide * 0.84, height: sqSide * 0.84)
+                }
+            }
+
+            if snapshot.showCoordinates && !isVoid {
+                let fontSize = max(8.5, min(11.0, sqSide * 0.22))
+                if col == 0 {
+                    Text("\(sq.rank + 1)")
+                        .font(.system(size: fontSize, weight: .bold))
+                        .foregroundStyle(coordColor.opacity(0.92))
+                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                        .padding(.top, 2)
+                        .padding(.leading, 3)
+                }
+                if row == 7 {
+                    let fileChar = String(Character(UnicodeScalar(97 + sq.file)!))
+                    Text(fileChar)
+                        .font(.system(size: fontSize, weight: .bold))
+                        .foregroundStyle(coordColor.opacity(0.92))
+                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
+                        .padding(.bottom, 1.5)
+                        .padding(.trailing, 3)
+                }
+            }
+        }
+    }
+
+    // MARK: - Move Hints
+
+    @ViewBuilder
+    private func moveHintMarker(isCapture: Bool, isAugment: Bool, sqSide: CGFloat) -> some View {
+        if isCapture {
+            Circle()
+                .strokeBorder(Self.redTint.opacity(0.80), lineWidth: max(3.0, sqSide * 0.09))
+                .frame(width: sqSide * 0.88, height: sqSide * 0.88)
+        } else {
+            let dotColor = isAugment ? Self.goldTint : Self.sageTint
+            Circle()
+                .fill(dotColor.opacity(isAugment ? 0.78 : 0.62))
+                .overlay(
+                    Circle().strokeBorder(Color.white.opacity(0.45), lineWidth: 1)
+                )
+                .frame(width: sqSide * 0.30, height: sqSide * 0.30)
+        }
+    }
+
+    // MARK: - Coordinate & Data Mapping
+
+    private func square(atCol col: Int, row: Int) -> Square {
+        let file = snapshot.viewer == .white ? col : (7 - col)
+        let rank = snapshot.viewer == .white ? (7 - row) : row
+        return Square(index: rank * 8 + file)
+    }
+
+    private func gridPosition(for square: Square) -> (col: Int, row: Int) {
+        let col = snapshot.viewer == .white ? square.file : (7 - square.file)
+        let row = snapshot.viewer == .white ? (7 - square.rank) : square.rank
+        return (col, row)
+    }
+
+    private func buildHintsByTo() -> [Square: [MoveHint]] {
+        guard snapshot.showLegalMoves else { return [:] }
+        var grouped: [Square: [MoveHint]] = [:]
+        for hint in snapshot.hints {
+            grouped[hint.to, default: []].append(hint)
+        }
+        return grouped
+    }
+
+    private func buildPlacedPieces() -> [PlacedPiece] {
+        snapshot.projection.squares
+            .compactMap { sqView -> PlacedPiece? in
+                guard sqView.tile.kind != .void, let piece = sqView.piece else { return nil }
+                return PlacedPiece(
+                    id: piece.id,
+                    piece: piece,
+                    square: sqView.square,
+                    isLastMoveTo: sqView.overlays.contains(.lastMoveTo)
+                )
+            }
+            .sorted { $0.id < $1.id }
+    }
+
+    // MARK: - Feedback
+
+    private func updateKingPulse(active: Bool) {
+        if active {
+            withAnimation(.easeInOut(duration: 0.55).repeatForever(autoreverses: true)) {
+                kingPulse = true
+            }
+        } else {
+            withAnimation(.easeOut(duration: 0.15)) {
+                kingPulse = false
+            }
+        }
+    }
+
+    private func handleBatchEvents(_ events: [StepEvent]) {
+        guard !events.isEmpty else { return }
+        var hadCaptureOrShield = false
+        for event in events {
+            if event.shieldAbsorbed {
+                hadCaptureOrShield = true
+                flashShield(at: event.move.to.index)
+            } else if event.captured != nil {
+                hadCaptureOrShield = true
+            }
+        }
+        if hapticsOn {
+            if hadCaptureOrShield {
+                Self.captureHaptic.impactOccurred()
+            } else {
+                Self.landHaptic.impactOccurred()
+            }
+        }
+    }
+
+    private func flashShield(at index: Int) {
+        flashTasks[index]?.cancel()
+        flashingSquares.insert(index)
+        flashTasks[index] = Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 400_000_000)
+            guard !Task.isCancelled else { return }
+            flashingSquares.remove(index)
+            flashTasks.removeValue(forKey: index)
+        }
+    }
+}

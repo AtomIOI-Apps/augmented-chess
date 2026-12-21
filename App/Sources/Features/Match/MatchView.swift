@@ -89,17 +89,21 @@ struct MatchView: View {
     @ViewBuilder
     private func matchContent(controller: MatchController) -> some View {
         let snapshot = makeSnapshot(for: controller)
+        let isTopDown = snapshot.boardView == .topDown
 
         ZStack {
-            ChessBoard3DView(
-                snapshot: snapshot,
-                onTap: { square in
-                    lastTappedSquare = square
-                    controller.tapSquare(square)
-                },
-                onReady: { boardReady = true }
-            )
-            .ignoresSafeArea()
+            if !isTopDown {
+                ChessBoard3DView(
+                    snapshot: snapshot,
+                    onTap: { square in
+                        lastTappedSquare = square
+                        controller.tapSquare(square)
+                    },
+                    onReady: { boardReady = true }
+                )
+                .ignoresSafeArea()
+                .transition(.opacity)
+            }
 
             VStack(spacing: 10) {
                 topBar(controller: controller)
@@ -108,7 +112,22 @@ struct MatchView: View {
 
                 turnPill(controller: controller)
 
-                Spacer(minLength: 0)
+                if isTopDown {
+                    Spacer(minLength: 4)
+                    ChessBoard2DView(
+                        snapshot: snapshot,
+                        onTap: { square in
+                            lastTappedSquare = square
+                            controller.tapSquare(square)
+                        },
+                        onReady: { boardReady = true }
+                    )
+                    .padding(.horizontal, 12)
+                    .transition(.opacity.combined(with: .scale(scale: 0.98)))
+                    Spacer(minLength: 4)
+                } else {
+                    Spacer(minLength: 0)
+                }
 
                 if let pendingMove = controller.pendingConfirmMove,
                    controller.pendingPromotion == nil,
@@ -155,6 +174,7 @@ struct MatchView: View {
                 .transition(.opacity)
             }
         }
+        .animation(.easeInOut(duration: 0.22), value: isTopDown)
         .animation(.easeOut(duration: 0.22), value: controller.pendingPromotion != nil)
         .animation(.easeOut(duration: 0.22), value: controller.passAndPlayCurtainFor != nil)
         .confirmationDialog("Leave Match?", isPresented: $confirmClose, titleVisibility: .visible) {
@@ -481,8 +501,8 @@ struct MatchView: View {
                             controller.choosePromotion(kind)
                         } label: {
                             VStack(spacing: 4) {
-                                Text(promotionGlyph(kind, color: moverColor))
-                                    .font(.system(size: 32))
+                                ChessPiece2DView(kind: kind, color: moverColor, pieceTheme: pieceTheme)
+                                    .frame(width: 36, height: 36)
                                 Text(promotionTitle(kind))
                                     .font(.system(size: 11.5, weight: .semibold))
                                     .foregroundStyle(Palette.ink2)
@@ -601,20 +621,6 @@ struct MatchView: View {
             return store.profile.rank
         }
         return controller.setup.opponent?.rank
-    }
-
-    private func promotionGlyph(_ kind: PieceKind, color: PlayerColor) -> String {
-        switch (kind, color) {
-        case (.queen, .white): return "♕"
-        case (.queen, .black): return "♛"
-        case (.rook, .white): return "♖"
-        case (.rook, .black): return "♜"
-        case (.bishop, .white): return "♗"
-        case (.bishop, .black): return "♝"
-        case (.knight, .white): return "♘"
-        case (.knight, .black): return "♞"
-        default: return "♕"
-        }
     }
 
     private func promotionTitle(_ kind: PieceKind) -> String {

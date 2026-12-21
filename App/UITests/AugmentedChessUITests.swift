@@ -243,6 +243,29 @@ final class LiveMatchUITests: XCTestCase {
         )
     }
 
+    private func assertBoard2DTap(
+        _ board: XCUIElement,
+        lastTapLabel: XCUIElement,
+        file: Int,
+        rank: Int,
+        expected: String
+    ) {
+        let norm = CGVector(
+            dx: (Double(file) + 0.5) / 8.0,
+            dy: (Double(7 - rank) + 0.5) / 8.0
+        )
+        board.coordinate(withNormalizedOffset: norm).tap()
+        let deadline = Date().addingTimeInterval(1.5)
+        while Date() < deadline && lastTapLabel.label != expected {
+            Thread.sleep(forTimeInterval: 0.05)
+        }
+        XCTAssertEqual(
+            lastTapLabel.label,
+            expected,
+            "2D tap at \(expected) (norm=\(norm), frame=\(board.frame)) hit \(lastTapLabel.label)"
+        )
+    }
+
     func testLiveMatch() {
         let board = app.descendants(matching: .any)["board3D"].firstMatch
         XCTAssertTrue(board.waitForExistence(timeout: 15), "3D board should appear")
@@ -284,12 +307,21 @@ final class LiveMatchUITests: XCTestCase {
         let cameraToggle = app.buttons["cameraToggle"].firstMatch
         XCTAssertTrue(cameraToggle.waitForExistence(timeout: 5), "cameraToggle should exist")
         cameraToggle.tap()
-        settle(1.0)
+        let board2D = app.descendants(matching: .any)["board2D"].firstMatch
+        XCTAssertTrue(board2D.waitForExistence(timeout: 5), "2D top-down board should appear")
+        settle(0.6)
         shot("24-top-down")
 
-        // Also verify Top-Down touch sync at opposite corners.
-        assertBoardTap(board, lastTapLabel: lastTap, file: 0, rank: 7, expected: "a8", pitchDeg: 86, distance: 3.40)
-        assertBoardTap(board, lastTapLabel: lastTap, file: 7, rank: 0, expected: "h1", pitchDeg: 86, distance: 3.40)
+        // Verify 2D Top-Down touch sync at opposite corners and center.
+        assertBoard2DTap(board2D, lastTapLabel: lastTap, file: 0, rank: 7, expected: "a8")
+        assertBoard2DTap(board2D, lastTapLabel: lastTap, file: 7, rank: 0, expected: "h1")
+        assertBoard2DTap(board2D, lastTapLabel: lastTap, file: 4, rank: 3, expected: "e4")
+
+        // Verify round-trip toggle back to 3D restores board3D.
+        cameraToggle.tap()
+        XCTAssertTrue(board.waitForExistence(timeout: 5), "3D board should reappear after toggling back")
+        cameraToggle.tap()
+        XCTAssertTrue(board2D.waitForExistence(timeout: 5), "2D board should reappear")
 
         let menu = app.buttons["matchMenu"].firstMatch
         XCTAssertTrue(menu.waitForExistence(timeout: 5), "matchMenu should exist")
