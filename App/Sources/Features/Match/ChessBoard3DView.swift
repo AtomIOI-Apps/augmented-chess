@@ -378,7 +378,7 @@ final class BoardScene {
 
     private func buildSquaresAndOverlays(style: BoardThemeStyle) {
         let tileMesh = MeshResource.generateBox(size: [Layout.squareSize, Layout.tileHeight, Layout.squareSize])
-        let tileCollision = CollisionComponent(shapes: [.generateBox(size: [Layout.squareSize, 0.02, Layout.squareSize])])
+        let tileCollision = CollisionComponent(shapes: [.generateBox(size: [Layout.squareSize, Layout.tileHeight, Layout.squareSize])])
         let overlayMesh = MeshResource.generatePlane(width: Layout.overlaySize, depth: Layout.overlaySize)
         let dotMesh = MeshResource.generatePlane(
             width: Layout.moveDotDiameter,
@@ -682,12 +682,8 @@ final class BoardScene {
         Self.applyMaterial(mat, to: model)
         container.addChild(model)
 
-        let hitBox = Entity()
-        hitBox.position = [0, 0.08, 0]
-        hitBox.components.set(InputTargetComponent())
-        hitBox.components.set(CollisionComponent(shapes: [.generateBox(size: [0.095, 0.16, 0.095])]))
-        container.addChild(hitBox)
-
+        // Hit testing lives strictly on the coplanar square tiles (y = 0) so tall 3D pieces
+        // never occlude taps aimed at squares behind them in the angled 3D view.
         boardRoot.addChild(container)
         return container
     }

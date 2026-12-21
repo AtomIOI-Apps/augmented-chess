@@ -183,19 +183,84 @@ final class LiveMatchUITests: XCTestCase {
         Thread.sleep(forTimeInterval: seconds)
     }
 
+    private func normalizedBoardPoint(
+        file: Int,
+        rank: Int,
+        pitchDeg: Double,
+        distance: Double,
+        aspect: Double
+    ) -> CGVector {
+        let lookAtZ = 0.04
+        let pitch = pitchDeg * .pi / 180.0
+        let camY = distance * sin(pitch)
+        let camZ = lookAtZ + distance * cos(pitch)
+        let fwdY = -sin(pitch)
+        let fwdZ = -cos(pitch)
+        let upY = cos(pitch)
+        let upZ = -sin(pitch)
+        let tanHalfY = tan(20.0 * .pi / 180.0)
+        let tanHalfX = tanHalfY * aspect
+
+        let x = (Double(file) - 3.5) * 0.12
+        let z = (3.5 - Double(rank)) * 0.12
+        let dy = -camY
+        let dz = z - camZ
+        let cx = x
+        let cy = dy * upY + dz * upZ
+        let cz = dy * fwdY + dz * fwdZ
+        let ndcX = (cx / cz) / tanHalfX
+        let ndcY = (cy / cz) / tanHalfY
+        return CGVector(dx: (ndcX + 1.0) * 0.5, dy: (1.0 - ndcY) * 0.5)
+    }
+
+    private func assertBoardTap(
+        _ board: XCUIElement,
+        lastTapLabel: XCUIElement,
+        file: Int,
+        rank: Int,
+        expected: String,
+        pitchDeg: Double,
+        distance: Double
+    ) {
+        let frame = board.frame
+        let aspect = Double(frame.width / max(frame.height, 1))
+        let norm = normalizedBoardPoint(
+            file: file,
+            rank: rank,
+            pitchDeg: pitchDeg,
+            distance: distance,
+            aspect: aspect
+        )
+        board.coordinate(withNormalizedOffset: norm).tap()
+        let deadline = Date().addingTimeInterval(1.5)
+        while Date() < deadline && lastTapLabel.label != expected {
+            Thread.sleep(forTimeInterval: 0.05)
+        }
+        XCTAssertEqual(
+            lastTapLabel.label,
+            expected,
+            "Tap at \(expected) (pitch=\(pitchDeg), norm=\(norm), frame=\(frame)) hit \(lastTapLabel.label)"
+        )
+    }
+
     func testLiveMatch() {
         let board = app.descendants(matching: .any)["board3D"].firstMatch
         XCTAssertTrue(board.waitForExistence(timeout: 15), "3D board should appear")
+        let lastTap = app.staticTexts["uiTestLastTap"].firstMatch
+        XCTAssertTrue(lastTap.waitForExistence(timeout: 5), "uiTestLastTap should exist")
         settle(1.6)
         shot("21-board-3d")
 
-        // Coordinate tap at board centre verifies gesture wiring does not crash.
-        board.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
-        settle(0.4)
-
-        let playE2E4 = app.buttons["uiTestPlayE2E4"].firstMatch
-        XCTAssertTrue(playE2E4.waitForExistence(timeout: 5), "uiTestPlayE2E4 button should exist")
-        playE2E4.tap()
+        // Verify skewed 3D touch sync across corners, rank 1/2/3 occlusion cases, and live 1. e4 via real taps.
+        assertBoardTap(board, lastTapLabel: lastTap, file: 0, rank: 7, expected: "a8", pitchDeg: 54, distance: 3.72)
+        assertBoardTap(board, lastTapLabel: lastTap, file: 7, rank: 7, expected: "h8", pitchDeg: 54, distance: 3.72)
+        assertBoardTap(board, lastTapLabel: lastTap, file: 0, rank: 0, expected: "a1", pitchDeg: 54, distance: 3.72)
+        assertBoardTap(board, lastTapLabel: lastTap, file: 7, rank: 0, expected: "h1", pitchDeg: 54, distance: 3.72)
+        assertBoardTap(board, lastTapLabel: lastTap, file: 4, rank: 0, expected: "e1", pitchDeg: 54, distance: 3.72)
+        assertBoardTap(board, lastTapLabel: lastTap, file: 4, rank: 2, expected: "e3", pitchDeg: 54, distance: 3.72)
+        // Play 1. e4 directly by tapping e2 (behind e1 King) then e4 on the 3D board.
+        assertBoardTap(board, lastTapLabel: lastTap, file: 4, rank: 1, expected: "e2", pitchDeg: 54, distance: 3.72)
+        assertBoardTap(board, lastTapLabel: lastTap, file: 4, rank: 3, expected: "e4", pitchDeg: 54, distance: 3.72)
         settle(0.55)
         shot("22-after-move")
 
@@ -212,6 +277,7 @@ final class LiveMatchUITests: XCTestCase {
             Thread.sleep(forTimeInterval: 0.15)
         }
         XCTAssertFalse(thinking.exists, "Bot should finish thinking within 6s")
+        XCTAssertTrue(turnPill.label.contains("Turn 2"), "Real 3D board taps e2->e4 should advance to Turn 2, got: \(turnPill.label)")
         settle(0.9)
         shot("23-bot-replied")
 
@@ -220,6 +286,10 @@ final class LiveMatchUITests: XCTestCase {
         cameraToggle.tap()
         settle(1.0)
         shot("24-top-down")
+
+        // Also verify Top-Down touch sync at opposite corners.
+        assertBoardTap(board, lastTapLabel: lastTap, file: 0, rank: 7, expected: "a8", pitchDeg: 86, distance: 3.40)
+        assertBoardTap(board, lastTapLabel: lastTap, file: 7, rank: 0, expected: "h1", pitchDeg: 86, distance: 3.40)
 
         let menu = app.buttons["matchMenu"].firstMatch
         XCTAssertTrue(menu.waitForExistence(timeout: 5), "matchMenu should exist")
