@@ -1,6 +1,6 @@
 # ChessCore
 
-The deterministic rule engine for Augmented Chess. It is pure Swift and imports nothing, not even Foundation, so the same package builds on Linux (homelab CI, fuzzing) and on iOS.
+The deterministic rule engine for Augmented Chess. It is pure Swift and imports nothing, not even Foundation, so the same package builds on Linux (Linux CI, fuzzing) and on iOS.
 
 ```bash
 # Swift 6 toolchain (6.4 tested); Linux or macOS
@@ -42,7 +42,7 @@ try engine.replay(config: state.config, log: state.log) // identical state
 
 ## Rules and settings
 
-Every ruling in `rule-gaps-v0.1.md` is one switch in `RuleConfig`. The defaults are the proposed rulings.
+Each ruling is one switch in `RuleConfig`, and the defaults match the game's current rules.
 
 - `enforceCheckLegality`: false gives King Capture (the game default), true gives classic legality (perft, checkmate rooms).
 - `maxPlies`: draw bound in player-turns.
