@@ -23,6 +23,7 @@ struct MatchView: View {
     @State private var winHaptic = 0
     @State private var lossHaptic = 0
     @State private var cameraHaptic = 0
+    @State private var lastTappedSquare: Square?
 
     private let isUITestLaunch = ProcessInfo.processInfo.arguments.contains("-uiTestMatch")
 
@@ -92,7 +93,10 @@ struct MatchView: View {
         ZStack {
             ChessBoard3DView(
                 snapshot: snapshot,
-                onTap: { square in controller.tapSquare(square) },
+                onTap: { square in
+                    lastTappedSquare = square
+                    controller.tapSquare(square)
+                },
                 onReady: { boardReady = true }
             )
             .ignoresSafeArea()
@@ -379,19 +383,25 @@ struct MatchView: View {
             Spacer(minLength: 0)
 
             if isUITestLaunch {
-                Button {
-                    controller.tapSquare(.named("e2"))
-                    controller.tapSquare(.named("e4"))
-                    if controller.pendingConfirmMove != nil {
-                        controller.confirmPendingMove()
+                HStack(spacing: 4) {
+                    Text(lastTappedSquare?.description ?? "none")
+                        .font(.system(size: 1))
+                        .opacity(0.01)
+                        .accessibilityIdentifier("uiTestLastTap")
+                    Button {
+                        controller.tapSquare(.named("e2"))
+                        controller.tapSquare(.named("e4"))
+                        if controller.pendingConfirmMove != nil {
+                            controller.confirmPendingMove()
+                        }
+                    } label: {
+                        Color.white.opacity(0.01)
+                            .frame(width: 36, height: 36)
                     }
-                } label: {
-                    Color.white.opacity(0.01)
-                        .frame(width: 36, height: 36)
+                    .buttonStyle(.plain)
+                    .accessibilityIdentifier("uiTestPlayE2E4")
+                    .accessibilityLabel("Play e2 to e4")
                 }
-                .buttonStyle(.plain)
-                .accessibilityIdentifier("uiTestPlayE2E4")
-                .accessibilityLabel("Play e2 to e4")
             }
 
             Spacer(minLength: 0)
