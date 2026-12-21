@@ -94,7 +94,19 @@ final class BoardScene {
         static let moveDotDiameter: Float = 0.035
         static let ringBarThickness: Float = 0.010
         static let haloDiameter: Float = 0.095
-        static let pieceScale: Float = 0.18
+
+        /// Per-piece scale tuned so all six silhouettes separate cleanly in 3D portrait view
+        /// while staying comfortably inside the 0.12 m square footprint.
+        static func pieceScale(for kind: PieceKind) -> SIMD3<Float> {
+            switch kind {
+            case .pawn:   SIMD3<Float>(0.175, 0.162, 0.175) // ~0.092 m tall, compact front rank
+            case .rook:   SIMD3<Float>(0.225, 0.215, 0.225) // ~0.137 m tall, broad castle turret
+            case .knight: SIMD3<Float>(0.205, 0.205, 0.205) // ~0.162 m tall, bold 3/4 profile
+            case .bishop: SIMD3<Float>(0.195, 0.192, 0.195) // ~0.173 m tall, slender mitre
+            case .queen:  SIMD3<Float>(0.212, 0.215, 0.212) // ~0.205 m tall, flared coronet
+            case .king:   SIMD3<Float>(0.220, 0.238, 0.220) // ~0.238 m tall, unmistakable tallest
+            }
+        }
     }
 
     private enum Anim {
@@ -331,19 +343,29 @@ final class BoardScene {
     // MARK: - Scene Construction
 
     private func buildLights() {
+        // Sculptural 3-point rig tuned for matte pieces: a 53 deg front-left key light
+        // carves side contours and casts grounding shadows onto the board, a cool right fill
+        // keeps dark-piece geometry legible, and a back-top rim outlines crowns & heads.
         let keyLight = DirectionalLight()
-        keyLight.light.color = UIColor(red: 1.0, green: 0.985, blue: 0.955, alpha: 1)
-        keyLight.light.intensity = 1750
-        keyLight.shadow = DirectionalLightComponent.Shadow(maximumDistance: 4.5, depthBias: 1.5)
-        keyLight.look(at: [0, 0, 0], from: [-0.55, 3.4, 0.75], relativeTo: nil)
+        keyLight.light.color = UIColor(red: 1.0, green: 0.975, blue: 0.935, alpha: 1)
+        keyLight.light.intensity = 1850
+        keyLight.shadow = DirectionalLightComponent.Shadow(maximumDistance: 5.0, depthBias: 0.8)
+        keyLight.look(at: [0, 0, 0], from: [-1.8, 2.8, 1.1], relativeTo: nil)
         root.addChild(keyLight)
 
         let fillLight = DirectionalLight()
-        fillLight.light.color = UIColor(red: 0.92, green: 0.95, blue: 1.0, alpha: 1)
-        fillLight.light.intensity = 380
+        fillLight.light.color = UIColor(red: 0.86, green: 0.92, blue: 1.0, alpha: 1)
+        fillLight.light.intensity = 500
         fillLight.shadow = nil
-        fillLight.look(at: [0, 0, 0], from: [1.5, 1.5, -1.4], relativeTo: nil)
+        fillLight.look(at: [0, 0, 0], from: [2.4, 1.4, 1.2], relativeTo: nil)
         root.addChild(fillLight)
+
+        let rimLight = DirectionalLight()
+        rimLight.light.color = UIColor(red: 1.0, green: 0.98, blue: 0.94, alpha: 1)
+        rimLight.light.intensity = 560
+        rimLight.shadow = nil
+        rimLight.look(at: [0, 0, 0], from: [0.5, 1.6, -2.6], relativeTo: nil)
+        root.addChild(rimLight)
     }
 
     private func buildFrame(style: BoardThemeStyle) {
@@ -673,10 +695,12 @@ final class BoardScene {
 
         let template = templates[piece.kind] ?? Self.makeFallbackTemplate(for: piece.kind)
         let model = template.clone(recursive: true)
-        model.scale = SIMD3<Float>(repeating: Layout.pieceScale)
-        // Knight USDZ forward axis points +Z (toward rank 1); rotate White knights 180 deg to face rank 8.
-        if piece.kind == .knight && piece.color == .white {
-            model.orientation = simd_quatf(angle: .pi, axis: [0, 1, 0])
+        model.scale = Layout.pieceScale(for: piece.kind)
+        // Knight USDZ snout points +Z. Angle knights into a 3/4 side profile (60 deg off Z)
+        // so the horse-head silhouette reads immediately from both White and Black viewpoints.
+        if piece.kind == .knight {
+            let yaw: Float = piece.color == .white ? -(2 * .pi / 3) : (.pi / 3)
+            model.orientation = simd_quatf(angle: yaw, axis: [0, 1, 0])
         }
         let mat = piece.color == .white ? whitePieceMaterial : blackPieceMaterial
         Self.applyMaterial(mat, to: model)

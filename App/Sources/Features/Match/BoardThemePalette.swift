@@ -81,19 +81,19 @@ struct PieceThemeStyle {
         switch theme {
         case .classic:
             return PieceThemeStyle(
-                whiteColor: UIColor(red: 0.965, green: 0.935, blue: 0.860, alpha: 1),
-                blackColor: UIColor(red: 0.185, green: 0.175, blue: 0.165, alpha: 1),
-                whiteRoughness: 0.40,
-                blackRoughness: 0.28,
-                clearcoat: 0.16
+                whiteColor: UIColor(red: 0.972, green: 0.954, blue: 0.910, alpha: 1),
+                blackColor: UIColor(red: 0.235, green: 0.225, blue: 0.220, alpha: 1),
+                whiteRoughness: 0.90,
+                blackRoughness: 0.86,
+                clearcoat: 0.0
             )
         case .boxwood:
             return PieceThemeStyle(
-                whiteColor: UIColor(red: 0.902, green: 0.788, blue: 0.573, alpha: 1),
-                blackColor: UIColor(red: 0.322, green: 0.161, blue: 0.125, alpha: 1),
-                whiteRoughness: 0.30,
-                blackRoughness: 0.28,
-                clearcoat: 0.38
+                whiteColor: UIColor(red: 0.925, green: 0.820, blue: 0.615, alpha: 1),
+                blackColor: UIColor(red: 0.355, green: 0.185, blue: 0.145, alpha: 1),
+                whiteRoughness: 0.90,
+                blackRoughness: 0.86,
+                clearcoat: 0.0
             )
         }
     }
@@ -170,14 +170,16 @@ enum BoardTextures {
         return try? TextureResource(image: cgImage, options: .init(semantic: .color))
     }
 
-    /// Material for a chess piece with warm tactile specular sheen.
+    /// Matte PBR material for chess pieces — zero gloss or clearcoat so sculpted
+    /// silhouettes and directional shading stay crisp regardless of board theme.
     static func pieceMaterial(color: UIColor, roughness: Float, clearcoat: Float) -> PhysicallyBasedMaterial {
         var mat = PhysicallyBasedMaterial()
         mat.baseColor = .init(tint: color)
         mat.roughness = .init(floatLiteral: roughness)
-        mat.metallic = .init(floatLiteral: 0.05)
+        mat.metallic = .init(floatLiteral: 0.0)
         mat.clearcoat = .init(floatLiteral: clearcoat)
-        mat.clearcoatRoughness = .init(floatLiteral: 0.18)
+        mat.clearcoatRoughness = .init(floatLiteral: 1.0)
+        mat.specular = .init(floatLiteral: 0.12)
         return mat
     }
 
