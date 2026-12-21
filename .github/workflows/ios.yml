@@ -175,6 +175,7 @@ jobs:
           UDID=$(xcrun simctl list devices available -j | python3 ci/pick-sim.py)
           echo "udid=$UDID" >> "$GITHUB_OUTPUT"
           xcrun simctl list devices | grep "$UDID"
+          xcrun simctl boot "$UDID" || true
 
       - name: Build for testing
         run: |
@@ -191,6 +192,7 @@ jobs:
           ONLY_TESTING: ${{ inputs.only_testing }}
         run: |
           set -o pipefail
+          xcrun simctl bootstatus "${{ steps.sim.outputs.udid }}" -b
           ARGS=()
           if [ -n "$ONLY_TESTING" ]; then
             ARGS+=(-only-testing:"$ONLY_TESTING")
