@@ -4,7 +4,7 @@ import XCTest
 
 final class MovementAugmentTests: XCTestCase {
     private var engine: ChessEngine {
-        ChessEngine(catalog: .standard.adding([FlankGuard(), RicochetBishops()]))
+        ChessEngine(catalog: .standard)
     }
 
     // MARK: - Flank Guard
@@ -210,7 +210,66 @@ final class MovementAugmentTests: XCTestCase {
         assertHealthy(e, sBishop)
     }
 
-    func testRandomGamesWithBothAugmentsHaveNoViolations() {
+    // MARK: - Ascended Monarch
+
+    func testAscendedMonarchTwoStepBlockedAndCastling() throws {
+        let e = engine
+        // Open board: King on e4 reaches 2-step orthogonal and diagonal squares.
+        let open = try makeState("4k3/8/8/8/4K3/8/8/8 w - - 0 1", engine: e, white: [AscendedMonarch.id])
+        let openMoves = moves(e, open, from: "e4")
+        XCTAssertTrue(openMoves.contains { $0.to == sq("e6") && $0.motion == .slide && $0.origin == .augment(AscendedMonarch.id) })
+        XCTAssertTrue(openMoves.contains { $0.to == sq("g6") && $0.motion == .slide })
+        XCTAssertTrue(openMoves.contains { $0.to == sq("c4") && $0.motion == .slide })
+        XCTAssertEqual(AscendedMonarch().pieceBadges(owner: .white, state: open).count, 1)
+
+        // Blocked 1-step square (e5 friendly pawn, f5 enemy knight) blocks 2-step beyond it.
+        let blocked = try makeState("4k3/8/8/4Pn2/4K3/8/8/8 w - - 0 1", engine: e, white: [AscendedMonarch.id])
+        let blockedTargets = Set(moves(e, blocked, from: "e4").map(\.to))
+        XCTAssertFalse(blockedTargets.contains(sq("e6")))
+        XCTAssertFalse(blockedTargets.contains(sq("g6")))
+        XCTAssertTrue(blockedTargets.contains(sq("c4")))
+
+        // Castling e1g1 keeps .castleKingside flag and is not duplicated.
+        let castle = try makeState("4k3/8/8/8/8/8/8/4K2R w K - 0 1", engine: e, white: [AscendedMonarch.id])
+        let e1g1 = moves(e, castle, from: "e1").filter { $0.to == sq("g1") }
+        XCTAssertEqual(e1g1.count, 1)
+        XCTAssertEqual(e1g1.first?.flag, .castleKingside)
+    }
+
+    func testAscendedMonarchPawnImmunityAndKnightStillChecks() throws {
+        let e = engine
+        // Enemy pawn on d5 vs White Monarch King on e4: no pawn capture, not in check, not an attacker.
+        let s = try makeState("4k3/8/8/3p4/4K3/8/8/8 b - - 0 1", engine: e, white: [AscendedMonarch.id])
+        XCTAssertFalse(moves(e, s, from: "d5").contains { $0.to == sq("e4") })
+        XCTAssertFalse(e.isInCheck(s, .white))
+        XCTAssertFalse(e.attackers(of: sq("e4"), by: .black, in: s).contains(sq("d5")))
+
+        // Enemy knight on f6 still checks the Monarch King on e4.
+        let withKnight = try makeState("4k3/8/5n2/3p4/4K3/8/8/8 b - - 0 1", engine: e, white: [AscendedMonarch.id])
+        XCTAssertTrue(e.isInCheck(withKnight, .white))
+        let attackers = e.attackers(of: sq("e4"), by: .black, in: withKnight)
+        XCTAssertTrue(attackers.contains(sq("f6")))
+        XCTAssertFalse(attackers.contains(sq("d5")))
+    }
+
+    func testAscendedMonarchBlocksForwardMarchStraightCapture() throws {
+        let e = engine
+        let s = try makeState("4k3/8/8/4p3/4K3/8/8/8 b - - 0 1", engine: e, white: [AscendedMonarch.id], black: [ForwardMarch.id])
+        XCTAssertFalse(moves(e, s, from: "e5").contains { $0.to == sq("e4") })
+        XCTAssertFalse(e.isInCheck(s, .white))
+        XCTAssertFalse(e.attackers(of: sq("e4"), by: .black, in: s).contains(sq("e5")))
+    }
+
+    func testSixfoldCheckDoesNotCountPawnAttackOnMonarch() throws {
+        let e = engine
+        var s = try makeState("4k3/8/3p4/8/4K3/8/8/8 b - - 0 1", engine: e, white: [AscendedMonarch.id], black: [SixfoldCheck.id])
+        play(e, &s, "d6d5")
+        XCTAssertEqual(s.owned(SixfoldCheck.id, by: .black)?.counter(SixfoldCheck.counterKey) ?? 0, 0)
+        XCTAssertFalse(e.isInCheck(s, .white))
+        assertHealthy(e, s)
+    }
+
+    func testRandomGamesWithStandardCatalogHaveNoViolations() {
         let e = engine
         for i in 0..<10 {
             let report = RandomGame.play(engine: e, seed: 5000 + UInt64(i), maxPlies: 200)

@@ -15,6 +15,7 @@ final class AugmentSlotTests: XCTestCase {
 
     func testPickDraftTransitionsStageOneToOwned() throws {
         let c = vsBot(drafts: true, style: .classic)
+        let pickedID = try XCTUnwrap(c.activeDraftView?.offers.first?.definition.id)
         c.pickDraft(slot: 0)
 
         // While the draft is still open waiting on the bot, stage 1 stays upcoming.
@@ -22,7 +23,7 @@ final class AugmentSlotTests: XCTestCase {
 
         XCTAssertTrue(c.performBotActionIfNeeded())
         let pill = try XCTUnwrap(c.hud(for: .white).pills.first)
-        XCTAssertEqual(pill.name, "Forward March")
+        XCTAssertEqual(pill.id, pickedID)
         XCTAssertEqual(c.augmentSlots(for: .white), [
             .owned(pill),
             .upcoming(stage: 2, afterFullTurn: 7, tier: .gold),
@@ -34,7 +35,8 @@ final class AugmentSlotTests: XCTestCase {
         let setup = makeSetup(style: .goldRush)
         var config = makeConfig(setup, drafts: true)
         config.draft.stagesAfterFullTurns = [0, 1, 2]
-        let c = MatchController(setup: setup, settings: settings(), config: config)
+        let singleGold = ChessEngine(catalog: AugmentCatalog([KnightlyMajesty()]))
+        let c = MatchController(setup: setup, settings: settings(), config: config, engine: singleGold)
 
         c.pickDraft(slot: 0)
         XCTAssertTrue(c.performBotActionIfNeeded())
@@ -63,7 +65,7 @@ final class AugmentSlotTests: XCTestCase {
     func testPlayableLibraryAndDraftStyleAvailability() {
         let enabledCount = AugmentCatalog.standard.definitions.filter(\.enabled).count
         XCTAssertEqual(AugmentLibrary.playable.count, enabledCount)
-        XCTAssertEqual(AugmentLibrary.playable.count, 3)
+        XCTAssertGreaterThanOrEqual(AugmentLibrary.playable.count, 3)
         XCTAssertTrue(AugmentLibrary.playable.allSatisfy { AugmentLibrary.isPlayable($0.id) })
         XCTAssertFalse(AugmentLibrary.isPlayable("nonexistent_augment"))
 

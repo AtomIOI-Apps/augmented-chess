@@ -248,9 +248,17 @@ extension ChessEngine {
     }
 
     func classicAttackers(of target: Square, by attacker: PlayerColor, in s: MatchState, stopAtFirst: Bool) -> [Square] {
+        var immune: Set<PieceKind> = []
+        if let defender = s.position[target], defender.kind == .king, defender.color != attacker {
+            for owned in s[player: defender.color].augments {
+                if let kinds = catalog.behavior(owned.id)?.kingImmuneTo {
+                    immune.formUnion(kinds)
+                }
+            }
+        }
         var out: [Square] = []
         func hit(_ sq: Square, _ kinds: (PieceKind) -> Bool) -> Bool {
-            if let p = s.position[sq], p.color == attacker, kinds(p.kind) {
+            if let p = s.position[sq], p.color == attacker, !immune.contains(p.kind), kinds(p.kind) {
                 out.append(sq)
                 return stopAtFirst
             }

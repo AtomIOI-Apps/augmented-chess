@@ -31,7 +31,11 @@ final class MatchControllerInitTests: XCTestCase {
         setup.seed = nil
         let c = MatchController(setup: setup, settings: GameSettings())
         XCTAssertEqual(c.state.tierPattern, [.prismatic, .prismatic, .prismatic])
-        XCTAssertEqual(c.activeDraftView?.offers.count, 1, "shipping catalog has a single prismatic augment")
+        let expected = min(
+            c.state.config.draft.offersPerStage,
+            AugmentCatalog.standard.definitions.filter { $0.tier == .prismatic && $0.enabled }.count
+        )
+        XCTAssertEqual(c.activeDraftView?.offers.count, expected)
         XCTAssertNotEqual(c.state.config.seed.value, 0)
     }
 
@@ -175,7 +179,8 @@ final class MatchControllerDraftTests: XCTestCase {
     }
 
     func testDefaultCatalogDraftHasNoRerolls() throws {
-        let c = vsBot(drafts: true, style: .classic)
+        let singleEngine = ChessEngine(catalog: AugmentCatalog([ForwardMarch()]))
+        let c = vsBot(drafts: true, style: .classic, engine: singleEngine)
         let draft = try XCTUnwrap(c.activeDraftView)
         XCTAssertEqual(draft.offers.map(\.canReroll), [false])
         c.rerollDraft(slot: 0)

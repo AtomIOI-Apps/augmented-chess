@@ -145,6 +145,9 @@ public protocol AugmentBehavior: Sendable {
     /// Check, "King capturable" warnings) then runs the full pipeline for this owner.
     var modifiesGeometry: Bool { get }
 
+    /// Piece kinds that cannot capture or check the owner's King.
+    var kingImmuneTo: Set<PieceKind> { get }
+
     /// Called once, after both drafts reveal (White's augment first).
     func onAcquire(owner: PlayerColor, state: inout MatchState, rng: inout DeterministicRNG)
 
@@ -186,6 +189,7 @@ public protocol AugmentBehavior: Sendable {
 extension AugmentBehavior {
     public var id: AugmentID { definition.id }
     public var modifiesGeometry: Bool { false }
+    public var kingImmuneTo: Set<PieceKind> { [] }
     public func onAcquire(owner: PlayerColor, state: inout MatchState, rng: inout DeterministicRNG) {}
     public func modifyMoves(piece: Piece, at square: Square, owner: PlayerColor, state: MatchState, moves: inout [Move]) {}
     public func filterMoves(mover: PlayerColor, owner: PlayerColor, state: MatchState, moves: inout [Move]) {}
@@ -242,5 +246,9 @@ public struct AugmentCatalog: Sendable {
     }
 
     /// The shipping set implemented so far.
-    public static let standard = AugmentCatalog([ForwardMarch(), KnightlyMajesty(), SixfoldCheck()])
+    public static let standard = AugmentCatalog([
+        ForwardMarch(), FlankGuard(),
+        KnightlyMajesty(), RicochetBishops(),
+        SixfoldCheck(), AscendedMonarch(),
+    ])
 }
