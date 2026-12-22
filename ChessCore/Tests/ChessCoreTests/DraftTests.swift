@@ -105,8 +105,8 @@ final class DraftTests: XCTestCase {
     }
 
     func testFallbackWhenTierHasFewAugments() throws {
-        // Standard catalog: exactly 1 augment per tier → 1 offer, no reroll.
-        let e = ChessEngine()
+        // Single augment per tier → 1 offer, no reroll.
+        let e = ChessEngine(catalog: AugmentCatalog([ForwardMarch(), KnightlyMajesty(), SixfoldCheck()]))
         var s = try e.newMatch(config(tiers: [.gold, .gold, .gold]))
         XCTAssertEqual(s.draft![.white].offers.map(\.current), [KnightlyMajesty.id])
         XCTAssertEqual(e.legalActions(s, for: .white), [.draftPick(slot: 0)])
@@ -117,7 +117,7 @@ final class DraftTests: XCTestCase {
     }
 
     func testEmptyTierSkipsAndOwnedAugmentsAreNotReoffered() throws {
-        let e = ChessEngine()
+        let e = ChessEngine(catalog: AugmentCatalog([ForwardMarch(), KnightlyMajesty(), SixfoldCheck()]))
         var s = try e.newMatch(config(stages: [0, 1, 2], tiers: [.gold, .gold, .silver]))
         try e.apply(.draftPick(slot: 0), by: .white, to: &s)
         try e.apply(.draftPick(slot: 0), by: .black, to: &s)
@@ -134,7 +134,8 @@ final class DraftTests: XCTestCase {
     }
 
     func testDisabledAugmentsAreNeverOffered() throws {
-        let e = ChessEngine(catalog: .standard.disabling([ForwardMarch.id]))
+        let allSilvers = AugmentCatalog.standard.definitions.filter { $0.tier == .silver }.map(\.id)
+        let e = ChessEngine(catalog: .standard.disabling(allSilvers))
         let s = try e.newMatch(config(tiers: [.silver]))
         XCTAssertEqual(s.phase, .play, "no enabled silver augment → draft skipped")
         XCTAssertTrue(e.draftCandidates(s, tier: .silver, for: .white).isEmpty)

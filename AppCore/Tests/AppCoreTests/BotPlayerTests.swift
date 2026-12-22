@@ -54,8 +54,8 @@ final class BotPlayerTests: XCTestCase {
     }
 
     func testSingleOptionDraftReturnsThatOption() throws {
-        // The shipping catalog has one augment per tier: exactly one offer and no rerolls.
-        let engine = ChessEngine()
+        // Single augment in the tier: exactly one offer and no rerolls.
+        let engine = ChessEngine(catalog: AugmentCatalog([ForwardMarch()]))
         let state = try engine.newMatch(makeConfig(makeSetup(), drafts: true))
         for strength in 1...5 {
             XCTAssertEqual(BotPlayer(strength: strength, engine: engine).chooseAction(in: state, for: .white),
