@@ -429,3 +429,28 @@ struct WinStreakLabel: View {
         }
     }
 }
+
+// MARK: - Result backdrop
+
+/// Softens the live board while the result shows over it; the pieces stay readable as shapes.
+struct ResultBackdrop: ViewModifier {
+    let active: Bool
+
+    func body(content: Content) -> some View {
+        content.blur(radius: active ? 5 : 0)
+    }
+}
+
+/// Feathered parchment behind text that sits directly on the dimmed board.
+struct SoftPanel: View {
+    /// How far the panel reaches past the text.
+    var spread: CGFloat = 20
+
+    var body: some View {
+        RoundedRectangle(cornerRadius: 24, style: .continuous)
+            .fill(Palette.parchmentTop.opacity(0.95))
+            .padding(-spread)
+            .blur(radius: 7)
+            .accessibilityHidden(true)
+    }
+}

@@ -17,11 +17,8 @@ struct FallenKing2D: View {
     private var column: Int { viewer == .white ? fall.square.file : 7 - fall.square.file }
     private var row: Int { viewer == .white ? 7 - fall.square.rank : fall.square.rank }
 
-    /// Screen side it falls to; a fall along the file goes towards the middle of the board.
-    private var direction: Double {
-        guard fall.fileStep != 0 else { return column < 4 ? 1 : -1 }
-        return Double(viewer == .white ? fall.fileStep : -fall.fileStep)
-    }
+    /// Screen side it falls to.
+    private var direction: Double { Double(viewer == .white ? fall.sideStep : -fall.sideStep) }
 
     var body: some View {
         ChessPiece2DView(kind: fall.king.kind, color: fall.king.color, pieceTheme: theme)

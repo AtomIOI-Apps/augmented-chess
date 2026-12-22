@@ -491,9 +491,9 @@ final class BigMomentsUITests: XCTestCase {
 
         assertBoardTap(board, lastTapLabel: lastTap, file: 5, rank: 6, expected: "f7", pitchDeg: 57, distance: 3.68)
         e8.tap()
-        burst("41-topple", count: 4)
+        // Runs on into the ceremony: confetti and the staged entrance.
+        burst("41-topple", count: 8)
         assertVictory()
-        burst("42-win-early", count: 2)
         Thread.sleep(forTimeInterval: 3)
         shot("43-win-final")
 
@@ -518,7 +518,7 @@ final class BigMomentsUITests: XCTestCase {
         waitForReply()
         assertBoard2DTap(board, lastTapLabel: lastTap, file: 5, rank: 6, expected: "f7")
         board.coordinate(withNormalizedOffset: CGVector(dx: 4.5 / 8, dy: 0.5 / 8)).tap()
-        burst("45-topple-2d", count: 4)
+        burst("45-topple-2d", count: 6)
         assertVictory()
     }
 }

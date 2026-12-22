@@ -211,6 +211,8 @@ struct MatchView: View {
     private func matchContent(controller: MatchController) -> some View {
         let snapshot = makeSnapshot(for: controller)
         let isTopDown = snapshot.boardView == .topDown
+        // Only the board stays behind the result.
+        let hudOpacity: Double = showResult ? 0 : 1
 
         ZStack {
             if !isTopDown {
@@ -225,6 +227,7 @@ struct MatchView: View {
                     onSettled: { boardSettled = true },
                     onLanded: { batch, step in land(batch, step: step) }
                 )
+                .modifier(ResultBackdrop(active: showResult))
                 .ignoresSafeArea()
                 .transition(.opacity)
             }
@@ -233,8 +236,10 @@ struct MatchView: View {
                 topBar(controller: controller)
                     .padding(.horizontal, 16)
                     .padding(.top, 6)
+                    .opacity(hudOpacity)
 
                 turnPill(controller: controller)
+                    .opacity(hudOpacity)
 
                 if isTopDown {
                     Spacer(minLength: 4)
@@ -249,6 +254,7 @@ struct MatchView: View {
                         onSettled: { boardSettled = true },
                         onLanded: { batch, step in land(batch, step: step) }
                     )
+                    .modifier(ResultBackdrop(active: showResult))
                     .padding(.horizontal, 12)
                     .transition(.opacity.combined(with: .scale(scale: 0.98)))
                     Spacer(minLength: 4)
@@ -267,11 +273,13 @@ struct MatchView: View {
 
                 bottomHUD(controller: controller)
                     .padding(.horizontal, 16)
+                    .opacity(hudOpacity)
 
                 controlRow(controller: controller)
                     .padding(.horizontal, 16)
                     .padding(.top, 4)
                     .padding(.bottom, 8)
+                    .opacity(hudOpacity)
             }
             .animation(.easeInOut(duration: 0.2), value: controller.pendingConfirmMove != nil)
 

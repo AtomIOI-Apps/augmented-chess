@@ -101,6 +101,14 @@ struct ChessBoard2DView: View {
                         }
                     }
 
+                    // The losing king lies above the squares but under the piece that took it.
+                    if let finish = snapshot.finish, !reduceMotion {
+                        FallenKing2D(fall: finish, viewer: snapshot.viewer, theme: snapshot.pieceTheme, side: sqSide,
+                                     delay: 0.2 * pace + 0.06 * Double(FinishSequence.impactStep(snapshot.batch.events)))
+                            .id(snapshot.matchID)
+                            .allowsHitTesting(false)
+                    }
+
                     // Layer 2: Animated 2D Staunton pieces keyed by stable PieceID.
                     ZStack(alignment: .topLeading) {
                         ForEach(placedPieces) { item in
@@ -133,13 +141,6 @@ struct ChessBoard2DView: View {
                     .frame(width: boardSide, height: boardSide)
                     .animation(.easeInOut(duration: 0.22 * pace), value: placedPieces)
                     .allowsHitTesting(false)
-
-                    if let finish = snapshot.finish, !reduceMotion {
-                        FallenKing2D(fall: finish, viewer: snapshot.viewer, theme: snapshot.pieceTheme, side: sqSide,
-                                     delay: 0.2 * pace + 0.06 * Double(FinishSequence.impactStep(snapshot.batch.events)))
-                            .id(snapshot.matchID)
-                            .allowsHitTesting(false)
-                    }
 
                     // Layer 3: Legal move dots & capture rings rendered cleanly above pieces.
                     if snapshot.showLegalMoves {

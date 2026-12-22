@@ -20,32 +20,85 @@ public struct KingFall: Equatable, Sendable {
         Keyframe(degrees: 90, duration: 0.10),
     ]
 
-    public init(king: Piece, square: Square, attackedFrom attacker: Square) {
+    /// The 2D board only tips sideways: file direction (-1 or 1) of the freer side.
+    public let sideStep: Int
+
+    private struct Step: Equatable {
+        let file: Int
+        let rank: Int
+    }
+
+    /// The 8 directions in ring order, so neighbours in the list are 45 degrees apart.
+    private static let ring = [
+        Step(file: 0, rank: 1), Step(file: 1, rank: 1), Step(file: 1, rank: 0), Step(file: 1, rank: -1),
+        Step(file: 0, rank: -1), Step(file: -1, rank: -1), Step(file: -1, rank: 0), Step(file: -1, rank: 1),
+    ]
+
+    /// A lying king covers the next two squares. It falls away from the attacker if both are free, else
+    /// the nearest direction to that with both free, else with the first one free, else away regardless.
+    public init(king: Piece, square: Square, attackedFrom attacker: Square, occupied: Set<Square> = []) {
         self.king = king
         self.square = square
-        // Away from the attacker, but a lying king needs two squares: don't tip off the board.
-        var file = (square.file - attacker.file).signum()
-        var rank = (square.rank - attacker.rank).signum()
-        if !(0...7).contains(square.file + 2 * file) { file = 0 }
-        if !(0...7).contains(square.rank + 2 * rank) { rank = 0 }
-        if file == 0, rank == 0 { file = square.file < 4 ? 1 : -1 }
-        fileStep = file
-        rankStep = rank
+
+        func onBoard(_ step: Step, _ count: Int) -> Bool {
+            (0...7).contains(square.file + count * step.file) && (0...7).contains(square.rank + count * step.rank)
+        }
+        func isFree(_ step: Step, _ count: Int) -> Bool {
+            guard onBoard(step, count) else { return false }
+            let index = (square.rank + count * step.rank) * 8 + square.file + count * step.file
+            return !occupied.contains(Square(index: index))
+        }
+
+        let away = Step(file: (square.file - attacker.file).signum(), rank: (square.rank - attacker.rank).signum())
+        var file = onBoard(Step(file: away.file, rank: 0), 2) ? away.file : 0
+        let rank = onBoard(Step(file: 0, rank: away.rank), 2) ? away.rank : 0
+        let inward = square.file < 4 ? 1 : -1
+        if file == 0, rank == 0 { file = inward }
+        let preferred = Step(file: file, rank: rank)
+
+        // Nearest to "away" first; ring order settles ties.
+        let origin = Self.ring.firstIndex(of: away) ?? Self.ring.firstIndex(of: preferred) ?? 0
+        func turn(_ index: Int) -> Int {
+            let distance = abs(index - origin)
+            return min(distance, 8 - distance)
+        }
+        let order = Self.ring.indices.sorted { (turn($0), $0) < (turn($1), $1) }
+        let candidates = [preferred] + order.map { Self.ring[$0] }.filter { $0 != preferred }
+
+        let choice = candidates.first { isFree($0, 1) && isFree($0, 2) }
+            ?? candidates.first { isFree($0, 1) && onBoard($0, 2) }
+            ?? candidates.first { isFree($0, 1) }
+            ?? preferred
+        fileStep = choice.file
+        rankStep = choice.rank
+
+        func freeSquares(_ side: Int) -> Int {
+            let step = Step(file: side, rank: 0)
+            guard isFree(step, 1) else { return 0 }
+            return isFree(step, 2) ? 2 : 1
+        }
+        let side = preferred.file != 0 ? preferred.file : inward
+        sideStep = freeSquares(-side) > freeSquares(side) ? -side : side
     }
 
     /// The fallen king after `events` ended the match against `loser`. A captured king is no longer
     /// in the projection, so it comes from the capture event.
     public static func find(loser: PlayerColor, events: [StepEvent], squares: [SquareView]) -> KingFall? {
         let captures = events.filter { $0.captured?.color == loser && !$0.shieldAbsorbed }
+        let blocked = squares.filter { $0.piece != nil || $0.tile.kind == .void || $0.tile.kind == .ghost }
+        let occupied = Set(blocked.map(\.square))
         if let event = captures.last(where: { $0.captured?.kind == .king }), let king = event.captured {
-            return KingFall(king: king, square: event.capturedOn ?? event.landedOn, attackedFrom: event.move.from)
+            return KingFall(king: king, square: event.capturedOn ?? event.landedOn, attackedFrom: event.move.from,
+                            occupied: occupied)
         }
         if let view = squares.first(where: { $0.piece?.kind == .king && $0.piece?.color == loser }), let king = view.piece {
-            return KingFall(king: king, square: view.square, attackedFrom: events.last?.landedOn ?? view.square)
+            return KingFall(king: king, square: view.square, attackedFrom: events.last?.landedOn ?? view.square,
+                            occupied: occupied)
         }
         // A royal piece other than the king was taken.
         guard let event = captures.last, let piece = event.captured else { return nil }
-        return KingFall(king: piece, square: event.capturedOn ?? event.landedOn, attackedFrom: event.move.from)
+        return KingFall(king: piece, square: event.capturedOn ?? event.landedOn, attackedFrom: event.move.from,
+                            occupied: occupied)
     }
 }
 

@@ -49,6 +49,43 @@ final class BigMomentsTests: XCTestCase {
         XCTAssertEqual(KingFall.keyframes.last?.degrees, 90)
     }
 
+    private func fall(on square: String, from attacker: String, occupied: [String] = []) -> KingFall {
+        KingFall(king: Piece(.king, .black, id: 5), square: .named(square), attackedFrom: .named(attacker),
+                 occupied: Set(occupied.map { Square.named($0) }))
+    }
+
+    func testKingFallsWhereNoPieceStands() {
+        // Away is free: today's direction, pieces elsewhere don't matter.
+        let open = fall(on: "d4", from: "d1", occupied: ["c4", "e4", "d3"])
+        XCTAssertEqual([open.fileStep, open.rankStep], [0, 1])
+        // The second square is taken: turn to a free neighbour direction.
+        let turned = fall(on: "d4", from: "d1", occupied: ["d6"])
+        XCTAssertEqual([turned.fileStep, turned.rankStep], [1, 1])
+        // Every second square is taken: one free square is enough.
+        let ringTwo = ["b2", "d2", "f2", "b4", "f4", "b6", "d6", "f6"]
+        let short = fall(on: "d4", from: "d1", occupied: ringTwo + ["d5"])
+        XCTAssertEqual([short.fileStep, short.rankStep], [1, 1])
+        // Boxed in: away from the attacker regardless.
+        let boxed = fall(on: "d4", from: "d1", occupied: ["c3", "c4", "c5", "d3", "d5", "e3", "e4", "e5"])
+        XCTAssertEqual([boxed.fileStep, boxed.rankStep], [0, 1])
+    }
+
+    func testCornerKingFallsOntoTheBoard() {
+        let free = fall(on: "h8", from: "h1")
+        XCTAssertEqual([free.fileStep, free.rankStep], [-1, 0])
+        let blocked = fall(on: "h8", from: "h1", occupied: ["g8"])
+        XCTAssertEqual([blocked.fileStep, blocked.rankStep], [-1, -1])
+        XCTAssertEqual(blocked.sideStep, -1)
+    }
+
+    func testSidewaysFallPicksTheFreerSide() {
+        XCTAssertEqual(fall(on: "d4", from: "f6").sideStep, -1)
+        XCTAssertEqual(fall(on: "d4", from: "f6", occupied: ["c4"]).sideStep, 1)
+        XCTAssertEqual(fall(on: "d4", from: "f6", occupied: ["b4"]).sideStep, 1)
+        XCTAssertEqual(fall(on: "d4", from: "f6", occupied: ["c4", "e4"]).sideStep, -1)
+        XCTAssertEqual(fall(on: "d4", from: "d1").sideStep, 1)
+    }
+
     func testMatedKingComesFromTheBoard() {
         let game = duel(fen: kingCaptureFEN)
         let fall = KingFall.find(loser: .black, events: [], squares: game.projection.squares)
@@ -157,7 +194,11 @@ final class BigMomentsTests: XCTestCase {
         XCTAssertTrue(c.isFinished)
         XCTAssertEqual(c.endReason, .kingCaptured)
         XCTAssertEqual(c.matchResult, .win)
-        XCTAssertEqual(c.kingFall?.square, .named("e8"))
+        // d8 is free but a bishop stands on c8: the king falls down the open e-file, in 2D towards d8.
+        let fall = try XCTUnwrap(c.kingFall)
+        XCTAssertEqual(fall.square, .named("e8"))
+        XCTAssertEqual([fall.fileStep, fall.rankStep], [0, -1])
+        XCTAssertEqual(fall.sideStep, -1)
 
         let store = AppStore(fileURL: nil)
         let record = try XCTUnwrap(c.recordIfFinished(into: store))

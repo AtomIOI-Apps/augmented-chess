@@ -83,6 +83,7 @@ struct MatchResultView: View {
             ScrollView {
                 VStack(spacing: 18) {
                     Wordmark(size: 18)
+                        .background { SoftPanel(spread: 14) }
                         .padding(.top, 12)
 
                     emblem
@@ -138,13 +139,12 @@ struct MatchResultView: View {
 
     private func delay(_ part: ResultCeremony.Part) -> Double { ResultCeremony.delay(part, loss: isLoss) }
 
-    /// The live board stays visible, dimmed and blurred; the cream glow keeps the header readable.
+    /// Darkens the live board, which `MatchView` blurs (`ResultBackdrop`). Text brings its own backing.
     private var boardScrim: some View {
         ZStack {
-            Color.black.opacity(isLoss ? 0.34 : 0.22)
-            Rectangle().fill(.ultraThinMaterial)
-            RadialGradient(colors: [tone.backgroundGlow.opacity(0.92), Palette.parchment.opacity(0.35)],
-                           center: UnitPoint(x: 0.5, y: 0.26), startRadius: 60, endRadius: 420)
+            Color(hex: 0x1C160E).opacity(tone.dim)
+            RadialGradient(colors: [tone.backgroundGlow.opacity(0.28), tone.backgroundGlow.opacity(0)],
+                           center: UnitPoint(x: 0.5, y: 0.22), startRadius: 20, endRadius: 190)
         }
         .ignoresSafeArea()
     }
@@ -210,9 +210,11 @@ struct MatchResultView: View {
             DiamondRule(width: 200, color: tone.ruleColor, diamondFill: tone.crownFill)
             Text(matchupSubtitle)
                 .font(.subheadline.weight(.medium))
-                .foregroundStyle(Palette.ink2)
+                .foregroundStyle(Palette.ink)
                 .padding(.top, 2)
         }
+        .background { SoftPanel(spread: 22) }
+        .padding(.vertical, 12)
     }
 
     // MARK: - Summary pills
@@ -386,9 +388,7 @@ struct MatchResultView: View {
         .padding(.top, 24)
         .padding(.bottom, 10)
         .background {
-            LinearGradient(stops: [.init(color: Palette.parchmentDeep.opacity(0), location: 0),
-                                   .init(color: Palette.parchmentDeep.opacity(0.7), location: 0.5),
-                                   .init(color: Palette.parchmentDeep.opacity(0.9), location: 1)],
+            LinearGradient(colors: [Color(hex: 0x1C160E).opacity(0), Color(hex: 0x1C160E).opacity(0.4)],
                            startPoint: .top, endPoint: .bottom)
                 .ignoresSafeArea()
         }
@@ -461,6 +461,15 @@ private enum CeremonyTone {
         case .win: Palette.goldPale
         case .loss: Color(hex: 0xDCE0E6)
         case .draw: Palette.sageTint
+        }
+    }
+
+    /// How much the board behind the ceremony darkens.
+    var dim: Double {
+        switch self {
+        case .win: 0.44
+        case .loss: 0.56
+        case .draw: 0.48
         }
     }
 
