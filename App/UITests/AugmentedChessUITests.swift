@@ -158,89 +158,6 @@ final class LiveMatchUITests: XCTestCase {
         Thread.sleep(forTimeInterval: seconds)
     }
 
-    private func normalizedBoardPoint(
-        file: Int,
-        rank: Int,
-        pitchDeg: Double,
-        distance: Double,
-        aspect: Double
-    ) -> CGVector {
-        let lookAtZ = 0.04
-        let pitch = pitchDeg * .pi / 180.0
-        let camY = distance * sin(pitch)
-        let camZ = lookAtZ + distance * cos(pitch)
-        let fwdY = -sin(pitch)
-        let fwdZ = -cos(pitch)
-        let upY = cos(pitch)
-        let upZ = -sin(pitch)
-        let tanHalfY = tan(20.0 * .pi / 180.0)
-        let tanHalfX = tanHalfY * aspect
-
-        let x = (Double(file) - 3.5) * 0.12
-        let z = (3.5 - Double(rank)) * 0.12
-        let dy = -camY
-        let dz = z - camZ
-        let cx = x
-        let cy = dy * upY + dz * upZ
-        let cz = dy * fwdY + dz * fwdZ
-        let ndcX = (cx / cz) / tanHalfX
-        let ndcY = (cy / cz) / tanHalfY
-        return CGVector(dx: (ndcX + 1.0) * 0.5, dy: (1.0 - ndcY) * 0.5)
-    }
-
-    private func assertBoardTap(
-        _ board: XCUIElement,
-        lastTapLabel: XCUIElement,
-        file: Int,
-        rank: Int,
-        expected: String,
-        pitchDeg: Double,
-        distance: Double
-    ) {
-        let frame = board.frame
-        let aspect = Double(frame.width / max(frame.height, 1))
-        let norm = normalizedBoardPoint(
-            file: file,
-            rank: rank,
-            pitchDeg: pitchDeg,
-            distance: distance,
-            aspect: aspect
-        )
-        board.coordinate(withNormalizedOffset: norm).tap()
-        let deadline = Date().addingTimeInterval(1.5)
-        while Date() < deadline && lastTapLabel.label != expected {
-            Thread.sleep(forTimeInterval: 0.05)
-        }
-        XCTAssertEqual(
-            lastTapLabel.label,
-            expected,
-            "Tap at \(expected) (pitch=\(pitchDeg), norm=\(norm), frame=\(frame)) hit \(lastTapLabel.label)"
-        )
-    }
-
-    private func assertBoard2DTap(
-        _ board: XCUIElement,
-        lastTapLabel: XCUIElement,
-        file: Int,
-        rank: Int,
-        expected: String
-    ) {
-        let norm = CGVector(
-            dx: (Double(file) + 0.5) / 8.0,
-            dy: (Double(7 - rank) + 0.5) / 8.0
-        )
-        board.coordinate(withNormalizedOffset: norm).tap()
-        let deadline = Date().addingTimeInterval(1.5)
-        while Date() < deadline && lastTapLabel.label != expected {
-            Thread.sleep(forTimeInterval: 0.05)
-        }
-        XCTAssertEqual(
-            lastTapLabel.label,
-            expected,
-            "2D tap at \(expected) (norm=\(norm), frame=\(board.frame)) hit \(lastTapLabel.label)"
-        )
-    }
-
     func testLiveMatch() {
         let board = app.descendants(matching: .any)["board3D"].firstMatch
         XCTAssertTrue(board.waitForExistence(timeout: 15), "3D board should appear")
@@ -490,6 +407,122 @@ final class DraftOverlayUITests: XCTestCase {
     }
 }
 
+/// Slice 7d: the big moments on a scripted ranked win (`-uiTestMate`). Moments are photographed in
+/// bursts and never asserted: a slow simulator may miss them.
+/// Run via -only-testing:AugmentedChessUITests/BigMomentsUITests.
+final class BigMomentsUITests: XCTestCase {
+    private var app: XCUIApplication!
+
+    override func setUp() {
+        continueAfterFailure = true
+        app = XCUIApplication()
+        app.launchArguments = ["-demo", "-uiTestMatch", "-uiTestMate"]
+        app.launch()
+    }
+
+    /// Screen, not `app`, so a burst doesn't wait for an accessibility snapshot between shots.
+    private func shot(_ name: String) {
+        let a = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        a.name = name
+        a.lifetime = .keepAlways
+        add(a)
+    }
+
+    private func burst(_ name: String, count: Int = 3, every seconds: TimeInterval = 0.2) {
+        for i in 1...count {
+            shot("\(name)-\(i)")
+            Thread.sleep(forTimeInterval: seconds)
+        }
+    }
+
+    private func waitForLabel(_ element: XCUIElement, timeout: TimeInterval, _ matches: (String) -> Bool) -> Bool {
+        let deadline = Date().addingTimeInterval(timeout)
+        while Date() < deadline {
+            if element.exists && matches(element.label) { return true }
+            Thread.sleep(forTimeInterval: 0.1)
+        }
+        return false
+    }
+
+    private func waitForBoard(_ message: String) {
+        let ready = app.staticTexts["uiTestBoardReady"].firstMatch
+        XCTAssertTrue(waitForLabel(ready, timeout: 25) { $0 == "ready" }, message)
+    }
+
+    /// Next Match shows the intro first: wait until the old board's "ready" is gone, then for the new one.
+    private func waitForNextBoard() {
+        let ready = app.staticTexts["uiTestBoardReady"].firstMatch
+        _ = waitForLabel(ready, timeout: 2) { $0 != "ready" }
+        waitForBoard("next match becomes playable")
+        let menu = app.buttons["matchMenu"].firstMatch
+        XCTAssertTrue(menu.waitForExistence(timeout: 5) && menu.isHittable, "match menu usable in the next match")
+    }
+
+    private func waitForReply() {
+        let pill = app.descendants(matching: .any)["turnPill"].firstMatch
+        XCTAssertTrue(waitForLabel(pill, timeout: 15) { $0.contains("Turn 2") }, "scripted reply is played")
+        Thread.sleep(forTimeInterval: 0.9)
+    }
+
+    private func assertVictory() {
+        let title = app.descendants(matching: .any)["resultTitle"].firstMatch
+        XCTAssertTrue(title.waitForExistence(timeout: 15), "result screen after the king capture")
+        XCTAssertEqual(title.label, "VICTORY!")
+    }
+
+    func testMateOn3DBoard() {
+        let board = app.descendants(matching: .any)["board3D"].firstMatch
+        XCTAssertTrue(board.waitForExistence(timeout: 15), "3D board should appear")
+        waitForBoard("scripted match is playable")
+        let lastTap = app.staticTexts["uiTestLastTap"].firstMatch
+        let frame = board.frame
+        let aspect = Double(frame.width / max(frame.height, 1))
+        func point(_ file: Int, _ rank: Int) -> XCUICoordinate {
+            board.coordinate(withNormalizedOffset: normalizedBoardPoint(file: file, rank: rank, pitchDeg: 57,
+                                                                       distance: 3.68, aspect: aspect))
+        }
+        let f7 = point(5, 6)
+        let e8 = point(4, 7)
+
+        assertBoardTap(board, lastTapLabel: lastTap, file: 7, rank: 4, expected: "h5", pitchDeg: 57, distance: 3.68)
+        f7.tap()
+        burst("40-check")
+        waitForReply()
+
+        assertBoardTap(board, lastTapLabel: lastTap, file: 5, rank: 6, expected: "f7", pitchDeg: 57, distance: 3.68)
+        e8.tap()
+        burst("41-topple", count: 4)
+        assertVictory()
+        burst("42-win-early", count: 2)
+        Thread.sleep(forTimeInterval: 3)
+        shot("43-win-final")
+
+        let next = app.buttons["playAgain"].firstMatch
+        XCTAssertTrue(next.waitForExistence(timeout: 8), "Next Match button")
+        next.tap()
+        waitForNextBoard()
+        Thread.sleep(forTimeInterval: 0.8)
+        shot("44-after-mate-next")
+    }
+
+    func testMateOn2DBoard() {
+        waitForBoard("scripted match is playable")
+        app.buttons["cameraToggle"].firstMatch.tap()
+        let board = app.descendants(matching: .any)["board2D"].firstMatch
+        XCTAssertTrue(board.waitForExistence(timeout: 5), "2D board should appear")
+        Thread.sleep(forTimeInterval: 0.8)
+        let lastTap = app.staticTexts["uiTestLastTap"].firstMatch
+
+        assertBoard2DTap(board, lastTapLabel: lastTap, file: 7, rank: 4, expected: "h5")
+        assertBoard2DTap(board, lastTapLabel: lastTap, file: 5, rank: 6, expected: "f7")
+        waitForReply()
+        assertBoard2DTap(board, lastTapLabel: lastTap, file: 5, rank: 6, expected: "f7")
+        board.coordinate(withNormalizedOffset: CGVector(dx: 4.5 / 8, dy: 0.5 / 8)).tap()
+        burst("45-topple-2d", count: 4)
+        assertVictory()
+    }
+}
+
 extension XCTestCase {
     /// Walks the Play hub's three modes and the setup sheet, with screenshots.
     func hubModes(settle: (TimeInterval) -> Void) {
@@ -520,5 +553,90 @@ extension XCTestCase {
         app.buttons["seg-Friend Duel"].tap()
         settle(0.8)
         shot("12-hub-duel")
+    }
+
+    // MARK: - Board taps
+
+    func normalizedBoardPoint(
+        file: Int,
+        rank: Int,
+        pitchDeg: Double,
+        distance: Double,
+        aspect: Double
+    ) -> CGVector {
+        let lookAtZ = 0.04
+        let pitch = pitchDeg * .pi / 180.0
+        let camY = distance * sin(pitch)
+        let camZ = lookAtZ + distance * cos(pitch)
+        let fwdY = -sin(pitch)
+        let fwdZ = -cos(pitch)
+        let upY = cos(pitch)
+        let upZ = -sin(pitch)
+        let tanHalfY = tan(20.0 * .pi / 180.0)
+        let tanHalfX = tanHalfY * aspect
+
+        let x = (Double(file) - 3.5) * 0.12
+        let z = (3.5 - Double(rank)) * 0.12
+        let dy = -camY
+        let dz = z - camZ
+        let cx = x
+        let cy = dy * upY + dz * upZ
+        let cz = dy * fwdY + dz * fwdZ
+        let ndcX = (cx / cz) / tanHalfX
+        let ndcY = (cy / cz) / tanHalfY
+        return CGVector(dx: (ndcX + 1.0) * 0.5, dy: (1.0 - ndcY) * 0.5)
+    }
+
+    func assertBoardTap(
+        _ board: XCUIElement,
+        lastTapLabel: XCUIElement,
+        file: Int,
+        rank: Int,
+        expected: String,
+        pitchDeg: Double,
+        distance: Double
+    ) {
+        let frame = board.frame
+        let aspect = Double(frame.width / max(frame.height, 1))
+        let norm = normalizedBoardPoint(
+            file: file,
+            rank: rank,
+            pitchDeg: pitchDeg,
+            distance: distance,
+            aspect: aspect
+        )
+        board.coordinate(withNormalizedOffset: norm).tap()
+        let deadline = Date().addingTimeInterval(1.5)
+        while Date() < deadline && lastTapLabel.label != expected {
+            Thread.sleep(forTimeInterval: 0.05)
+        }
+        XCTAssertEqual(
+            lastTapLabel.label,
+            expected,
+            "Tap at \(expected) (pitch=\(pitchDeg), norm=\(norm), frame=\(frame)) hit \(lastTapLabel.label)"
+        )
+    }
+
+    func assertBoard2DTap(
+        _ board: XCUIElement,
+        lastTapLabel: XCUIElement,
+        file: Int,
+        rank: Int,
+        expected: String
+    ) {
+        let norm = CGVector(
+            dx: (Double(file) + 0.5) / 8.0,
+            dy: (Double(7 - rank) + 0.5) / 8.0
+        )
+        board.coordinate(withNormalizedOffset: norm).tap()
+        let deadline = Date().addingTimeInterval(1.5)
+        while Date() < deadline && lastTapLabel.label != expected {
+            Thread.sleep(forTimeInterval: 0.05)
+        }
+        XCTAssertEqual(
+            lastTapLabel.label,
+            expected,
+            "2D tap at \(expected) (norm=\(norm), frame=\(board.frame)) hit \(lastTapLabel.label)"
+        )
     }
 }

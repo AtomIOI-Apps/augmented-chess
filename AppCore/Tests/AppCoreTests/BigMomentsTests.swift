@@ -137,4 +137,33 @@ final class BigMomentsTests: XCTestCase {
         XCTAssertEqual(ConfettiPiece.opacity(at: ConfettiPiece.duration), 0)
         XCTAssertEqual(ConfettiPiece.opacity(at: 0.2), 1)
     }
+
+    /// The script behind `BigMomentsUITests`: check, scripted reply, king capture, ranked win.
+    @MainActor
+    func testUITestMateScriptWinsByKingCapture() throws {
+        let setup = MatchSetup.uiTestMate
+        let c = MatchController(setup: setup, settings: settings())
+        XCTAssertEqual(c.state.position.fen, setup.scenario?.startFEN)
+
+        tapMove(c, "h5", "f7")
+        XCTAssertTrue(c.animationBatch.givesCheck)
+        XCTAssertFalse(c.isFinished)
+        XCTAssertTrue(c.performBotActionIfNeeded())
+        XCTAssertEqual(c.lastStepEvents.last?.landedOn, .named("a6"))
+        XCTAssertEqual(c.projection.fullTurnsCompleted, 1)
+        XCTAssertTrue(c.isHumanTurn)
+
+        tapMove(c, "f7", "e8")
+        XCTAssertTrue(c.isFinished)
+        XCTAssertEqual(c.endReason, .kingCaptured)
+        XCTAssertEqual(c.matchResult, .win)
+        XCTAssertEqual(c.kingFall?.square, .named("e8"))
+
+        let store = AppStore(fileURL: nil)
+        let record = try XCTUnwrap(c.recordIfFinished(into: store))
+        XCTAssertGreaterThan(try XCTUnwrap(record.ratingAfter), try XCTUnwrap(record.ratingBefore))
+        XCTAssertNil(QuickStart.next(after: setup, profile: store.profile).scenario)
+        XCTAssertNil(setup.rematch().scenario)
+        XCTAssertNil(MatchSetup.uiTest.scenario)
+    }
 }

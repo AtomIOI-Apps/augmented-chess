@@ -53,6 +53,8 @@ public struct BotSearchRequest: Sendable {
     public let color: PlayerColor
     public let strength: Int
     public let engine: ChessEngine
+    /// UI tests only: replies that win over the search.
+    var scenario: MatchScenario?
 }
 
 /// Owns one live match: the engine state, the human's input (tap-tap moves, promotion,
@@ -116,7 +118,7 @@ public final class MatchController {
             rules: RuleConfig(),
             clock: setup.timeControl.clock,
             draft: setup.effectiveDraftConfig,
-            startFEN: nil,
+            startFEN: setup.scenario?.startFEN,
             augmentPool: nil)
         self.init(setup: setup, settings: settings, config: config, engine: engine, startTime: startTime)
     }
@@ -450,12 +452,17 @@ public final class MatchController {
     public func botSearchRequest() -> BotSearchRequest? {
         guard needsBotAction else { return nil }
         return BotSearchRequest(state: state, color: setup.opponentColor,
-                                strength: (setup.opponent ?? BotRoster.all[0]).strength, engine: engine)
+                                strength: (setup.opponent ?? BotRoster.all[0]).strength, engine: engine,
+                                scenario: setup.scenario)
     }
 
     /// Runs the bot search. Pure and `Sendable`, so callers can run it off the main actor.
     public nonisolated static func searchBotAction(_ request: BotSearchRequest) -> Action? {
-        BotPlayer(strength: request.strength, engine: request.engine)
+        if let scenario = request.scenario,
+           let reply = scenario.reply(in: request.engine.legalActions(request.state, for: request.color)) {
+            return reply
+        }
+        return BotPlayer(strength: request.strength, engine: request.engine)
             .chooseAction(in: request.state, for: request.color)
     }
 
