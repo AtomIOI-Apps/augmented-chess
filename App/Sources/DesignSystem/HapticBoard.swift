@@ -4,13 +4,19 @@ import UIKit
 import AppCore
 
 /// Core Haptics patterns with weight (Phase 7c). Falls back to UIKit impact generators on
-/// hardware without Core Haptics. `enabled` mirrors Settings → Haptics.
+/// hardware without Core Haptics and until the engine runs: it starts asynchronously when the app
+/// becomes active, never inside `play`. `enabled` mirrors Settings → Haptics.
 @MainActor
 final class HapticBoard {
-    var enabled = true
+    var enabled = true {
+        didSet { if enabled, !oldValue { startEngine() } }
+    }
 
     private var engine: CHHapticEngine?
     private var running = false
+    private var starting = false
+    /// Tells a late start completion apart from the current one.
+    private var startGeneration = 0
     private var patterns: [HapticCue: CHHapticPattern] = [:]
     private var observers: [NSObjectProtocol] = []
     private let light = UIImpactFeedbackGenerator(style: .light)
@@ -20,15 +26,17 @@ final class HapticBoard {
     private let notice = UINotificationFeedbackGenerator()
 
     init() {
+        let mark = FlowTiming.now()
+        defer { FlowTiming.add(.hapticInit, since: mark) }
         guard CHHapticEngine.capabilitiesForHardware().supportsHaptics,
               let engine = try? CHHapticEngine() else { return }
         engine.playsHapticsOnly = true
         engine.isAutoShutdownEnabled = false
         engine.resetHandler = { [weak self] in
-            DispatchQueue.main.async { self?.running = false }
+            DispatchQueue.main.async { self?.markStopped() }
         }
         engine.stoppedHandler = { [weak self] _ in
-            DispatchQueue.main.async { self?.running = false }
+            DispatchQueue.main.async { self?.markStopped() }
         }
         self.engine = engine
         observers.append(NotificationCenter.default.addObserver(
@@ -36,19 +44,54 @@ final class HapticBoard {
         ) { _ in
             Task { @MainActor [weak self] in
                 self?.engine?.stop(completionHandler: nil)
-                self?.running = false
+                self?.markStopped()
             }
         })
+        observers.append(NotificationCenter.default.addObserver(
+            forName: UIApplication.didBecomeActiveNotification, object: nil, queue: .main
+        ) { _ in
+            Task { @MainActor [weak self] in self?.startEngine() }
+        })
     }
+
+    // MARK: - Engine
+
+    private func startEngine() {
+        guard enabled, let engine, !running, !starting else { return }
+        starting = true
+        startGeneration &+= 1
+        let generation = startGeneration
+        let mark = FlowTiming.begin(.hapticStart)
+        // Called on a Core Haptics thread.
+        engine.start { @Sendable error in
+            let started = error == nil
+            FlowTiming.end(mark)
+            Task { @MainActor [weak self] in self?.finishStart(generation, started: started) }
+        }
+    }
+
+    private func finishStart(_ generation: Int, started: Bool) {
+        guard generation == startGeneration else { return }
+        starting = false
+        running = started
+    }
+
+    private func markStopped() {
+        startGeneration &+= 1
+        starting = false
+        running = false
+    }
+
+    // MARK: - Playing
 
     func play(_ cue: HapticCue) {
         guard enabled else { return }
         guard let engine else { return fallback(cue) }
+        guard running else {
+            startEngine()
+            return fallback(cue)
+        }
         do {
-            if !running {
-                try engine.start()
-                running = true
-            }
             let player = try engine.makePlayer(with: pattern(cue))
             try player.start(atTime: CHHapticTimeImmediate)
         } catch {

@@ -578,11 +578,7 @@ struct MatchView: View {
             }
 
             if FlowTiming.enabled {
-                // -flowTiming only: in-app tap → playable ms for FlowUITests ("pending" until measured).
-                Text(flowReport ?? "pending")
-                    .font(.system(size: 1))
-                    .opacity(0.01)
-                    .accessibilityIdentifier("flowTapToPlayableMs")
+                FlowTimingProbe(report: flowReport)
                 // -flowTiming only: ends the match without the animated menu (flaky hit points in XCUITest).
                 Button { controller.resign() } label: {
                     Color.white.opacity(0.01).frame(width: 36, height: 36)

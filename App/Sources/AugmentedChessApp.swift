@@ -10,6 +10,7 @@ struct AugmentedChessApp: App {
     @State private var haptics = HapticBoard()
 
     init() {
+        FlowTiming.startMonitoring()
         let args = ProcessInfo.processInfo.arguments
         let demo = args.contains("-demo")
         _store = State(initialValue: demo ? AppStore.demo() : AppStore.live())

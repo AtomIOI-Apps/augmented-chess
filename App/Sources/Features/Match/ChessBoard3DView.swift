@@ -226,6 +226,9 @@ final class BoardScene {
         }
     }
 
+    /// First stored property, so `sceneInit` covers the entities and materials below.
+    @ObservationIgnored private let initMark = FlowTiming.now()
+
     // Scene graph
     @ObservationIgnored private let root = AnchorEntity(world: .zero)
     @ObservationIgnored private let boardRoot = Entity()
@@ -298,11 +301,16 @@ final class BoardScene {
 
     // MARK: - Build & Lifecycle
 
+    init() {
+        FlowTiming.add(.sceneInit, since: initMark)
+    }
+
     func build(into content: inout RealityViewCameraContent, snapshot: BoardSnapshot, hapticsEnabled: Bool) {
         latestSnapshot = snapshot
         self.hapticsEnabled = hapticsEnabled
         guard !isBuilt else { return }
         isBuilt = true
+        let buildMark = FlowTiming.now()
 
         let boardStyle = BoardThemeStyle.forTheme(snapshot.boardTheme)
         let pieceStyle = PieceThemeStyle.forTheme(snapshot.pieceTheme)
@@ -311,16 +319,17 @@ final class BoardScene {
 
         root.addChild(boardRoot)
         root.addChild(coordRoot)
-        buildLights()
-        buildFrame(style: boardStyle)
-        buildSquaresAndOverlays(style: boardStyle)
-        buildCoordinateLabels(style: boardStyle)
+        FlowTiming.measure(.lights) { buildLights() }
+        FlowTiming.measure(.frame) { buildFrame(style: boardStyle) }
+        FlowTiming.measure(.squares) { buildSquaresAndOverlays(style: boardStyle) }
+        FlowTiming.measure(.labels) { buildCoordinateLabels(style: boardStyle) }
         configureCamera(initialView: snapshot.boardView)
         applyViewer(snapshot.viewer, animated: false)
         layoutCoordinates(viewer: snapshot.viewer, show: snapshot.showCoordinates)
 
         content.add(root)
         content.add(cameraAnchor)
+        FlowTiming.add(.build, since: buildMark)
 
         if applyCachedTemplatesIfAvailable() || templatesLoaded {
             finishInitialSync(snapshot)
@@ -333,6 +342,8 @@ final class BoardScene {
             await existing.value
             return
         }
+        let mark = FlowTiming.begin(.preload)
+        defer { FlowTiming.end(mark) }
         // Load the six piece kinds concurrently; each load suspends off the main thread.
         let task = Task { @MainActor in
             await withTaskGroup(of: Void.self) { group in
@@ -383,11 +394,13 @@ final class BoardScene {
 
     func finishInitialSync(_ snapshot: BoardSnapshot) {
         guard isBuilt, templatesLoaded, !isReady else { return }
+        let syncMark = FlowTiming.now()
+        defer { FlowTiming.add(.sync, since: syncMark) }
         let current = latestSnapshot ?? snapshot
         isReady = true
         lastSequence = current.batch.sequence
         lastSnapshot = current
-        reconcile(current.projection)
+        FlowTiming.measure(.spawn) { reconcile(current.projection) }
         applyOverlays(current)
         applyTheme(board: current.boardTheme, piece: current.pieceTheme)
         applyViewer(current.viewer, animated: false)
@@ -827,6 +840,8 @@ final class BoardScene {
     }
 
     private func updatePieceMaterials(style: PieceThemeStyle) {
+        let mark = FlowTiming.now()
+        defer { FlowTiming.add(.material, since: mark) }
         whitePieceMaterial = BoardTextures.pieceMaterial(
             color: style.whiteColor,
             roughness: style.whiteRoughness,
@@ -921,7 +936,7 @@ final class BoardScene {
         container.position = Self.squarePosition(square)
 
         let template = templates[piece.kind] ?? Self.makeFallbackTemplate(for: piece.kind)
-        let model = template.clone(recursive: true)
+        let model = FlowTiming.measure(.clone) { template.clone(recursive: true) }
         model.scale = Layout.pieceScale(for: piece.kind)
         // Knight USDZ snout points +Z. Aim each knight symmetrically inward toward the center line
         // ahead of its rank so paired knights converge on the same spot with a clear 3/4 profile.
@@ -929,7 +944,7 @@ final class BoardScene {
             model.orientation = Self.knightOrientation(for: piece.color, at: square)
         }
         let mat = piece.color == .white ? whitePieceMaterial : blackPieceMaterial
-        Self.applyMaterial(mat, to: model)
+        FlowTiming.measure(.tint) { Self.applyMaterial(mat, to: model) }
         container.addChild(model)
 
         // Hit testing lives strictly on the coplanar square tiles (y = 0) so tall 3D pieces

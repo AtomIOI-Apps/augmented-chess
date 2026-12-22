@@ -344,7 +344,7 @@ final class FlowUITests: XCTestCase {
     }
 
     /// In-app tap → intro-lifted time (ms), free of XCUITest polling overhead.
-    /// In-app report "<total> appear=<ms> ready=<ms>" (see FlowTiming).
+    /// In-app report "<total> appear=<ms> ready=<ms> <phases>" (see FlowTiming).
     private func inAppFlowReport(file: StaticString = #filePath, line: UInt = #line) -> (ms: Int, report: String)? {
         let t = app.staticTexts["flowTapToPlayableMs"].firstMatch
         guard t.waitForExistence(timeout: 5) else {
@@ -359,6 +359,20 @@ final class FlowUITests: XCTestCase {
             return nil
         }
         return (ms, t.label)
+    }
+
+    /// Puts the whole report into screenshot names, which the CI job log and the sheet index list
+    /// (xcbeautify drops `print`). Split over several shots because file names are limited in length.
+    private func shotReport(_ name: String, _ report: String?) {
+        var chunks: [String] = []
+        for entry in (report ?? "none").split(separator: " ").map(String.init) {
+            if let last = chunks.last, last.count + entry.count < 110 {
+                chunks[chunks.count - 1] = "\(last)_\(entry)"
+            } else {
+                chunks.append(entry)
+            }
+        }
+        for (i, chunk) in chunks.enumerated() { shot("\(name)-\(i + 1)-\(chunk)") }
     }
 
     /// Takes the first offer until the draft overlay closes.
@@ -402,11 +416,10 @@ final class FlowUITests: XCTestCase {
         let timing = inAppFlowReport()
         print("FLOW tap-to-playable in-app=\(timing?.report ?? "n/a") xcuitest-wall=\(String(format: "%.2f", wall)) s")
         XCTAssertNotNil(timing, "in-app flow timing should be exposed")
-        // Name carries the numbers into the CI sheet index.
-        shot("34-timing-\((timing?.report ?? "none").replacingOccurrences(of: " ", with: "_"))")
+        shotReport("34-timing", timing?.report)
         // 1.5 s is the warm on-device target (checked on device). The CI simulator renders
         // RealityKit in software; spec 6c bounds it at 8 s there.
-        if let ms = timing?.ms { XCTAssertLessThanOrEqual(ms, 8_000, "tap Play → playable took \(ms) ms in-app") }
+        if let ms = timing?.ms { XCTAssertLessThanOrEqual(ms, 8_000, "tap Play → playable took \(ms) ms in-app: \(timing?.report ?? "")") }
     }
 
     func testResultToNextGameIsOneTap() {
@@ -429,7 +442,7 @@ final class FlowUITests: XCTestCase {
         XCTAssertTrue(waitForPlayable(timeout: 8), "next match starts with one tap")
         shot("33-next-match")
         clearDraft()
-        shot("35-next-timing-\((inAppFlowReport()?.report ?? "none").replacingOccurrences(of: " ", with: "_"))")
+        shotReport("35-next-timing", inAppFlowReport()?.report)
     }
 }
 
