@@ -246,6 +246,8 @@ public struct PlayerProfile: Codable, Equatable, Sendable {
     public var pieceTheme: String
     public var settings: GameSettings
     public var onboarded: Bool
+    /// Remembered one-tap Play setup. Optional so saves from older builds still decode; use `prefs`.
+    public var quickStart: QuickStartPrefs?
 
     public init(name: String = "Player", crest: String = "crest-hooded", rating: Int = Elo.startingRating) {
         self.name = name
