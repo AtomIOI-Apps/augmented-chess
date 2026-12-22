@@ -35,7 +35,7 @@ struct PillSegmented<Option: Hashable>: View {
                         }
                         .contentShape(Capsule())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(PressableStyle(scale: 0.96))
                 .accessibilityIdentifier("seg-\(title(option))")
                 .accessibilityAddTraits(on ? .isSelected : [])
             }

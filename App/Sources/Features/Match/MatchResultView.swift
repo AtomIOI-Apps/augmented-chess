@@ -82,13 +82,16 @@ struct MatchResultView: View {
                         .opacity(appeared ? 1 : 0)
 
                     ceremonyHeader
+                        .entrance(1)
 
                     statPills
+                        .entrance(2)
 
                     if let record, record.mode == .ranked,
                        let before = record.ratingBefore,
                        let after = record.ratingAfter {
                         rankedCard(before: before, after: after)
+                            .entrance(3)
                     }
 
                     if showAugmentsDrawer {
@@ -101,6 +104,7 @@ struct MatchResultView: View {
             .scrollIndicators(.hidden)
             .safeAreaInset(edge: .bottom) {
                 actionButtons
+                    .entrance(4)
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)

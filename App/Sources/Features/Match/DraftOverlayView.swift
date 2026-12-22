@@ -4,13 +4,26 @@ import ChessCore
 
 /// Augment draft overlay (Phase 4): stage header, optional countdown, 1–3 offer cards with
 /// pick / reroll / info. Mounted by `MatchView` only when `setup.augmentsEnabled`.
+/// The draft as it looked when the human picked, kept on screen for the exit animation (7a2).
+struct DraftLinger: Equatable {
+    var view: DraftView
+    var pick: AugmentID
+    var flying = false
+}
+
 struct DraftOverlayView: View {
     let controller: MatchController
+    /// Set while the picked card lingers and flies to the HUD slots.
+    var linger: DraftLinger? = nil
+    /// Called before the pick reaches the controller, with the draft as the overlay should keep showing it.
+    var onPicked: (DraftView, AugmentID) -> Void = { _, _ in }
 
     @Environment(\.hapticsOn) private var hapticsOn
     @State private var pickTick = 0
     @State private var flips: [Int: Double] = [:]
     @State private var detail: AugmentInfo?
+    @State private var cardsIn = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         ZStack {
@@ -20,10 +33,13 @@ struct DraftOverlayView: View {
                 .contentShape(Rectangle())
                 .onTapGesture {}   // swallow board taps while drafting
 
-            if let draft = controller.activeDraftView {
+            if let draft = linger?.view ?? controller.activeDraftView {
                 content(draft)
                     .padding(.horizontal, 18)
             }
+        }
+        .onAppear {
+            withAnimation(reduceMotion ? Motion.fade : Motion.pop) { cardsIn = true }
         }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("draftOverlay")
@@ -38,14 +54,18 @@ struct DraftOverlayView: View {
     private func content(_ draft: DraftView) -> some View {
         VStack(spacing: 16) {
             header(draft)
+                .offset(y: cardsIn || reduceMotion ? 0 : -28)
+                .opacity(cardsIn ? 1 : 0)
+                .animation(reduceMotion ? Motion.fade : Motion.hero, value: cardsIn)
             if controller.setup.timeControl.minutes != nil {
                 countdown(draft)
+                    .opacity(linger == nil ? 1 : 0)
             }
             HStack(alignment: .top, spacing: 10) {
                 ForEach(draft.offers, id: \.slot) { offer in
                     VStack(spacing: 8) {
                         card(offer, draft: draft)
-                        if offer.canReroll, !draft.locked {
+                        if offer.canReroll, !draft.locked, linger == nil {
                             rerollButton(slot: offer.slot)
                         }
                     }
@@ -101,7 +121,7 @@ struct DraftOverlayView: View {
 
     @ViewBuilder
     private func footer(_ draft: DraftView) -> some View {
-        if draft.locked && !draft.opponentLocked {
+        if draft.locked && !draft.opponentLocked && linger == nil {
             HStack(spacing: 8) {
                 ProgressView().controlSize(.small)
                 Text("Waiting for \(controller.playerName(for: controller.activeHumanColor.opponent))…")
@@ -117,13 +137,21 @@ struct DraftOverlayView: View {
     private func card(_ offer: DraftOfferView, draft: DraftView) -> some View {
         let def = offer.definition
         let info = AugmentLibrary.info(def.id)
-        let picked = draft.myPick == def.id
-        let dimmed = draft.locked && !picked
+        let picked = (linger?.pick ?? draft.myPick) == def.id
+        let locked = draft.locked || linger != nil
+        let dimmed = locked && !picked
+        let lingering = linger != nil
+        let flying = linger?.flying == true
         let tint = tierTint(def.tier)
+        let entered = cardsIn || reduceMotion
 
         return Button {
-            guard !draft.locked else { return }
+            guard !locked else { return }
             pickTick += 1
+            var shown = draft
+            shown.locked = true
+            shown.myPick = def.id
+            onPicked(shown, def.id)
             withAnimation(.spring(response: 0.32, dampingFraction: 0.72)) {
                 controller.pickDraft(slot: offer.slot)
             }
@@ -172,8 +200,8 @@ struct DraftOverlayView: View {
             )
             .shadow(color: tint.opacity(picked ? 0.45 : 0.18), radius: picked ? 14 : 6, y: picked ? 8 : 3)
         }
-        .buttonStyle(.plain)
-        .disabled(draft.locked)
+        .buttonStyle(.pressable)
+        .disabled(locked)
         .accessibilityIdentifier("draftCard-\(offer.slot)")
         .overlay(alignment: .topTrailing) {
             if let info {
@@ -189,12 +217,20 @@ struct DraftOverlayView: View {
                 .accessibilityIdentifier("draftInfo-\(offer.slot)")
             }
         }
-        .scaleEffect(picked ? 1.04 : 1)
-        .offset(y: picked ? -10 : 0)
-        .opacity(dimmed ? 0.45 : 1)
+        // Linger: the pick pops with a gold glow while the others fall away, then it flies to the HUD slots.
+        .shadow(color: Palette.goldLight.opacity(lingering && picked && !flying ? 0.9 : 0), radius: 22)
+        .scaleEffect(picked ? (flying ? 0.2 : (lingering ? 1.08 : 1.04)) : 1)
+        .offset(y: picked ? (flying ? 460 : -10) : (lingering && !reduceMotion ? 90 : 0))
+        .opacity((lingering && !picked) || flying ? 0 : (dimmed ? 0.45 : 1))
         .rotation3DEffect(.degrees(flips[offer.slot] ?? 0), axis: (x: 0, y: 1, z: 0), perspective: 0.6)
         .animation(.spring(response: 0.32, dampingFraction: 0.72), value: picked)
         .animation(.easeOut(duration: 0.2), value: dimmed)
+        .animation(reduceMotion ? Motion.fade : (flying ? Motion.settle : Motion.pop), value: linger)
+        // Entry: cards rise and flip in, 80 ms apart.
+        .rotation3DEffect(.degrees(entered ? 0 : 90), axis: (x: 0, y: 1, z: 0), perspective: 0.6)
+        .offset(y: entered ? 0 : 70)
+        .opacity(cardsIn ? 1 : 0)
+        .animation(reduceMotion ? Motion.fade : Motion.pop.delay(0.06 + Double(offer.slot) * 0.08), value: cardsIn)
     }
 
     private func rerollButton(slot: Int) -> some View {
@@ -212,7 +248,7 @@ struct DraftOverlayView: View {
                 .padding(.vertical, 6)
                 .background(Capsule().fill(Palette.sageTint))
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.pressable)
         .accessibilityIdentifier("draftReroll-\(slot)")
     }
 

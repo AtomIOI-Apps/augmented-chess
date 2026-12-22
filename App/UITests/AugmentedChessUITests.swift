@@ -417,21 +417,10 @@ final class FlowUITests: XCTestCase {
         play.tap()
         XCTAssertTrue(waitForPlayable(timeout: 10), "ranked match reaches draft/board")
         clearDraft()
-        let menu = app.buttons["matchMenu"].firstMatch
-        XCTAssertTrue(menu.waitForExistence(timeout: 8), "match menu after draft")
-        let resign = app.buttons["Resign"].firstMatch
-        for _ in 0..<3 where !resign.exists {
-            menu.tap()
-            _ = resign.waitForExistence(timeout: 3)
-        }
-        // The menu animates open; tap only once the item has a valid hit point.
-        let ready = Date().addingTimeInterval(3)
-        while !resign.isHittable && Date() < ready { Thread.sleep(forTimeInterval: 0.1) }
-        // SwiftUI menu items can report an invalid activation point while visible; tap the frame.
-        if resign.isHittable { resign.tap() } else { resign.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap() }
-        let confirm = app.buttons["Resign Match"].firstMatch
-        XCTAssertTrue(confirm.waitForExistence(timeout: 5), "resign confirmation")
-        confirm.tap()
+        // The Resign menu path is covered by the screenshot tour; here we only need the result screen.
+        let resign = app.buttons["uiTestResign"].firstMatch
+        XCTAssertTrue(resign.waitForExistence(timeout: 8), "test resign control after draft")
+        resign.tap()
         let next = app.buttons["playAgain"].firstMatch
         XCTAssertTrue(next.waitForExistence(timeout: 8), "result screen")
         XCTAssertTrue(next.label.contains("Next Match"), "ranked result offers the next match, got \(next.label)")

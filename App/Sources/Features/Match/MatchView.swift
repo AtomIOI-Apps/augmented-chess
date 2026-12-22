@@ -15,6 +15,14 @@ struct MatchView: View {
 
     @State private var controller: MatchController?
     @State private var boardReady = false
+    /// Deal-in finished: clocks and bots may start.
+    @State private var boardSettled = false
+    /// The picked draft stays up briefly while its card flies to the HUD slots (7a2).
+    @State private var lingeringDraft: DraftLinger?
+    /// The pass-and-play curtain waits for the move animation before it slides up (7a2).
+    @State private var curtainShown = false
+    @State private var introShown = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var showResult = false
     @State private var confirmClose = false
     @State private var confirmResign = false
@@ -54,7 +62,7 @@ struct MatchView: View {
             // Covers the backdrop-only frames, the HUD pop-in and the board load (Phase 6 Fast Flow).
             if !introLifted {
                 introCover(setup: controller?.setup ?? setup, style: themeStyle)
-                    .transition(.opacity)
+                    .transition(reduceMotion ? .opacity : .opacity.combined(with: .scale(scale: 1.08)))
                     .zIndex(10)
             }
         }
@@ -70,6 +78,9 @@ struct MatchView: View {
         }
         .task(id: controller?.setup.id) {
             await runIntro()
+        }
+        .onChange(of: controller?.passAndPlayCurtainFor, initial: true) { _, who in
+            scheduleCurtain(for: who)
         }
         .onChange(of: boardReady) { _, ready in
             if ready { FlowTiming.markBoardReady() }
@@ -116,6 +127,8 @@ struct MatchView: View {
     private func introCover(setup: MatchSetup, style: BoardThemeStyle) -> some View {
         let profile = store.profile
         let duel = setup.mode == .duel
+        // Avatars slide in from the sides, VS stamps in, ranked opponent flips over (all within the 0.6 s floor).
+        let still = introShown || reduceMotion
         let caption: String = switch setup.mode {
         case .ranked: "Ranked · Matched near \(Format.grouped(profile.rating))"
         case .casual: "Casual · \(setup.timeControl.longLabel)"
@@ -130,11 +143,14 @@ struct MatchView: View {
                         MatchRadar().frame(width: 260, height: 260).opacity(0.55)
                     }
                     VStack(spacing: 8) {
-                        if let bot = setup.opponent {
-                            Avatar(bot: bot, size: 92, ring: 4, showLevel: true)
-                        } else {
-                            Avatar(content: .monogram(String(setup.opponentName.prefix(1)), hue: 0.08), size: 92, ring: 4)
+                        Group {
+                            if let bot = setup.opponent {
+                                Avatar(bot: bot, size: 92, ring: 4, showLevel: true)
+                            } else {
+                                Avatar(content: .monogram(String(setup.opponentName.prefix(1)), hue: 0.08), size: 92, ring: 4)
+                            }
                         }
+                        .rotation3DEffect(.degrees(still || setup.mode != .ranked ? 0 : 90), axis: (x: 0, y: 1, z: 0))
                         Text(setup.opponentName)
                             .font(.system(size: 24, weight: .bold))
                             .foregroundStyle(Palette.ink)
@@ -145,7 +161,11 @@ struct MatchView: View {
                     }
                 }
                 .frame(height: 230)
+                .offset(x: still ? 0 : 240)
                 Text("VS").font(Typo.ceremony(40)).foregroundStyle(Gradients.goldText)
+                    .scaleEffect(still ? 1 : 2.4)
+                    .opacity(introShown ? 1 : 0)
+                    .animation(reduceMotion ? Motion.fade : Motion.pop.delay(0.14), value: introShown)
                 HStack(spacing: 12) {
                     if duel {
                         Avatar(content: .monogram(String(setup.playerName.prefix(1)), hue: 0.38), size: 54, ring: 2.5)
@@ -159,12 +179,16 @@ struct MatchView: View {
                             .font(.subheadline).foregroundStyle(Palette.ink2)
                     }
                 }
+                .offset(x: still ? 0 : -240)
             }
+            .animation(reduceMotion ? Motion.fade : Motion.hero, value: introShown)
             .padding(.vertical, 26)
             .padding(.horizontal, 30)
             .cardSurface(radius: 30)
             .padding(.horizontal, 24)
         }
+        .onAppear { introShown = true }
+        .onDisappear { introShown = false }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("matchIntro")
     }
@@ -184,7 +208,9 @@ struct MatchView: View {
                         lastTappedSquare = square
                         controller.tapSquare(square)
                     },
-                    onReady: { boardReady = true }
+                    onReady: { boardReady = true },
+                    revealed: introLifted,
+                    onSettled: { boardSettled = true }
                 )
                 .ignoresSafeArea()
                 .transition(.opacity)
@@ -205,7 +231,9 @@ struct MatchView: View {
                             lastTappedSquare = square
                             controller.tapSquare(square)
                         },
-                        onReady: { boardReady = true }
+                        onReady: { boardReady = true },
+                        revealed: introLifted,
+                        onSettled: { boardSettled = true }
                     )
                     .padding(.horizontal, 12)
                     .transition(.opacity.combined(with: .scale(scale: 0.98)))
@@ -242,8 +270,11 @@ struct MatchView: View {
             }
 
             // Modal layer 2.5: Augment draft (below curtain, above promotion)
-            if controller.setup.augmentsEnabled, controller.activeDraftView != nil {
-                DraftOverlayView(controller: controller).transition(.opacity)
+            if controller.setup.augmentsEnabled, lingeringDraft != nil || controller.activeDraftView != nil {
+                DraftOverlayView(controller: controller, linger: lingeringDraft) { view, pick in
+                    beginDraftLinger(view, pick: pick, passAndPlay: controller.isPassAndPlay)
+                }
+                .transition(.opacity)
             }
 
             // Toast layer: draft notices (below curtain)
@@ -261,9 +292,10 @@ struct MatchView: View {
             // Modal layer 2: Pass-and-Play privacy curtain
             if !showResult,
                !controller.isFinished,
-               controller.passAndPlayCurtainFor != nil {
+               controller.passAndPlayCurtainFor != nil,
+               curtainShown {
                 PassAndPlayCurtainView(controller: controller)
-                    .transition(.opacity)
+                    .transition(reduceMotion ? .opacity : .move(edge: .bottom).combined(with: .opacity))
             }
 
             // Modal layer 1: Match Result ceremony
@@ -274,13 +306,12 @@ struct MatchView: View {
                     onPlayAgain: { startRematch(from: controller) },
                     onHome: exitMatch
                 )
-                .transition(.opacity)
+                .transition(reduceMotion ? .opacity : .move(edge: .bottom).combined(with: .opacity))
             }
         }
         .animation(.easeInOut(duration: 0.22), value: isTopDown)
         .animation(.easeOut(duration: 0.22), value: controller.pendingPromotion != nil)
-        .animation(.easeOut(duration: 0.22), value: controller.passAndPlayCurtainFor != nil)
-        .animation(.easeOut(duration: 0.22), value: controller.activeDraftView != nil)
+        .animation(.easeOut(duration: 0.22), value: lingeringDraft != nil || controller.activeDraftView != nil)
         .confirmationDialog("Leave Match?", isPresented: $confirmClose, titleVisibility: .visible) {
             Button("Leave Match", role: .destructive) { exitMatch() }
             Button("Stay", role: .cancel) {}
@@ -318,6 +349,7 @@ struct MatchView: View {
             || controller.pendingPromotion != nil
 
         return BoardSnapshot(
+            matchID: controller.setup.id,
             projection: controller.projection,
             hints: controller.moveHints,
             selected: controller.selectedSquare,
@@ -511,7 +543,7 @@ struct MatchView: View {
                         .font(.system(size: 1))
                         .opacity(0.01)
                         .accessibilityIdentifier("uiTestLastTap")
-                    Text(boardReady && introLifted ? "ready" : "loading")
+                    Text(boardSettled && introLifted ? "ready" : "loading")
                         .font(.system(size: 1))
                         .opacity(0.01)
                         .accessibilityIdentifier("uiTestBoardReady")
@@ -537,6 +569,13 @@ struct MatchView: View {
                     .font(.system(size: 1))
                     .opacity(0.01)
                     .accessibilityIdentifier("flowTapToPlayableMs")
+                // -flowTiming only: ends the match without the animated menu (flaky hit points in XCUITest).
+                Button { controller.resign() } label: {
+                    Color.white.opacity(0.01).frame(width: 36, height: 36)
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("uiTestResign")
+                .accessibilityLabel("Test Resign")
             }
 
             Spacer(minLength: 0)
@@ -765,7 +804,7 @@ struct MatchView: View {
             let now = clock.now
             let elapsed = lastTick.duration(to: now)
             lastTick = now
-            guard boardReady, introLifted else { continue }
+            guard boardSettled, introLifted else { continue }
             let ms = Int(elapsed.components.seconds) * 1000
                 + Int(elapsed.components.attoseconds / 1_000_000_000_000_000)
             if ms > 0 {
@@ -819,7 +858,7 @@ struct MatchView: View {
         }
 
         if controller.manualOutcome != nil {
-            withAnimation(.easeOut(duration: 0.25)) {
+            withAnimation(reduceMotion ? Motion.fade : Motion.hero) {
                 showResult = true
             }
         } else {
@@ -827,11 +866,43 @@ struct MatchView: View {
             Task { @MainActor in
                 try? await Task.sleep(for: .milliseconds(550))
                 if self.controller?.setup.id == finishedID, self.controller?.isFinished == true {
-                    withAnimation(.easeOut(duration: 0.25)) {
+                    withAnimation(reduceMotion ? Motion.fade : Motion.hero) {
                         showResult = true
                     }
                 }
             }
+        }
+    }
+
+    /// Keeps the picked draft on screen: pop + glow, hold 0.45 s, fly to the slots, fade.
+    /// Pass-and-play skips it (the curtain follows the pick).
+    private func beginDraftLinger(_ view: DraftView, pick: AugmentID, passAndPlay: Bool) {
+        guard !passAndPlay else { return }
+        lingeringDraft = DraftLinger(view: view, pick: pick)
+        let setupID = controller?.setup.id
+        Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(reduceMotion ? 250 : 450))
+            guard controller?.setup.id == setupID, lingeringDraft?.pick == pick else { return }
+            withAnimation(reduceMotion ? Motion.fade : Motion.settle) { lingeringDraft?.flying = true }
+            if !reduceMotion { try? await Task.sleep(for: .milliseconds(320)) }
+            guard controller?.setup.id == setupID else { return }
+            withAnimation(.easeOut(duration: 0.2)) { lingeringDraft = nil }
+        }
+    }
+
+    /// Shows the curtain only after the move that triggered it has animated (hides at once).
+    private func scheduleCurtain(for who: PlayerColor?) {
+        guard who != nil, let controller else {
+            curtainShown = false
+            return
+        }
+        let moves = controller.animationBatch.events.count
+        let delay = reduceMotion || moves == 0 ? 0 : Double(moves) * 0.5 + 0.15
+        let setupID = controller.setup.id
+        Task { @MainActor in
+            if delay > 0 { try? await Task.sleep(for: .seconds(delay)) }
+            guard self.controller?.setup.id == setupID, self.controller?.passAndPlayCurtainFor != nil else { return }
+            withAnimation(reduceMotion ? Motion.fade : Motion.hero) { curtainShown = true }
         }
     }
 
@@ -840,7 +911,10 @@ struct MatchView: View {
         let nextSetup = QuickStart.next(after: current.setup, profile: store.profile)
         store.remember(nextSetup)
         FlowTiming.markTap()
-        showResult = false
+        withAnimation(reduceMotion ? Motion.fade : Motion.hero) { showResult = false }
+        lingeringDraft = nil
+        curtainShown = false
+        boardSettled = false
         introLifted = false
         controller = MatchController(setup: nextSetup, settings: store.profile.settings)
     }

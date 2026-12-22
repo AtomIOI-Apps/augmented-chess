@@ -97,6 +97,7 @@ struct HistoryView: View {
         }
         .scrollIndicators(.hidden)
         .scrollDismissesKeyboard(.immediately)
+        .entrance(0)
         .rootScreen()
     }
 

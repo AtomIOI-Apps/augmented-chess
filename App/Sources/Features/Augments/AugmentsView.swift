@@ -92,6 +92,7 @@ struct AugmentsView: View {
         }
         .scrollIndicators(.hidden)
         .scrollDismissesKeyboard(.immediately)
+        .entrance(0)
         .rootScreen()
         .sheet(item: $detail) { AugmentDetailSheet(info: $0) }
     }
