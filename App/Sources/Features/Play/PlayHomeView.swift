@@ -10,11 +10,19 @@ struct PlayHomeView: View {
     @State private var editing: GameMode?
     @State private var pending: MatchSetup?
     @State private var starting: MatchSetup?
+    /// Direction of the last mode change: the new card slides in from this side.
+    @State private var slideFromTrailing = true
+    @Namespace private var zoom
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var mode: GameMode { store.profile.prefs.lastMode }
     private var modeBinding: Binding<GameMode> {
         Binding(get: { store.profile.prefs.lastMode },
-                set: { m in withAnimation(.easeInOut(duration: 0.22)) { store.setMode(m) } })
+                set: { m in
+                    let all = GameMode.allCases
+                    slideFromTrailing = (all.firstIndex(of: m) ?? 0) >= (all.firstIndex(of: mode) ?? 0)
+                    withAnimation(reduceMotion ? Motion.fade : Motion.settle) { store.setMode(m) }
+                })
     }
 
     var body: some View {
@@ -22,11 +30,14 @@ struct PlayHomeView: View {
         ScrollView {
             VStack(spacing: 14) {
                 header(profile)
+                    .entrance(0)
                 PillSegmented(options: GameMode.allCases, selection: modeBinding) { $0.hubTitle }
+                    .entrance(1)
                 modeCard(profile)
-                    .animation(.easeInOut(duration: 0.22), value: mode)
+                    .entrance(2)
 
                 LadderCard(profile: profile)
+                    .entrance(3)
 
                 SectionHeader(title: "Augment Spotlight") {
                     Button { tab = .augments } label: {
@@ -39,11 +50,13 @@ struct PlayHomeView: View {
                     .foregroundStyle(Palette.sage600)
                 }
                 .padding(.top, 8)
+                .entrance(4)
 
                 let spotlight = store.isDemo ? AugmentLibrary.info("ricochetBishops")!
                     : AugmentLibrary.spotlight(dayIndex: Int(Date().timeIntervalSince1970 / 86_400))
                 Button { detail = spotlight } label: { SpotlightCard(info: spotlight) }
                     .buttonStyle(.pressable)
+                    .entrance(5)
             }
             .padding(.horizontal, 18)
             .padding(.top, 4)
@@ -52,6 +65,7 @@ struct PlayHomeView: View {
         .scrollIndicators(.hidden)
         .safeAreaInset(edge: .bottom) {
             PinnedAction { play() } label: { playLabel(profile) }
+                .matchedTransitionSource(id: "match", in: zoom)
                 .accessibilityIdentifier("playButton")
         }
         .rootScreen()
@@ -67,7 +81,11 @@ struct PlayHomeView: View {
                 editing = nil
             }
         }
-        .fullScreenCover(item: $starting) { MatchView(setup: $0) }
+        .fullScreenCover(item: $starting) { setup in
+            // Zooms out of the Play button (the setup-sheet path also lands here once the sheet is gone).
+            MatchView(setup: setup)
+                .navigationTransition(.zoom(sourceID: "match", in: zoom))
+        }
     }
 
     @ViewBuilder
@@ -91,7 +109,9 @@ struct PlayHomeView: View {
             }
         }
         .id(mode)
-        .transition(.opacity.combined(with: .scale(scale: 0.98)))
+        .transition(reduceMotion ? .opacity : .asymmetric(
+            insertion: .move(edge: slideFromTrailing ? .trailing : .leading).combined(with: .opacity),
+            removal: .move(edge: slideFromTrailing ? .leading : .trailing).combined(with: .opacity)))
     }
 
     private func playLabel(_ profile: PlayerProfile) -> some View {

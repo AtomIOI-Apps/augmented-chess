@@ -7,12 +7,25 @@ import ChessCore
 /// ChessBoard3DView. Uses crisp Staunton vector silhouettes, exact 1:1 grid tap mapping,
 /// and smooth piece-slide animations.
 struct ChessBoard2DView: View {
+    /// Deal-in order: back ranks first, then pawns, files left to right (16 ms apart, ≈0.5 s).
+    static func dealDelay(_ piece: Piece, at square: Square) -> Double {
+        let order = (piece.kind == .pawn ? 16 : 0) + (piece.color == .white ? 0 : 8) + (square.index & 7)
+        return Double(order) * 0.016
+    }
+
     let snapshot: BoardSnapshot
     let onTap: (Square) -> Void
     var onReady: (() -> Void)? = nil
+    /// See `ChessBoard3DView.revealed`: unrevealed at first appear → pieces deal in on reveal.
+    var revealed: Bool = true
+    var onSettled: (() -> Void)? = nil
 
     @Environment(\.hapticsOn) private var hapticsOn
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var kingPulse = false
+    /// Pieces are held above the board until the deal-in runs.
+    @State private var dealHidden = false
+    @State private var dealArmed = false
     @State private var flashingSquares: Set<Int> = []
     @State private var lastBatchSequence: Int = -1
     @State private var flashTasks: [Int: Task<Void, Never>] = [:]
@@ -98,6 +111,9 @@ struct ChessBoard2DView: View {
                                 x: (CGFloat(pos.col) + 0.5) * sqSide,
                                 y: (CGFloat(pos.row) + 0.5) * sqSide
                             )
+                            .offset(y: dealHidden ? -40 : 0)
+                            .opacity(dealHidden ? 0 : 1)
+                            .animation(Motion.settle.delay(Self.dealDelay(item.piece, at: item.square)), value: dealHidden)
                             .zIndex(item.isLastMoveTo ? 1 : 0)
                             .transition(.scale(scale: 0.25).combined(with: .opacity))
                         }
@@ -152,7 +168,23 @@ struct ChessBoard2DView: View {
         .onAppear {
             lastBatchSequence = snapshot.batch.sequence
             updateKingPulse(active: hasCapturableKing)
-            onReady?()
+            if !revealed && !reduceMotion {
+                dealArmed = true
+                dealHidden = true
+                onReady?()
+            } else {
+                onReady?()
+                onSettled?()
+            }
+        }
+        .onChange(of: revealed) { _, value in
+            guard value, dealArmed else { return }
+            dealArmed = false
+            dealHidden = false
+            Task { @MainActor in
+                try? await Task.sleep(for: .milliseconds(850))
+                onSettled?()
+            }
         }
         .onDisappear {
             for task in flashTasks.values { task.cancel() }

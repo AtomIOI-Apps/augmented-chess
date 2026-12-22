@@ -111,6 +111,7 @@ struct ProfileView: View {
             .padding(.bottom, 32)
         }
         .scrollIndicators(.hidden)
+        .entrance(0)
         .rootScreen()
     }
 }

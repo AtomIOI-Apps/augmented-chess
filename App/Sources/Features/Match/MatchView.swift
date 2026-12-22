@@ -15,6 +15,10 @@ struct MatchView: View {
 
     @State private var controller: MatchController?
     @State private var boardReady = false
+    /// Deal-in finished: clocks and bots may start.
+    @State private var boardSettled = false
+    @State private var introShown = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var showResult = false
     @State private var confirmClose = false
     @State private var confirmResign = false
@@ -54,7 +58,7 @@ struct MatchView: View {
             // Covers the backdrop-only frames, the HUD pop-in and the board load (Phase 6 Fast Flow).
             if !introLifted {
                 introCover(setup: controller?.setup ?? setup, style: themeStyle)
-                    .transition(.opacity)
+                    .transition(reduceMotion ? .opacity : .opacity.combined(with: .scale(scale: 1.08)))
                     .zIndex(10)
             }
         }
@@ -116,6 +120,8 @@ struct MatchView: View {
     private func introCover(setup: MatchSetup, style: BoardThemeStyle) -> some View {
         let profile = store.profile
         let duel = setup.mode == .duel
+        // Avatars slide in from the sides, VS stamps in, ranked opponent flips over (all within the 0.6 s floor).
+        let still = introShown || reduceMotion
         let caption: String = switch setup.mode {
         case .ranked: "Ranked · Matched near \(Format.grouped(profile.rating))"
         case .casual: "Casual · \(setup.timeControl.longLabel)"
@@ -130,11 +136,14 @@ struct MatchView: View {
                         MatchRadar().frame(width: 260, height: 260).opacity(0.55)
                     }
                     VStack(spacing: 8) {
-                        if let bot = setup.opponent {
-                            Avatar(bot: bot, size: 92, ring: 4, showLevel: true)
-                        } else {
-                            Avatar(content: .monogram(String(setup.opponentName.prefix(1)), hue: 0.08), size: 92, ring: 4)
+                        Group {
+                            if let bot = setup.opponent {
+                                Avatar(bot: bot, size: 92, ring: 4, showLevel: true)
+                            } else {
+                                Avatar(content: .monogram(String(setup.opponentName.prefix(1)), hue: 0.08), size: 92, ring: 4)
+                            }
                         }
+                        .rotation3DEffect(.degrees(still || setup.mode != .ranked ? 0 : 90), axis: (x: 0, y: 1, z: 0))
                         Text(setup.opponentName)
                             .font(.system(size: 24, weight: .bold))
                             .foregroundStyle(Palette.ink)
@@ -145,7 +154,11 @@ struct MatchView: View {
                     }
                 }
                 .frame(height: 230)
+                .offset(x: still ? 0 : 240)
                 Text("VS").font(Typo.ceremony(40)).foregroundStyle(Gradients.goldText)
+                    .scaleEffect(still ? 1 : 2.4)
+                    .opacity(introShown ? 1 : 0)
+                    .animation(reduceMotion ? Motion.fade : Motion.pop.delay(0.14), value: introShown)
                 HStack(spacing: 12) {
                     if duel {
                         Avatar(content: .monogram(String(setup.playerName.prefix(1)), hue: 0.38), size: 54, ring: 2.5)
@@ -159,12 +172,16 @@ struct MatchView: View {
                             .font(.subheadline).foregroundStyle(Palette.ink2)
                     }
                 }
+                .offset(x: still ? 0 : -240)
             }
+            .animation(reduceMotion ? Motion.fade : Motion.hero, value: introShown)
             .padding(.vertical, 26)
             .padding(.horizontal, 30)
             .cardSurface(radius: 30)
             .padding(.horizontal, 24)
         }
+        .onAppear { introShown = true }
+        .onDisappear { introShown = false }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("matchIntro")
     }
@@ -184,7 +201,9 @@ struct MatchView: View {
                         lastTappedSquare = square
                         controller.tapSquare(square)
                     },
-                    onReady: { boardReady = true }
+                    onReady: { boardReady = true },
+                    revealed: introLifted,
+                    onSettled: { boardSettled = true }
                 )
                 .ignoresSafeArea()
                 .transition(.opacity)
@@ -205,7 +224,9 @@ struct MatchView: View {
                             lastTappedSquare = square
                             controller.tapSquare(square)
                         },
-                        onReady: { boardReady = true }
+                        onReady: { boardReady = true },
+                        revealed: introLifted,
+                        onSettled: { boardSettled = true }
                     )
                     .padding(.horizontal, 12)
                     .transition(.opacity.combined(with: .scale(scale: 0.98)))
@@ -511,7 +532,7 @@ struct MatchView: View {
                         .font(.system(size: 1))
                         .opacity(0.01)
                         .accessibilityIdentifier("uiTestLastTap")
-                    Text(boardReady && introLifted ? "ready" : "loading")
+                    Text(boardSettled && introLifted ? "ready" : "loading")
                         .font(.system(size: 1))
                         .opacity(0.01)
                         .accessibilityIdentifier("uiTestBoardReady")
@@ -765,7 +786,7 @@ struct MatchView: View {
             let now = clock.now
             let elapsed = lastTick.duration(to: now)
             lastTick = now
-            guard boardReady, introLifted else { continue }
+            guard boardSettled, introLifted else { continue }
             let ms = Int(elapsed.components.seconds) * 1000
                 + Int(elapsed.components.attoseconds / 1_000_000_000_000_000)
             if ms > 0 {
