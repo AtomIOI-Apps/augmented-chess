@@ -345,9 +345,27 @@ final class FlowUITests: XCTestCase {
 
     /// In-app tap → intro-lifted time (ms), free of XCUITest polling overhead.
     private func inAppFlowMs() -> Int? {
-        let t = app.staticTexts["flowTapToPlayableMs"].firstMatch
-        guard t.waitForExistence(timeout: 5) else { return nil }
-        return Int(t.label)
+        let menu = app.buttons["matchMenu"].firstMatch
+        guard menu.waitForExistence(timeout: 5) else { return nil }
+        let deadline = Date().addingTimeInterval(4)
+        while Date() < deadline {
+            if let v = menu.value as? String, v.hasPrefix("flow "), let ms = Int(v.dropFirst(5)) { return ms }
+            Thread.sleep(forTimeInterval: 0.1)
+        }
+        return nil
+    }
+
+    /// Takes the first offer until the draft overlay closes.
+    private func clearDraft() {
+        let draft = app.descendants(matching: .any)["draftOverlay"].firstMatch
+        for _ in 0..<3 {
+            let card = app.buttons["draftCard-0"].firstMatch
+            guard card.waitForExistence(timeout: 2) else { break }
+            card.tap()
+            Thread.sleep(forTimeInterval: 0.9)
+        }
+        let gone = Date().addingTimeInterval(8)
+        while draft.exists && Date() < gone { Thread.sleep(forTimeInterval: 0.2) }
     }
 
     /// Something the player can act on: the draft overlay, or the board HUD once the intro is down.
@@ -374,9 +392,11 @@ final class FlowUITests: XCTestCase {
         XCTAssertTrue(waitForPlayable(timeout: 6), "one tap reaches the draft or board")
         let wall = Date().timeIntervalSince(start)
         shot("31-first-playable")
+        clearDraft()
         let ms = inAppFlowMs()
         print("FLOW tap-to-playable in-app=\(ms.map { "\($0) ms" } ?? "n/a") xcuitest-wall=\(String(format: "%.2f", wall)) s")
         XCTAssertNotNil(ms, "in-app flow timing should be exposed")
+        shot("34-timing-\(ms ?? -1)ms")   // name carries the number into the CI sheet index
         // Target is 1.5 s warm on device. The CI simulator renders RealityKit in software, so here
         // the guard is the intro cap: playable must never wait past 2.5 s (+ cover fade).
         if let ms { XCTAssertLessThanOrEqual(ms, 2_800, "tap Play → playable took \(ms) ms in-app") }
@@ -388,16 +408,7 @@ final class FlowUITests: XCTestCase {
         app.buttons["seg-Ranked"].tap()
         play.tap()
         XCTAssertTrue(waitForPlayable(timeout: 8))
-        // Draft picks are taps; take the first offer until the board is live.
-        for _ in 0..<3 {
-            let card = app.buttons["draftCard-0"].firstMatch
-            guard card.waitForExistence(timeout: 2) else { break }
-            card.tap()
-            Thread.sleep(forTimeInterval: 0.9)
-        }
-        let draft = app.descendants(matching: .any)["draftOverlay"].firstMatch
-        let gone = Date().addingTimeInterval(8)
-        while draft.exists && Date() < gone { Thread.sleep(forTimeInterval: 0.2) }
+        clearDraft()
         let menu = app.buttons["matchMenu"].firstMatch
         XCTAssertTrue(menu.waitForExistence(timeout: 8))
         let resign = app.buttons["Resign"].firstMatch
@@ -419,6 +430,8 @@ final class FlowUITests: XCTestCase {
         next.tap()
         XCTAssertTrue(waitForPlayable(timeout: 8), "next match starts with one tap")
         shot("33-next-match")
+        clearDraft()
+        shot("35-next-timing-\(inAppFlowMs() ?? -1)ms")
         print("FLOW next-match in-app=\(inAppFlowMs().map { "\($0) ms" } ?? "n/a")")
     }
 }

@@ -59,14 +59,6 @@ struct MatchView: View {
             }
         }
         .animation(.easeOut(duration: 0.25), value: introLifted)
-        .overlay(alignment: .bottomLeading) {
-            if FlowTiming.enabled, let flowMs {
-                Text("\(flowMs)")
-                    .font(.system(size: 1))
-                    .opacity(0.01)
-                    .accessibilityIdentifier("flowTapToPlayableMs")
-            }
-        }
         .onAppear {
             if controller == nil {
                 controller = MatchController(setup: setup, settings: store.profile.settings)
@@ -554,6 +546,8 @@ struct MatchView: View {
             }
             .accessibilityIdentifier("matchMenu")
             .accessibilityLabel("Match Menu")
+            // -flowTiming only: in-app tap → playable ms for FlowUITests.
+            .accessibilityValue(FlowTiming.enabled ? (flowMs.map { "flow \($0)" } ?? "flow pending") : "")
         }
     }
 
