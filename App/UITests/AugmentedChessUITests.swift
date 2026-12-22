@@ -344,16 +344,21 @@ final class FlowUITests: XCTestCase {
     }
 
     /// In-app tap → intro-lifted time (ms), free of XCUITest polling overhead.
-    private func inAppFlowMs(file: StaticString = #filePath, line: UInt = #line) -> Int? {
+    /// In-app report "<total> appear=<ms> ready=<ms>" (see FlowTiming).
+    private func inAppFlowReport(file: StaticString = #filePath, line: UInt = #line) -> (ms: Int, report: String)? {
         let t = app.staticTexts["flowTapToPlayableMs"].firstMatch
         guard t.waitForExistence(timeout: 5) else {
             XCTFail("flowTapToPlayableMs not in the tree", file: file, line: line)
             return nil
         }
+        func total() -> Int? { t.label.split(separator: " ").first.flatMap { Int($0) } }
         let deadline = Date().addingTimeInterval(4)
-        while Date() < deadline, Int(t.label) == nil { Thread.sleep(forTimeInterval: 0.1) }
-        if Int(t.label) == nil { XCTFail("flow timing label is '\(t.label)'", file: file, line: line) }
-        return Int(t.label)
+        while Date() < deadline, total() == nil { Thread.sleep(forTimeInterval: 0.1) }
+        guard let ms = total() else {
+            XCTFail("flow timing label is '\(t.label)'", file: file, line: line)
+            return nil
+        }
+        return (ms, t.label)
     }
 
     /// Takes the first offer until the draft overlay closes.
@@ -394,13 +399,14 @@ final class FlowUITests: XCTestCase {
         let wall = Date().timeIntervalSince(start)
         shot("31-first-playable")
         clearDraft()
-        let ms = inAppFlowMs()
-        print("FLOW tap-to-playable in-app=\(ms.map { "\($0) ms" } ?? "n/a") xcuitest-wall=\(String(format: "%.2f", wall)) s")
-        XCTAssertNotNil(ms, "in-app flow timing should be exposed")
-        shot("34-timing-\(ms ?? -1)ms")   // name carries the number into the CI sheet index
-        // Target is 1.5 s warm on device. The CI simulator renders RealityKit in software, so here
-        // the guard is the intro cap: playable must never wait past 2.5 s (+ cover fade).
-        if let ms { XCTAssertLessThanOrEqual(ms, 2_800, "tap Play → playable took \(ms) ms in-app") }
+        let timing = inAppFlowReport()
+        print("FLOW tap-to-playable in-app=\(timing?.report ?? "n/a") xcuitest-wall=\(String(format: "%.2f", wall)) s")
+        XCTAssertNotNil(timing, "in-app flow timing should be exposed")
+        // Name carries the numbers into the CI sheet index.
+        shot("34-timing-\((timing?.report ?? "none").replacingOccurrences(of: " ", with: "_"))")
+        // 1.5 s is the warm on-device target (checked on device). The CI simulator renders
+        // RealityKit in software; spec 6c bounds it at 8 s there.
+        if let ms = timing?.ms { XCTAssertLessThanOrEqual(ms, 8_000, "tap Play → playable took \(ms) ms in-app") }
     }
 
     func testResultToNextGameIsOneTap() {
@@ -421,7 +427,8 @@ final class FlowUITests: XCTestCase {
         // The menu animates open; tap only once the item has a valid hit point.
         let ready = Date().addingTimeInterval(3)
         while !resign.isHittable && Date() < ready { Thread.sleep(forTimeInterval: 0.1) }
-        resign.tap()
+        // SwiftUI menu items can report an invalid activation point while visible; tap the frame.
+        if resign.isHittable { resign.tap() } else { resign.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap() }
         let confirm = app.buttons["Resign Match"].firstMatch
         XCTAssertTrue(confirm.waitForExistence(timeout: 5), "resign confirmation")
         confirm.tap()
@@ -433,8 +440,7 @@ final class FlowUITests: XCTestCase {
         XCTAssertTrue(waitForPlayable(timeout: 8), "next match starts with one tap")
         shot("33-next-match")
         clearDraft()
-        shot("35-next-timing-\(inAppFlowMs() ?? -1)ms")
-        print("FLOW next-match in-app=\(inAppFlowMs().map { "\($0) ms" } ?? "n/a")")
+        shot("35-next-timing-\((inAppFlowReport()?.report ?? "none").replacingOccurrences(of: " ", with: "_"))")
     }
 }
 

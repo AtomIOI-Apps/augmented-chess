@@ -27,7 +27,7 @@ struct MatchView: View {
     @State private var toast: String?
     /// The intro cover is down: the board is ready and the player has seen who they're playing.
     @State private var introLifted = false
-    @State private var flowMs: Int?
+    @State private var flowReport: String?
 
     private let isUITestLaunch = ProcessInfo.processInfo.arguments.contains("-uiTestMatch")
     /// Any UI-test launch (`-uiTestMatch`, `-uiTestDraft`): the intro has no minimum time.
@@ -60,6 +60,7 @@ struct MatchView: View {
         }
         .animation(.easeOut(duration: 0.25), value: introLifted)
         .onAppear {
+            FlowTiming.markAppear()
             if controller == nil {
                 controller = MatchController(setup: setup, settings: store.profile.settings)
             }
@@ -69,6 +70,9 @@ struct MatchView: View {
         }
         .task(id: controller?.setup.id) {
             await runIntro()
+        }
+        .onChange(of: boardReady) { _, ready in
+            if ready { FlowTiming.markBoardReady() }
         }
         .onChange(of: scenePhase) { _, phase in
             controller?.setPaused(phase != .active)
@@ -529,7 +533,7 @@ struct MatchView: View {
 
             if FlowTiming.enabled {
                 // -flowTiming only: in-app tap → playable ms for FlowUITests ("pending" until measured).
-                Text(flowMs.map(String.init) ?? "pending")
+                Text(flowReport ?? "pending")
                     .font(.system(size: 1))
                     .opacity(0.01)
                     .accessibilityIdentifier("flowTapToPlayableMs")
@@ -857,7 +861,7 @@ struct MatchView: View {
         guard !Task.isCancelled else { return }
         introLifted = true
         FlowTiming.markPlayable()
-        flowMs = FlowTiming.lastMs
+        flowReport = FlowTiming.lastReport
     }
 
     /// Shows a toast after a draft stage resolves: skipped stage or an auto-pick on timeout.
