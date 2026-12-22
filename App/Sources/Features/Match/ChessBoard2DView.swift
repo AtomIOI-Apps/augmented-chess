@@ -126,14 +126,20 @@ struct ChessBoard2DView: View {
                             .zIndex(item.isLastMoveTo ? 1 : 0)
                             .transition(.asymmetric(
                                 insertion: .scale(scale: 0.25).combined(with: .opacity),
-                                removal: reduceMotion ? .opacity : .modifier(active: KnockOut(on: true),
-                                                                             identity: KnockOut(on: false))
+                                removal: removal(of: item.piece)
                             ))
                         }
                     }
                     .frame(width: boardSide, height: boardSide)
-                    .animation(.easeInOut(duration: 0.22), value: placedPieces)
+                    .animation(.easeInOut(duration: 0.22 * pace), value: placedPieces)
                     .allowsHitTesting(false)
+
+                    if let finish = snapshot.finish, !reduceMotion {
+                        FallenKing2D(fall: finish, viewer: snapshot.viewer, theme: snapshot.pieceTheme, side: sqSide,
+                                     delay: 0.2 * pace + 0.06 * Double(FinishSequence.impactStep(snapshot.batch.events)))
+                            .id(snapshot.matchID)
+                            .allowsHitTesting(false)
+                    }
 
                     // Layer 3: Legal move dots & capture rings rendered cleanly above pieces.
                     if snapshot.showLegalMoves {
@@ -177,6 +183,7 @@ struct ChessBoard2DView: View {
             }
             .padding(7)
         }
+        .modifier(BoardCamera2D(snapshot: snapshot))
         .aspectRatio(1, contentMode: .fit)
         .onAppear {
             lastBatchSequence = snapshot.batch.sequence
@@ -230,6 +237,16 @@ struct ChessBoard2DView: View {
         .onChange(of: snapshot.selected, initial: true) { _, selected in
             if selected != nil { lastSelected = selected }
         }
+    }
+
+    /// The match-ending move plays at half speed.
+    private var pace: Double { snapshot.finish != nil && !reduceMotion ? FinishSequence.slowMotion : 1 }
+
+    /// Taken pieces are knocked out; a taken king is replaced by `FallenKing2D` in the same frame.
+    private func removal(of piece: Piece) -> AnyTransition {
+        if reduceMotion { return .opacity }
+        if piece.kind == .king { return .identity }
+        return .modifier(active: KnockOut(on: true), identity: KnockOut(on: false))
     }
 
     private func liftShadow(_ item: PlacedPiece) -> Bool {
@@ -291,15 +308,7 @@ struct ChessBoard2DView: View {
                 if isFlashing {
                     Self.goldTint.opacity(0.75)
                 } else if isKingDanger {
-                    RadialGradient(
-                        colors: [
-                            Self.redTint.opacity(kingPulse ? 0.80 : 0.62),
-                            Self.redTint.opacity(kingPulse ? 0.36 : 0.22)
-                        ],
-                        center: .center,
-                        startRadius: sqSide * 0.08,
-                        endRadius: sqSide * 0.62
-                    )
+                    kingDanger(sqSide: sqSide)
                 } else if isSelected {
                     Self.goldTint.opacity(0.46)
                         .overlay(Rectangle().strokeBorder(Self.goldTint.opacity(0.85), lineWidth: 2))
@@ -342,6 +351,19 @@ struct ChessBoard2DView: View {
                 }
             }
         }
+    }
+
+    /// Red glow with a bright rim, breathing between full size and 0.9.
+    private func kingDanger(sqSide: CGFloat) -> some View {
+        RadialGradient(
+            colors: [Self.redTint.opacity(kingPulse ? 0.85 : 0.62), Self.redTint.opacity(kingPulse ? 0.40 : 0.22)],
+            center: .center,
+            startRadius: sqSide * 0.08,
+            endRadius: sqSide * 0.62
+        )
+        .overlay(Rectangle().strokeBorder(Self.redTint.opacity(kingPulse ? 1 : 0.6), lineWidth: 2.5))
+        .shadow(color: Self.redTint.opacity(kingPulse ? 0.9 : 0.4), radius: 5)
+        .scaleEffect(kingPulse ? 0.9 : 1)
     }
 
     // MARK: - Move Hints
@@ -390,6 +412,8 @@ struct ChessBoard2DView: View {
         snapshot.projection.squares
             .compactMap { sqView -> PlacedPiece? in
                 guard sqView.tile.kind != .void, let piece = sqView.piece else { return nil }
+                // Drawn by `FallenKing2D` instead.
+                if !reduceMotion, piece.id == snapshot.finish?.king.id { return nil }
                 return PlacedPiece(
                     id: piece.id,
                     piece: piece,
@@ -422,10 +446,11 @@ struct ChessBoard2DView: View {
         if !reduceMotion {
             withAnimation(Motion.pop) { travelling = true }
         }
+        let pace = self.pace
         Task { @MainActor in
             // Pieces glide for 0.22 s, grown and shadowed; they drop back to size as feedback fires,
             // 60 ms apart per step.
-            try? await Task.sleep(for: .milliseconds(200))
+            try? await Task.sleep(for: .seconds(0.2 * pace))
             withAnimation(.spring(response: 0.16, dampingFraction: 0.5)) { travelling = false }
             for index in batch.events.indices {
                 if index > 0 { try? await Task.sleep(for: .milliseconds(60)) }

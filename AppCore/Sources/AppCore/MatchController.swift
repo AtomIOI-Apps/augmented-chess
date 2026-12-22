@@ -222,6 +222,12 @@ public final class MatchController {
         return state.outcome.map { Self.endReason(for: $0.reason) }
     }
 
+    /// The king that topples when the match ended by king capture; nil for every other ending.
+    public var kingFall: KingFall? {
+        guard endReason == .kingCaptured, let winner = winnerColor else { return nil }
+        return KingFall.find(loser: winner.opponent, events: lastStepEvents, squares: projection.squares)
+    }
+
     /// Result from the point of view of `setup.humanColor`.
     public var matchResult: MatchResult? {
         guard isFinished else { return nil }

@@ -25,6 +25,8 @@ struct BoardSnapshot: Equatable, Sendable {
     let inputLocked: Bool
     /// Bumps when a tap tried to move the selected piece somewhere illegal (the piece shakes).
     var rejectSequence: Int = 0
+    /// The losing king once the match ended by king capture: slow final move, dolly, topple.
+    var finish: KingFall? = nil
 }
 
 /// Non-AR RealityKit 3D chess board rendered over the MatchView backdrop.
@@ -177,6 +179,14 @@ final class BoardScene {
         static let bobAmplitude: Float = 0.004
         static let bobPeriod: TimeInterval = 1.2
         static let illegalShake: Float = 0.008
+        // Phase 7d: check nudge and checkmate.
+        static let nudgeFraction: Float = 0.015
+        static let nudgeDuration: TimeInterval = 0.25
+        static let dollyFraction: Float = 0.2
+        static let kingPulseScale: Float = 0.9
+        static let kingRimScale: Float = 1.08
+        static let toppleSlide: Float = 0.55 * 0.12
+        static let toppleRadius: Float = 0.035
     }
 
     private struct ThemeKey: Equatable {
@@ -296,6 +306,13 @@ final class BoardScene {
     @ObservationIgnored private var bobTask: Task<Void, Never>?
     @ObservationIgnored private var markerTask: Task<Void, Never>?
     @ObservationIgnored private var shakeTask: Task<Void, Never>?
+
+    // Phase 7d: set while the match-ending move plays; everything here is undone in `clearMotionState`.
+    @ObservationIgnored private var finishing: KingFall?
+    @ObservationIgnored private var fallenKing: Entity?
+    @ObservationIgnored private var toppleTask: Task<Void, Never>?
+    /// Red rim on the checked king's square; created on the first check.
+    @ObservationIgnored private var kingRim: Entity?
 
     @ObservationIgnored private(set) var isAnimating = false
 
@@ -529,6 +546,7 @@ final class BoardScene {
             overlays[idx].scale = [1, 1, 1]
         }
         pulsingSquares.removeAll()
+        kingRim?.isEnabled = false
         for task in flashTasks.values { task.cancel() }
         flashTasks.removeAll()
         flashingSquares.removeAll()
@@ -767,6 +785,8 @@ final class BoardScene {
                 animationGeneration &+= 1
                 let generation = animationGeneration
                 let batch = snapshot.batch
+                finishing = snapshot.finish
+                if let finish = snapshot.finish { dolly(to: finish.square) }
                 animationTask = Task { [weak self] in
                     guard let self else { return }
                     await self.animate(batch, generation: generation)
@@ -909,8 +929,10 @@ final class BoardScene {
 
             if let existing = pieces[piece.id], pieceMeta[piece.id] == expectedMeta {
                 existing.name = "pc-\(index)"
-                existing.scale = [1, 1, 1]
-                existing.position = targetPos
+                if existing !== fallenKing {
+                    existing.scale = [1, 1, 1]
+                    existing.position = targetPos
+                }
                 if piece.kind == .knight, let model = existing.children.first {
                     model.orientation = Self.knightOrientation(for: piece.color, at: sqView.square)
                 }
@@ -1049,22 +1071,45 @@ final class BoardScene {
             overlays[idx].scale = [1, 1, 1]
         }
         pulsingSquares = next
-        guard !next.isEmpty else { return }
+        kingRim?.isEnabled = false
+        guard let first = next.min() else { return }
+        showKingRim(at: first)
 
         pulseTask = Task { [weak self] in
             var shrunk = false
             while !Task.isCancelled {
                 guard let self else { return }
-                let scale: Float = shrunk ? 1.0 : 0.95
+                let scale: Float = shrunk ? 1.0 : Anim.kingPulseScale
+                let rimScale: Float = shrunk ? 1.0 : Anim.kingRimScale
                 shrunk.toggle()
                 for idx in self.pulsingSquares where idx < self.overlays.count {
                     let overlay = self.overlays[idx]
                     let target = Transform(scale: [scale, 1, scale], translation: overlay.position)
                     overlay.move(to: target, relativeTo: self.boardRoot, duration: Anim.pulseHalfPeriod, timingFunction: .easeInOut)
                 }
+                if let rim = self.kingRim {
+                    let target = Transform(scale: [rimScale, 1, rimScale], translation: rim.position)
+                    rim.move(to: target, relativeTo: self.boardRoot, duration: Anim.pulseHalfPeriod, timingFunction: .easeInOut)
+                }
                 try? await Task.sleep(nanoseconds: UInt64(Anim.pulseHalfPeriod * 1_000_000_000))
             }
         }
+    }
+
+    private func showKingRim(at index: Int) {
+        let rim: Entity
+        if let existing = kingRim {
+            rim = existing
+        } else {
+            let red = UIColor(red: 0.90, green: 0.16, blue: 0.12, alpha: 1)
+            rim = Self.makeCaptureRing(material: Self.unlitMaterial(color: red, opacity: 0.9))
+            boardRoot.addChild(rim)
+            kingRim = rim
+        }
+        let center = Self.squarePosition(Square(index: index))
+        rim.stopAllAnimations()
+        rim.transform = Transform(translation: [center.x, Layout.markerY + 0.0004, center.z])
+        rim.isEnabled = true
     }
 
     private func flashShield(at index: Int) {
@@ -1116,6 +1161,13 @@ final class BoardScene {
                 await plainStep(event, entity: pieceEntity, index: index, batch: batch)
             }
         }
+        guard dealAllowed, !Task.isCancelled else { return }
+        if let finish = finishing {
+            // The king was not taken (mate): it falls where it stands.
+            if fallenKing == nil, let king = pieces[finish.king.id] { topple(king, finish) }
+        } else if batch.givesCheck {
+            nudgeCamera()
+        }
     }
 
     /// Reduce Motion: the original lift → slide → settle, victim shrinks in place.
@@ -1163,7 +1215,8 @@ final class BoardScene {
         let distance = max(abs(event.landedOn.file - event.move.from.file), abs(event.landedOn.rank - event.move.from.rank))
         let flight = Self.flight(kind: kind, squares: distance)
 
-        await arc(pieceEntity, from: start, to: end, apex: flight.apex, duration: flight.duration,
+        let pace = finishing == nil ? 1 : FinishSequence.slowMotion
+        await arc(pieceEntity, from: start, to: end, apex: flight.apex, duration: flight.duration * pace,
                   tilt: kind == .knight ? Anim.knightTilt : 0)
         if Task.isCancelled { return }
 
@@ -1172,8 +1225,12 @@ final class BoardScene {
         let victimID = event.shieldAbsorbed ? nil : event.captured?.id
         if let victimID, let victim = pieces.removeValue(forKey: victimID) {
             pieceMeta.removeValue(forKey: victimID)
-            knockBack(victim, awayFrom: start)
-            shakeCamera()
+            if let finish = finishing, finish.king.id == victimID {
+                topple(victim, finish)
+            } else {
+                knockBack(victim, awayFrom: start)
+                shakeCamera()
+            }
         }
         if event.shieldAbsorbed {
             flashShield(at: event.move.to.index)
@@ -1259,7 +1316,7 @@ final class BoardScene {
     /// Camera micro-shake (±3 mm, three steps over 0.12 s). Shaking the camera, not `boardRoot`,
     /// keeps a pass-and-play viewer flip that runs at the same time intact.
     private func shakeCamera() {
-        guard let view = lastBoardView else { return }
+        guard finishing == nil, let view = lastBoardView else { return }
         let base = Self.cameraTransform(for: view)
         let a = Anim.shakeAmplitude
         let offsets: [SIMD3<Float>] = [[a, -a * 0.5, 0], [-a, a * 0.5, 0], [0, 0, 0]]
@@ -1273,6 +1330,78 @@ final class BoardScene {
                 try? await Task.sleep(nanoseconds: 40_000_000)
             }
         }
+    }
+
+    /// The resting camera moved `fraction` of the way towards a square; the square keeps its place on screen.
+    private func approach(_ square: Square, by fraction: Float) -> Transform? {
+        guard let view = lastBoardView else { return nil }
+        var transform = Self.cameraTransform(for: view)
+        var target = Self.squarePosition(square)
+        if lastViewer == .black { target = [-target.x, target.y, -target.z] }
+        transform.translation += (target - transform.translation) * fraction
+        return transform
+    }
+
+    /// Check: lean towards the threatened king and back.
+    private func nudgeCamera() {
+        let threatened = latestSnapshot?.projection.squares.first { $0.overlays.contains(.kingCapturable) }
+        guard let square = threatened?.square, let near = approach(square, by: Anim.nudgeFraction) else { return }
+        shakeTask?.cancel()
+        shakeTask = Task { [weak self] in
+            guard let self else { return }
+            self.camera.move(to: near, relativeTo: self.cameraAnchor, duration: Anim.nudgeDuration, timingFunction: .easeInOut)
+            try? await Task.sleep(for: .seconds(Anim.nudgeDuration))
+            guard !Task.isCancelled, let view = self.lastBoardView else { return }
+            self.camera.move(to: Self.cameraTransform(for: view), relativeTo: self.cameraAnchor,
+                             duration: Anim.nudgeDuration, timingFunction: .easeInOut)
+        }
+    }
+
+    /// Checkmate: close in on the losing king while the final move plays.
+    private func dolly(to square: Square) {
+        guard dealAllowed, let near = approach(square, by: Anim.dollyFraction) else { return }
+        shakeTask?.cancel()
+        shakeTask = nil
+        camera.move(to: near, relativeTo: cameraAnchor, duration: FinishSequence.dollyDuration, timingFunction: .easeInOut)
+    }
+
+    /// The king tips over its base, rebounds once and stays down until the next match.
+    private func topple(_ king: Entity, _ fall: KingFall) {
+        fallenKing = king
+        let base = Self.squarePosition(fall.square)
+        let direction = simd_normalize(SIMD3<Float>(Float(fall.fileStep), 0, -Float(fall.rankStep)))
+        let axis = SIMD3<Float>(direction.z, 0, -direction.x)
+        toppleTask?.cancel()
+        toppleTask = Task { [weak self, weak king] in
+            for (index, frame) in KingFall.keyframes.enumerated() {
+                guard let self, let king, !Task.isCancelled else { return }
+                let angle = Float(frame.degrees) * .pi / 180
+                var position = base + direction * Anim.toppleSlide
+                position.y = Anim.toppleRadius * sin(angle)
+                let target = Transform(scale: [1, 1, 1], rotation: simd_quatf(angle: angle, axis: axis), translation: position)
+                king.move(to: target, relativeTo: self.boardRoot, duration: frame.duration,
+                          timingFunction: index == 1 ? .easeOut : .easeIn)
+                try? await Task.sleep(for: .seconds(frame.duration))
+            }
+        }
+    }
+
+    private func clearFinish() {
+        toppleTask?.cancel()
+        toppleTask = nil
+        if let king = fallenKing {
+            king.stopAllAnimations()
+            if pieces.values.contains(where: { $0 === king }) {
+                king.orientation = simd_quatf(angle: 0, axis: [0, 1, 0])
+            } else {
+                king.removeFromParent()
+            }
+        }
+        fallenKing = nil
+        guard finishing != nil else { return }
+        finishing = nil
+        camera.stopAllAnimations()
+        if let view = lastBoardView { camera.transform = Self.cameraTransform(for: view) }
     }
 
     /// A soft ring that spreads from under the landing piece and fades.
@@ -1441,6 +1570,7 @@ final class BoardScene {
         markerTask = nil
         shakeTask?.cancel()
         shakeTask = nil
+        clearFinish()
         lifted = nil
         shownSelection = nil
         for entity in dyingEntities { entity.removeFromParent() }

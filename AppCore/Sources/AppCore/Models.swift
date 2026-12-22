@@ -250,6 +250,9 @@ public struct PlayerProfile: Codable, Equatable, Sendable {
     public var onboarded: Bool
     /// Remembered one-tap Play setup. Optional so saves from older builds still decode; use `prefs`.
     public var quickStart: QuickStartPrefs?
+    /// The win streak the player last saw on the Play screen; growing past it pulses the flame.
+    /// Optional so saves from older builds still decode.
+    public var lastSeenStreak: Int?
 
     public init(name: String = "Player", crest: String = "crest-hooded", rating: Int = Elo.startingRating) {
         self.name = name

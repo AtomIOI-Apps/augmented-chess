@@ -36,6 +36,9 @@ struct MatchView: View {
     /// The intro cover is down: the board is ready and the player has seen who they're playing.
     @State private var introLifted = false
     @State private var flowReport: String?
+    @State private var moments = MatchMoments()
+    /// Runs from the end of the game to the result screen.
+    @State private var finishTask: Task<Void, Never>?
 
     private let isUITestLaunch = ProcessInfo.processInfo.arguments.contains("-uiTestMatch")
     /// Any UI-test launch (`-uiTestMatch`, `-uiTestDraft`): the intro has no minimum time.
@@ -82,6 +85,11 @@ struct MatchView: View {
             if let controller {
                 matchContent(controller: controller)
             }
+
+            CheckStamp(trigger: moments.checks)
+                .padding(.top, 104)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+            FinishFlash(trigger: moments.flashes)
 
             // Covers the backdrop-only frames, the HUD pop-in and the board load (Phase 6 Fast Flow).
             if !introLifted {
@@ -368,12 +376,14 @@ struct MatchView: View {
             showCoordinates: controller.settings.showCoordinates,
             showLegalMoves: controller.settings.showLegalMoves,
             inputLocked: inputLocked,
-            rejectSequence: controller.rejectedTaps
+            rejectSequence: controller.rejectedTaps,
+            finish: controller.kingFall
         )
     }
 
     /// A board step landed: its sound and haptic, then the check bell after the last step.
     private func land(_ batch: MoveAnimationBatch, step: Int) {
+        noteLanding(batch, step: step)
         let landing = SoundCues.landing(batch, step: step)
         sound?.schedule(landing.sounds)
         haptics?.schedule(landing.haptics)
@@ -857,41 +867,61 @@ struct MatchView: View {
         }
     }
 
+    /// Check stamp and the start of the checkmate impact follow the board's landings.
+    private func noteLanding(_ batch: MoveAnimationBatch, step: Int) {
+        guard let controller, batch.sequence == controller.animationBatch.sequence else { return }
+        if controller.isFinished {
+            if step == FinishSequence.impactStep(batch.events) { moments.finalLanding = true }
+        } else if batch.givesCheck, step == batch.events.count - 1 {
+            moments.checks += 1
+        }
+    }
+
     private func handleMatchFinished(_ finished: Bool) {
-        guard finished, let controller else { return }
+        finishTask?.cancel()
+        finishTask = nil
+        guard finished, let controller, let reason = controller.endReason else { return }
         controller.recordIfFinished(into: store)
+        let sequence = FinishSequence(reason: reason, steps: controller.animationBatch.events.count,
+                                      reduceMotion: reduceMotion)
+        finishTask = Task { @MainActor in
+            await playFinish(sequence, of: controller)
+        }
+    }
 
-        let mated: Bool = {
-            guard controller.manualOutcome == nil, let reason = controller.state.outcome?.reason else { return false }
-            return reason == .checkmate || reason == .kingCaptured
-        }()
-        let resultCue: SoundCue
+    /// Final landing → flash, sound and rumble → result. Cancelled by a rematch or leaving the match.
+    @MainActor
+    private func playFinish(_ sequence: FinishSequence, of finished: MatchController) async {
+        let clock = ContinuousClock()
+        let deadline = clock.now.advanced(by: .seconds(sequence.landingTimeout))
+        while !moments.finalLanding, clock.now < deadline {
+            try? await clock.sleep(for: .milliseconds(16))
+            if Task.isCancelled { return }
+        }
+        let landed = clock.now
+        if sequence.kingFalls {
+            try? await clock.sleep(for: .seconds(sequence.impactDelay))
+            if Task.isCancelled { return }
+            if sequence.flashes { moments.flashes += 1 }
+            sound?.play(.checkmate)
+            // Long rumble: heavy landings close enough to run together.
+            for _ in 0..<6 {
+                haptics?.play(.land(.king))
+                try? await clock.sleep(for: .milliseconds(80))
+                if Task.isCancelled { return }
+            }
+        }
+        try? await clock.sleep(until: landed.advanced(by: .seconds(sequence.resultDelay)), tolerance: nil)
+        guard !Task.isCancelled, controller === finished else { return }
+        sound?.play(resultCue(for: finished))
+        withAnimation(reduceMotion ? Motion.fade : Motion.hero) { showResult = true }
+    }
+
+    private func resultCue(for controller: MatchController) -> SoundCue {
         switch controller.matchResult {
-        case .draw?: resultCue = .draw
-        case .win?: resultCue = .win
-        default: resultCue = controller.setup.mode == .duel ? .win : .loss
-        }
-        if mated {
-            sound?.schedule([TimedCue(cue: .checkmate, delay: 0.42)])
-        }
-
-        if controller.manualOutcome != nil {
-            sound?.play(resultCue)
-            withAnimation(reduceMotion ? Motion.fade : Motion.hero) {
-                showResult = true
-            }
-        } else {
-            let finishedID = controller.setup.id
-            Task { @MainActor in
-                try? await Task.sleep(for: .milliseconds(550))
-                if self.controller?.setup.id == finishedID, self.controller?.isFinished == true {
-                    if !mated { sound?.play(resultCue) }
-                    else { sound?.schedule([TimedCue(cue: resultCue, delay: 0.6)]) }
-                    withAnimation(reduceMotion ? Motion.fade : Motion.hero) {
-                        showResult = true
-                    }
-                }
-            }
+        case .draw?: .draw
+        case .win?: .win
+        default: controller.setup.mode == .duel ? .win : .loss
         }
     }
 
@@ -933,6 +963,9 @@ struct MatchView: View {
         store.remember(nextSetup)
         FlowTiming.markTap()
         withAnimation(reduceMotion ? Motion.fade : Motion.hero) { showResult = false }
+        finishTask?.cancel()
+        finishTask = nil
+        moments = MatchMoments()
         lingeringDraft = nil
         curtainShown = false
         boardSettled = false
@@ -975,11 +1008,12 @@ struct MatchView: View {
             message = nil
         }
         guard let message else { return }
-        withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) { toast = message }
+        withAnimation(reduceMotion ? Motion.fade : Motion.pop) { toast = message }
         sound?.play(.toast)
+        haptics?.play(.snap)
     }
 
-    /// Clock ticks each second under 10 s on the human's clock; a countdown beep in the last 3 s of a draft.
+    /// Clock ticks each second under 10 s on the human's clock; ticks and beeps in the last 5 s of a draft.
     @MainActor
     private func runSoundTicker() async {
         var lastClockSecond = -1
@@ -990,8 +1024,8 @@ struct MatchView: View {
             if controller.activeDraftView != nil {
                 guard controller.setup.timeControl.minutes != nil else { continue }
                 let second = Int((Double(controller.liveDraftRemainingMs) / 1000).rounded(.up))
-                if second != lastDraftSecond, (1...3).contains(second) {
-                    sound?.play(.countdown, pitch: second == 1 ? 1.12 : 1, gain: 0.8)
+                if second != lastDraftSecond, let cue = DraftCountdown.cue(second: second) {
+                    sound?.play(cue.cue, pitch: cue.pitch, gain: 0.8)
                 }
                 lastDraftSecond = second
             } else if controller.isHumanTurn,
@@ -1007,6 +1041,7 @@ struct MatchView: View {
     }
 
     private func exitMatch() {
+        finishTask?.cancel()
         if let onExit {
             onExit()
         } else {

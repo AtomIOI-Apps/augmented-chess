@@ -13,7 +13,11 @@ struct MatchResultView: View {
     @Environment(AppStore.self) private var store
     @Environment(\.haptics) private var haptics
     @State private var showAugments = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var appeared = false
+    @State private var titleProgress: Double = 0
+    @State private var laurelProgress: CGFloat = 0
+    @State private var barFilled = false
 
     private var record: MatchRecord? { controller.recordedMatch }
     private var mode: GameMode { record?.mode ?? controller.setup.mode }
@@ -70,7 +74,11 @@ struct MatchResultView: View {
 
     var body: some View {
         ZStack {
-            ParchmentBackground(glow: tone.backgroundGlow)
+            boardScrim
+
+            if tone == .win, !reduceMotion {
+                ConfettiBurst().zIndex(1)
+            }
 
             ScrollView {
                 VStack(spacing: 18) {
@@ -78,20 +86,20 @@ struct MatchResultView: View {
                         .padding(.top, 12)
 
                     emblem
-                        .scaleEffect(appeared ? 1 : 0.88)
+                        .scaleEffect(appeared || reduceMotion ? 1 : (isLoss ? 0.88 : 1.7))
                         .opacity(appeared ? 1 : 0)
 
                     ceremonyHeader
-                        .entrance(1)
+                        .staged(after: delay(.title))
 
                     statPills
-                        .entrance(2)
+                        .staged(after: delay(.pills))
 
                     if let record, record.mode == .ranked,
                        let before = record.ratingBefore,
                        let after = record.ratingAfter {
                         rankedCard(before: before, after: after)
-                            .entrance(3)
+                            .staged(after: delay(.rating))
                     }
 
                     if showAugmentsDrawer {
@@ -104,7 +112,7 @@ struct MatchResultView: View {
             .scrollIndicators(.hidden)
             .safeAreaInset(edge: .bottom) {
                 actionButtons
-                    .entrance(4)
+                    .staged(after: delay(.buttons))
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -112,9 +120,7 @@ struct MatchResultView: View {
             if controller.recordedMatch == nil {
                 controller.recordIfFinished(into: store)
             }
-            withAnimation(.spring(response: 0.6, dampingFraction: 0.78)) {
-                appeared = true
-            }
+            startCeremony()
         }
         .onChange(of: appeared) { _, shown in
             guard shown else { return }
@@ -128,6 +134,51 @@ struct MatchResultView: View {
 
     // MARK: - Ceremony
 
+    private var isLoss: Bool { tone == .loss }
+
+    private func delay(_ part: ResultCeremony.Part) -> Double { ResultCeremony.delay(part, loss: isLoss) }
+
+    /// The live board stays visible, dimmed and blurred; the cream glow keeps the header readable.
+    private var boardScrim: some View {
+        ZStack {
+            Color.black.opacity(isLoss ? 0.34 : 0.22)
+            Rectangle().fill(.ultraThinMaterial)
+            RadialGradient(colors: [tone.backgroundGlow.opacity(0.92), Palette.parchment.opacity(0.35)],
+                           center: UnitPoint(x: 0.5, y: 0.26), startRadius: 60, endRadius: 420)
+        }
+        .ignoresSafeArea()
+    }
+
+    private func startCeremony() {
+        guard !reduceMotion else {
+            titleProgress = 1
+            laurelProgress = 1
+            barFilled = true
+            withAnimation(Motion.fade) { appeared = true }
+            return
+        }
+        withAnimation(isLoss ? .easeOut(duration: 0.6) : Motion.pop) { appeared = true }
+        withAnimation(.linear(duration: isLoss ? 0.7 : 0.45).delay(delay(.title))) { titleProgress = 1 }
+        withAnimation(.easeOut(duration: isLoss ? 0.9 : 0.6).delay(delay(.laurel))) { laurelProgress = 1 }
+        withAnimation(.easeOut(duration: RatingCountUp.duration).delay(delay(.bar))) { barFilled = true }
+    }
+
+    /// Reveals the wreath from its foot up both sides.
+    private var laurelMask: some View {
+        ZStack {
+            laurelArc
+            laurelArc.scaleEffect(x: -1, y: 1)
+        }
+    }
+
+    private var laurelArc: some View {
+        Circle()
+            .trim(from: 0, to: laurelProgress * 0.5)
+            .stroke(Color.black, style: StrokeStyle(lineWidth: 100))
+            .frame(width: 100, height: 100)
+            .rotationEffect(.degrees(90))
+    }
+
     private var emblem: some View {
         ZStack {
             Circle()
@@ -136,6 +187,7 @@ struct MatchResultView: View {
                 .frame(width: 136, height: 136)
             LaurelWreath(colors: tone.wreathColors)
                 .frame(width: 142, height: 118)
+                .mask { laurelMask }
                 .offset(y: 4)
             CrownGlyph(fill: tone.crownFill, stroke: tone.crownStroke, shadow: tone.crownShadow)
                 .frame(width: 54, height: 38)
@@ -153,6 +205,7 @@ struct MatchResultView: View {
                 .multilineTextAlignment(.center)
                 .lineLimit(2)
                 .minimumScaleFactor(0.62)
+                .textRenderer(LetterReveal(progress: titleProgress))
                 .accessibilityIdentifier("resultTitle")
             DiamondRule(width: 200, color: tone.ruleColor, diamondFill: tone.crownFill)
             Text(matchupSubtitle)
@@ -205,27 +258,23 @@ struct MatchResultView: View {
 
     private func rankedCard(before: Int, after: Int) -> some View {
         let rank = Rank(rating: after)
-        let delta = after - before
+        let countDelay = delay(.rating) + 0.25
+        let barStart = RatingCountUp.barStart(before: before, after: after)
         return VStack(spacing: 12) {
             HStack(spacing: 14) {
-                RankBadge(rank: rank, size: 70)
+                RankUpBadge(before: before, after: after, size: 70,
+                            delay: countDelay + RatingCountUp.duration + 0.15)
                 VStack(alignment: .leading, spacing: 4) {
                     Text("Ranked Standing").capsStyle()
                     Text(rank.title)
                         .font(Typo.title(24))
                         .foregroundStyle(Palette.titleInk)
-                    HStack(spacing: 8) {
-                        Text(Format.grouped(after))
-                            .font(.system(size: 20, weight: .bold))
-                            .monospacedDigit()
-                            .foregroundStyle(Palette.ink)
-                        DeltaChip(delta: delta)
-                    }
+                    RatingCountRow(before: before, after: after, delay: countDelay)
                 }
                 Spacer(minLength: 0)
             }
 
-            RatingBar(progress: rank.progress, height: 12)
+            RatingBar(progress: barFilled ? rank.progress : barStart, height: 12)
 
             HStack {
                 Text(Format.grouped(rank.divisionFloor))
@@ -338,8 +387,8 @@ struct MatchResultView: View {
         .padding(.bottom, 10)
         .background {
             LinearGradient(stops: [.init(color: Palette.parchmentDeep.opacity(0), location: 0),
-                                   .init(color: Palette.parchmentDeep, location: 0.35),
-                                   .init(color: Palette.parchmentDeep, location: 1)],
+                                   .init(color: Palette.parchmentDeep.opacity(0.7), location: 0.5),
+                                   .init(color: Palette.parchmentDeep.opacity(0.9), location: 1)],
                            startPoint: .top, endPoint: .bottom)
                 .ignoresSafeArea()
         }
