@@ -255,7 +255,7 @@ public final class MatchController {
     public func updateSettings(_ newSettings: GameSettings) {
         settings = newSettings
         if !newSettings.confirmMoves { pendingConfirmMove = nil }
-        if !newSettings.passAndPlayCurtain { passAndPlayCurtainFor = nil }
+        if !newSettings.passAndPlayCurtain, !hasPrivateDraftPick { passAndPlayCurtainFor = nil }
         refreshProjection()
     }
 
@@ -348,11 +348,22 @@ public final class MatchController {
         refreshProjection()
     }
 
+    /// Pass-and-play handoff. The board is public in chess, so the curtain only hides it when
+    /// the next player has a private draft pick to make, or when "Hide board between turns"
+    /// (`passAndPlayCurtain`) asks for it on every handoff.
     private func handOffIfNeeded(from mover: PlayerColor) {
-        guard isPassAndPlay, !isFinished, settings.passAndPlayCurtain else { return }
+        guard isPassAndPlay, !isFinished else { return }
         let next = activeHumanColor
-        if next != mover { passAndPlayCurtainFor = next }
+        if next != mover, settings.passAndPlayCurtain || hasPrivateDraftPick {
+            passAndPlayCurtainFor = next
+        }
         refreshProjection()
+    }
+
+    /// A draft is open and still needs a hidden pick.
+    private var hasPrivateDraftPick: Bool {
+        if case .draft = state.phase { return state.draft != nil }
+        return false
     }
 
     // MARK: - Clock

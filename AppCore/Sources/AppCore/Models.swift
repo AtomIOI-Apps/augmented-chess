@@ -230,7 +230,9 @@ public struct GameSettings: Codable, Equatable, Sendable {
     public var autoQueen = true
     public var soundVolume = 0.7
     public var haptics = true
-    public var passAndPlayCurtain = true
+    /// "Hide board between turns" in Friend Duel. Off by default: the curtain still appears
+    /// before private draft picks (D10).
+    public var passAndPlayCurtain = false
     public var turnBoardToPlayer = true
     public init() {}
 }

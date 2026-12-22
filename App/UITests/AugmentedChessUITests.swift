@@ -325,6 +325,83 @@ final class LiveMatchUITests: XCTestCase {
     }
 }
 
+/// Phase 6 Fast Flow: launch → Play hub → one tap → draft, and one tap from result to the next game.
+final class FlowUITests: XCTestCase {
+    private var app: XCUIApplication!
+
+    override func setUp() {
+        continueAfterFailure = false
+        app = XCUIApplication()
+        app.launchArguments = ["-demo"]
+        app.launch()
+    }
+
+    private func shot(_ name: String) {
+        let a = XCTAttachment(screenshot: app.screenshot())
+        a.name = name
+        a.lifetime = .keepAlways
+        add(a)
+    }
+
+    /// Something the player can act on: the draft overlay, or the board HUD once the intro is down.
+    private func waitForPlayable(timeout: TimeInterval) -> Bool {
+        let draft = app.descendants(matching: .any)["draftOverlay"].firstMatch
+        let intro = app.descendants(matching: .any)["matchIntro"].firstMatch
+        let menu = app.buttons["matchMenu"].firstMatch
+        let deadline = Date().addingTimeInterval(timeout)
+        while Date() < deadline {
+            if draft.exists && !intro.exists { return true }
+            if menu.exists && menu.isHittable && !intro.exists { return true }
+            Thread.sleep(forTimeInterval: 0.05)
+        }
+        return false
+    }
+
+    func testOneTapToBoard() {
+        let play = app.buttons["playButton"]
+        XCTAssertTrue(play.waitForExistence(timeout: 15), "app opens on the Play hub")
+        Thread.sleep(forTimeInterval: 1.5)   // warm: piece templates preload at launch
+        shot("30-hub")
+        let start = Date()
+        play.tap()
+        XCTAssertTrue(waitForPlayable(timeout: 6), "one tap reaches the draft or board")
+        let elapsed = Date().timeIntervalSince(start)
+        shot("31-first-playable")
+        // 1.5 s target on device; simulator CI gets 2.5 s for XCUITest polling overhead.
+        XCTAssertLessThan(elapsed, 2.5, "tap Play → playable took \(elapsed) s")
+        print("FLOW tap-to-playable \(String(format: "%.2f", elapsed)) s")
+    }
+
+    func testResultToNextGameIsOneTap() {
+        let play = app.buttons["playButton"]
+        XCTAssertTrue(play.waitForExistence(timeout: 15))
+        app.buttons["seg-Ranked"].tap()
+        play.tap()
+        XCTAssertTrue(waitForPlayable(timeout: 8))
+        // Draft picks are taps; take the first offer until the board is live.
+        for _ in 0..<3 {
+            let card = app.buttons["draftCard-0"].firstMatch
+            guard card.waitForExistence(timeout: 2) else { break }
+            card.tap()
+            Thread.sleep(forTimeInterval: 0.9)
+        }
+        let menu = app.buttons["matchMenu"].firstMatch
+        XCTAssertTrue(menu.waitForExistence(timeout: 8))
+        menu.tap()
+        app.buttons["Resign"].firstMatch.tap()
+        let confirm = app.buttons["Resign Match"].firstMatch
+        XCTAssertTrue(confirm.waitForExistence(timeout: 5))
+        confirm.tap()
+        let next = app.buttons["playAgain"].firstMatch
+        XCTAssertTrue(next.waitForExistence(timeout: 8), "result screen")
+        XCTAssertEqual(next.label, "Next Match", "ranked result offers the next match")
+        shot("32-result-next")
+        next.tap()
+        XCTAssertTrue(waitForPlayable(timeout: 8), "next match starts with one tap")
+        shot("33-next-match")
+    }
+}
+
 /// Slice 4b: augment draft overlay on the fixed UI-test match with drafts enabled.
 final class DraftOverlayUITests: XCTestCase {
     private var app: XCUIApplication!

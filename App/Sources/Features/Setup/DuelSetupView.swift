@@ -69,10 +69,10 @@ struct DuelSetupView: View {
                 .padding(.horizontal, 18)
 
                 VStack(spacing: 0) {
-                    toggleRow("Pass-the-phone screen",
+                    toggleRow("Hide board between turns",
                               AppFeatures.augmentDrafts
-                                  ? "Hides the board between turns so each player's augment picks stay secret."
-                                  : "Hides the board between turns until the next player taps to reveal.",
+                                  ? "Pass-the-phone screen on every turn. Augment picks are always hidden."
+                                  : "Pass-the-phone screen on every turn until the next player taps to reveal.",
                               \.passAndPlayCurtain)
                     Divider().overlay(Palette.divider).padding(.leading, 16)
                     toggleRow("Turn board to the player", "The camera swings to whoever moves next.", \.turnBoardToPlayer)

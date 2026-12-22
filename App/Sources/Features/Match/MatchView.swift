@@ -25,8 +25,12 @@ struct MatchView: View {
     @State private var cameraHaptic = 0
     @State private var lastTappedSquare: Square?
     @State private var toast: String?
+    /// The intro cover is down: the board is ready and the player has seen who they're playing.
+    @State private var introLifted = false
 
     private let isUITestLaunch = ProcessInfo.processInfo.arguments.contains("-uiTestMatch")
+    /// Any UI-test launch (`-uiTestMatch`, `-uiTestDraft`): the intro has no minimum time.
+    private let skipsIntroFloor = ProcessInfo.processInfo.arguments.contains { $0.hasPrefix("-uiTest") }
 
     private var boardTheme: BoardTheme {
         BoardTheme(rawValue: store.profile.boardTheme) ?? .courtyard
@@ -45,7 +49,15 @@ struct MatchView: View {
             if let controller {
                 matchContent(controller: controller)
             }
+
+            // Covers the backdrop-only frames, the HUD pop-in and the board load (Phase 6 Fast Flow).
+            if !introLifted {
+                introCover(setup: controller?.setup ?? setup, style: themeStyle)
+                    .transition(.opacity)
+                    .zIndex(10)
+            }
         }
+        .animation(.easeOut(duration: 0.25), value: introLifted)
         .onAppear {
             if controller == nil {
                 controller = MatchController(setup: setup, settings: store.profile.settings)
@@ -53,6 +65,9 @@ struct MatchView: View {
         }
         .task(id: controller?.setup.id) {
             await runMatchLoop()
+        }
+        .task(id: controller?.setup.id) {
+            await runIntro()
         }
         .onChange(of: scenePhase) { _, phase in
             controller?.setPaused(phase != .active)
@@ -87,6 +102,66 @@ struct MatchView: View {
             )
         }
         .ignoresSafeArea()
+    }
+
+    // MARK: - Intro Cover
+
+    /// "You vs opponent" card over the theme backdrop, shown from the first frame until the
+    /// board is ready. Ranked shows the matchmaking radar behind the opponent.
+    private func introCover(setup: MatchSetup, style: BoardThemeStyle) -> some View {
+        let profile = store.profile
+        let duel = setup.mode == .duel
+        let caption: String = switch setup.mode {
+        case .ranked: "Ranked · Matched near \(Format.grouped(profile.rating))"
+        case .casual: "Casual · \(setup.timeControl.longLabel)"
+        case .duel: "Friend Duel · \(setup.timeControl.longLabel)"
+        }
+        return ZStack {
+            matchBackdrop(style: style)
+            VStack(spacing: 18) {
+                Text(caption).capsStyle()
+                ZStack {
+                    if setup.mode == .ranked {
+                        MatchRadar().frame(width: 260, height: 260).opacity(0.55)
+                    }
+                    VStack(spacing: 8) {
+                        if let bot = setup.opponent {
+                            Avatar(bot: bot, size: 92, ring: 4, showLevel: true)
+                        } else {
+                            Avatar(content: .monogram(String(setup.opponentName.prefix(1)), hue: 0.08), size: 92, ring: 4)
+                        }
+                        Text(setup.opponentName)
+                            .font(.system(size: 24, weight: .bold))
+                            .foregroundStyle(Palette.ink)
+                            .lineLimit(1)
+                        if let bot = setup.opponent {
+                            Text(Format.grouped(bot.rating)).font(.subheadline).monospacedDigit().foregroundStyle(Palette.ink2)
+                        }
+                    }
+                }
+                .frame(height: 230)
+                Text("VS").font(Typo.ceremony(40)).foregroundStyle(Gradients.goldText)
+                HStack(spacing: 12) {
+                    if duel {
+                        Avatar(content: .monogram(String(setup.playerName.prefix(1)), hue: 0.38), size: 54, ring: 2.5)
+                    } else {
+                        Avatar(profile: profile, size: 54, ring: 2.5)
+                    }
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text(duel ? setup.playerName : profile.name)
+                            .font(.system(size: 18, weight: .semibold)).foregroundStyle(Palette.ink)
+                        Text(setup.humanColor == .white ? "Playing White" : "Playing Black")
+                            .font(.subheadline).foregroundStyle(Palette.ink2)
+                    }
+                }
+            }
+            .padding(.vertical, 26)
+            .padding(.horizontal, 30)
+            .cardSurface(radius: 30)
+            .padding(.horizontal, 24)
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("matchIntro")
     }
 
     // MARK: - Main Layer Stack
@@ -190,6 +265,7 @@ struct MatchView: View {
             if showResult, controller.isFinished {
                 MatchResultView(
                     controller: controller,
+                    playAgainTitle: QuickStart.nextTitle(for: controller.setup.mode),
                     onPlayAgain: { startRematch(from: controller) },
                     onHome: exitMatch
                 )
@@ -430,7 +506,7 @@ struct MatchView: View {
                         .font(.system(size: 1))
                         .opacity(0.01)
                         .accessibilityIdentifier("uiTestLastTap")
-                    Text(boardReady ? "ready" : "loading")
+                    Text(boardReady && introLifted ? "ready" : "loading")
                         .font(.system(size: 1))
                         .opacity(0.01)
                         .accessibilityIdentifier("uiTestBoardReady")
@@ -676,7 +752,7 @@ struct MatchView: View {
             let now = clock.now
             let elapsed = lastTick.duration(to: now)
             lastTick = now
-            guard boardReady else { continue }
+            guard boardReady, introLifted else { continue }
             let ms = Int(elapsed.components.seconds) * 1000
                 + Int(elapsed.components.attoseconds / 1_000_000_000_000_000)
             if ms > 0 {
@@ -746,10 +822,30 @@ struct MatchView: View {
         }
     }
 
+    /// One tap from the result to the next game: Ranked re-matchmakes, Casual and Duel rematch.
     private func startRematch(from current: MatchController) {
-        let nextSetup = current.setup.rematch(swapSides: current.setup.mode == .duel)
+        let nextSetup = QuickStart.next(after: current.setup, profile: store.profile)
+        store.remember(nextSetup)
         showResult = false
+        introLifted = false
         controller = MatchController(setup: nextSetup, settings: store.profile.settings)
+    }
+
+    /// Lifts the intro cover once the board is ready and a short readable floor has passed
+    /// (0.6 s, none in UI tests). Never waits longer than 2.5 s.
+    @MainActor
+    private func runIntro() async {
+        guard controller != nil else { return }
+        let clock = ContinuousClock()
+        let start = clock.now
+        let floor: Duration = skipsIntroFloor ? .zero : .milliseconds(600)
+        while !Task.isCancelled {
+            let elapsed = start.duration(to: clock.now)
+            if (boardReady && elapsed >= floor) || elapsed >= .milliseconds(2500) { break }
+            try? await clock.sleep(for: .milliseconds(50))
+        }
+        guard !Task.isCancelled else { return }
+        introLifted = true
     }
 
     /// Shows a toast after a draft stage resolves: skipped stage or an auto-pick on timeout.

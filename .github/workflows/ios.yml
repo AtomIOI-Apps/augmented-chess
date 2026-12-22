@@ -24,7 +24,7 @@ on:
         type: boolean
         default: false
       only_testing:
-        description: Optional -only-testing target (blank = full tour)
+        description: Optional -only-testing targets, comma-separated (blank = full tour)
         type: string
         default: ''
 
@@ -195,9 +195,11 @@ jobs:
           xcrun simctl bootstatus "${{ steps.sim.outputs.udid }}" -b
           ARGS=()
           if [ -n "$ONLY_TESTING" ]; then
-            ARGS+=(-only-testing:"$ONLY_TESTING")
+            # Comma-separated list of test classes/methods.
+            IFS=',' read -ra TARGETS <<< "$ONLY_TESTING"
+            for t in "${TARGETS[@]}"; do ARGS+=(-only-testing:"$t"); done
           else
-            ARGS+=(-only-testing:AugmentedChessUITests/AugmentedChessUITests -only-testing:AugmentedChessUITests/LiveMatchUITests)
+            ARGS+=(-only-testing:AugmentedChessUITests/AugmentedChessUITests -only-testing:AugmentedChessUITests/LiveMatchUITests -only-testing:AugmentedChessUITests/FlowUITests)
           fi
           xcodebuild test-without-building \
             -project AugmentedChess.xcodeproj \

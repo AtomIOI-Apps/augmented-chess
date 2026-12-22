@@ -6,6 +6,7 @@ import ChessCore
 /// (from `controller.recordedMatch`), optional augment drawer (when enabled), and actions.
 struct MatchResultView: View {
     let controller: MatchController
+    var playAgainTitle = "Play Again"
     let onPlayAgain: () -> Void
     let onHome: () -> Void
 
@@ -311,7 +312,7 @@ struct MatchResultView: View {
     private var actionButtons: some View {
         VStack(spacing: 10) {
             Button(action: onPlayAgain) {
-                Label("Play Again", systemImage: "arrow.counterclockwise")
+                Label(playAgainTitle, systemImage: controller.setup.mode == .ranked ? "arrow.right" : "arrow.counterclockwise")
                     .labelStyle(ButtonLabelStyle())
             }
             .buttonStyle(.primary)
