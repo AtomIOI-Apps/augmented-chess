@@ -80,38 +80,14 @@ struct MatchResultView: View {
                 ConfettiBurst().zIndex(1)
             }
 
-            ScrollView {
-                VStack(spacing: 18) {
-                    Wordmark(size: 18)
-                        .background { SoftPanel(spread: 14) }
-                        .padding(.top, 12)
-
-                    emblem
-                        .scaleEffect(appeared || reduceMotion ? 1 : (isLoss ? 0.88 : 1.7))
-                        .opacity(appeared ? 1 : 0)
-
-                    ceremonyHeader
-                        .staged(after: delay(.title))
-
-                    statPills
-                        .staged(after: delay(.pills))
-
-                    if let record, record.mode == .ranked,
-                       let before = record.ratingBefore,
-                       let after = record.ratingAfter {
-                        rankedCard(before: before, after: after)
-                            .staged(after: delay(.rating))
-                    }
-
-                    if showAugmentsDrawer {
-                        augmentsDrawer
-                    }
+            // The buttons sit below the scroll view, not over it: nothing can show behind them.
+            VStack(spacing: 0) {
+                ScrollView {
+                    ceremonyContent
                 }
-                .padding(.horizontal, 20)
-                .padding(.bottom, 24)
-            }
-            .scrollIndicators(.hidden)
-            .safeAreaInset(edge: .bottom) {
+                .scrollIndicators(.hidden)
+                .mask { scrollFade.ignoresSafeArea(edges: .top) }
+
                 actionButtons
                     .staged(after: delay(.buttons))
             }
@@ -133,18 +109,65 @@ struct MatchResultView: View {
         }
     }
 
+    private var ceremonyContent: some View {
+        VStack(spacing: 10) {
+            wordmark
+
+            emblem
+                .scaleEffect(appeared || reduceMotion ? 1 : (isLoss ? 0.88 : 1.7))
+                .opacity(appeared ? 1 : 0)
+
+            ceremonyHeader
+                .staged(after: delay(.title))
+
+            statPills
+                .staged(after: delay(.pills))
+
+            if let record, record.mode == .ranked,
+               let before = record.ratingBefore,
+               let after = record.ratingAfter {
+                rankedCard(before: before, after: after)
+                    .staged(after: delay(.rating))
+            }
+
+            if showAugmentsDrawer {
+                augmentsDrawer
+            }
+        }
+        .padding(.horizontal, 20)
+        .padding(.top, 4)
+        .padding(.bottom, Self.fadeHeight + 2)
+    }
+
+    private static let fadeHeight: CGFloat = 22
+
+    /// Scrolled content fades out just above the buttons; at the end of the scroll nothing is faded.
+    private var scrollFade: some View {
+        VStack(spacing: 0) {
+            Rectangle().fill(Color.black)
+            LinearGradient(colors: [Color.black, Color.black.opacity(0)], startPoint: .top, endPoint: .bottom)
+                .frame(height: Self.fadeHeight)
+        }
+    }
+
+    /// Light on the darkened board; the tight shadow keeps the thin letters readable over pale squares.
+    private var wordmark: some View {
+        Wordmark(size: 18, tint: Palette.parchmentTop)
+            .shadow(color: Color(hex: 0x1C160E).opacity(0.7), radius: 2, y: 1)
+    }
+
     // MARK: - Ceremony
 
     private var isLoss: Bool { tone == .loss }
 
     private func delay(_ part: ResultCeremony.Part) -> Double { ResultCeremony.delay(part, loss: isLoss) }
 
-    /// Darkens the live board, which `MatchView` blurs (`ResultBackdrop`). Text brings its own backing.
+    /// Darkens the live board, which `MatchView` blurs (`ResultBackdrop`). The glow stays around the crown.
     private var boardScrim: some View {
         ZStack {
             Color(hex: 0x1C160E).opacity(tone.dim)
             RadialGradient(colors: [tone.backgroundGlow.opacity(0.28), tone.backgroundGlow.opacity(0)],
-                           center: UnitPoint(x: 0.5, y: 0.22), startRadius: 20, endRadius: 190)
+                           center: UnitPoint(x: 0.5, y: 0.22), startRadius: 20, endRadius: 120)
         }
         .ignoresSafeArea()
     }
@@ -192,11 +215,12 @@ struct MatchResultView: View {
             CrownGlyph(fill: tone.crownFill, stroke: tone.crownStroke, shadow: tone.crownShadow)
                 .frame(width: 54, height: 38)
         }
+        .frame(height: 122)
         .accessibilityHidden(true)
     }
 
     private var ceremonyHeader: some View {
-        VStack(spacing: 8) {
+        VStack(spacing: 6) {
             DiamondRule(width: 200, color: tone.ruleColor, diamondFill: tone.crownFill)
             Text(headline)
                 .font(Typo.ceremony(mode == .duel && controller.winnerColor != nil ? 34 : 40))
@@ -210,11 +234,13 @@ struct MatchResultView: View {
             DiamondRule(width: 200, color: tone.ruleColor, diamondFill: tone.crownFill)
             Text(matchupSubtitle)
                 .font(.subheadline.weight(.medium))
-                .foregroundStyle(Palette.ink)
+                .foregroundStyle(Palette.ink2)
                 .padding(.top, 2)
         }
-        .background { SoftPanel(spread: 22) }
+        .frame(maxWidth: .infinity)
+        .padding(.horizontal, 18)
         .padding(.vertical, 12)
+        .cardSurface(.ivory)
     }
 
     // MARK: - Summary pills
@@ -262,7 +288,7 @@ struct MatchResultView: View {
         let rank = Rank(rating: after)
         let countDelay = delay(.rating) + 0.25
         let barStart = RatingCountUp.barStart(before: before, after: after)
-        return VStack(spacing: 12) {
+        return VStack(spacing: 10) {
             HStack(spacing: 14) {
                 RankUpBadge(before: before, after: after, size: 70,
                             delay: countDelay + RatingCountUp.duration + 0.15)
@@ -299,7 +325,8 @@ struct MatchResultView: View {
             .foregroundStyle(Palette.ink3)
             .monospacedDigit()
         }
-        .padding(18)
+        .padding(.horizontal, 18)
+        .padding(.vertical, 14)
         .cardSurface(.ivory)
     }
 
@@ -321,7 +348,8 @@ struct MatchResultView: View {
                         .foregroundStyle(Palette.ink2)
                         .rotationEffect(.degrees(showAugments ? 180 : 0))
                 }
-                .padding(16)
+                .padding(.horizontal, 16)
+                .padding(.vertical, 13)
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
@@ -385,7 +413,7 @@ struct MatchResultView: View {
                 .accessibilityIdentifier("resultHome")
         }
         .padding(.horizontal, 20)
-        .padding(.top, 24)
+        .padding(.top, 8)
         .padding(.bottom, 10)
         .background {
             LinearGradient(colors: [Color(hex: 0x1C160E).opacity(0), Color(hex: 0x1C160E).opacity(0.4)],

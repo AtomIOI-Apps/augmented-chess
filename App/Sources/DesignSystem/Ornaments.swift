@@ -41,21 +41,37 @@ struct CrownGlyph: View {
 struct CrownOrnament: View {
     var width: CGFloat = 160
     var crown: CGFloat = 24
+    /// One colour for lines and crown; nil keeps the gold.
+    var tint: Color? = nil
+
+    private var line: Color { tint ?? Palette.gold }
 
     var body: some View {
         HStack(alignment: .bottom, spacing: 5) {
             Capsule()
-                .fill(LinearGradient(colors: [Palette.gold.opacity(0), Palette.gold], startPoint: .leading, endPoint: .trailing))
+                .fill(LinearGradient(colors: [line.opacity(0), line], startPoint: .leading, endPoint: .trailing))
                 .frame(height: 1.3)
                 .padding(.bottom, crown * 0.1)
-            CrownGlyph().frame(width: crown, height: crown * 0.7)
+            glyph.frame(width: crown, height: crown * 0.7)
             Capsule()
-                .fill(LinearGradient(colors: [Palette.gold, Palette.gold.opacity(0)], startPoint: .leading, endPoint: .trailing))
+                .fill(LinearGradient(colors: [line, line.opacity(0)], startPoint: .leading, endPoint: .trailing))
                 .frame(height: 1.3)
                 .padding(.bottom, crown * 0.1)
         }
         .frame(width: width)
         .accessibilityHidden(true)
+    }
+
+    private var glyph: CrownGlyph {
+        guard let tint else { return CrownGlyph() }
+        return CrownGlyph(fill: Gradients.flat(tint), stroke: tint)
+    }
+}
+
+private extension Gradients {
+    /// A single colour where a gradient is expected.
+    static func flat(_ color: Color) -> LinearGradient {
+        LinearGradient(colors: [color, color], startPoint: .top, endPoint: .bottom)
     }
 }
 
@@ -79,17 +95,29 @@ struct DiamondRule: View {
 /// "AUGMENTED CHESS" in Cinzel gold with crown and diamond rule.
 struct Wordmark: View {
     var size: CGFloat = 21
+    /// One colour for dark backgrounds; nil keeps the gold.
+    var tint: Color? = nil
+
+    private var textFill: LinearGradient {
+        guard let tint else { return Gradients.goldText }
+        return Gradients.flat(tint)
+    }
+
+    private var diamondFill: LinearGradient {
+        guard let tint else { return Gradients.gold }
+        return Gradients.flat(tint)
+    }
 
     var body: some View {
         VStack(spacing: 4) {
-            CrownOrnament(width: size * 7.4, crown: size * 1.05)
+            CrownOrnament(width: size * 7.4, crown: size * 1.05, tint: tint)
             Text("AUGMENTED CHESS")
                 .font(Typo.wordmark(size))
                 .tracking(size * 0.06)
-                .foregroundStyle(Gradients.goldText)
+                .foregroundStyle(textFill)
                 .lineLimit(1)
                 .minimumScaleFactor(0.7)
-            DiamondRule(width: size * 7.2)
+            DiamondRule(width: size * 7.2, color: tint ?? Palette.gold, diamondFill: diamondFill)
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Augmented Chess")

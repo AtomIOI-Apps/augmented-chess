@@ -354,6 +354,7 @@ final class FlowUITests: XCTestCase {
         let next = app.buttons["playAgain"].firstMatch
         XCTAssertTrue(next.waitForExistence(timeout: 8), "result screen")
         XCTAssertTrue(next.label.contains("Next Match"), "ranked result offers the next match, got \(next.label)")
+        Thread.sleep(forTimeInterval: 1.5) // the staged buttons fade in
         shot("32-result-next")
         next.tap()
         XCTAssertTrue(waitForPlayable(timeout: 8), "next match starts with one tap")
