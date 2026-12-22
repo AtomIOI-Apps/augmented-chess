@@ -69,7 +69,7 @@ struct PlayHomeView: View {
                 .matchedTransitionSource(id: "match", in: zoom)
                 .accessibilityIdentifier("playButton")
         }
-        .rootScreen()
+        .rootScreen(bottomFade: false)
         .sheet(item: $detail) { AugmentDetailSheet(info: $0) }
         .sheet(item: $editing, onDismiss: {
             // Present the match only once the sheet is fully gone (SwiftUI drops overlapping presentations).

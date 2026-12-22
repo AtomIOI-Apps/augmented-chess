@@ -65,12 +65,13 @@ extension AugmentTier {
 /// Grid card in the Augments catalog (mockup 03).
 struct AugmentCard: View {
     let info: AugmentInfo
+    var comingSoon = false
 
     var body: some View {
         VStack(spacing: 5) {
             AugmentArt(info: info)
-                .frame(height: 84)
-                .padding(.top, 14)
+                .frame(height: 82)
+                .padding(.top, 31)   // clears the tag row, so art never touches the tags
             Text(info.name)
                 .font(.system(size: 16, weight: .semibold))
                 .foregroundStyle(Palette.ink)
@@ -88,7 +89,7 @@ struct AugmentCard: View {
         .padding(.horizontal, 11)
         .padding(.bottom, 14)
         .frame(maxWidth: .infinity, minHeight: 192, alignment: .top)
-        .overlay(alignment: .topTrailing) { TierBadge(tier: info.tier, small: true).padding(10) }
+        .overlay(alignment: .top) { tagRow }
         .background {
             if info.tier == .prismatic {
                 PrismaticSheen().clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
@@ -98,5 +99,24 @@ struct AugmentCard: View {
         .contentShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
         .accessibilityElement(children: .combine)
         .accessibilityIdentifier("card-\(info.id)")
+    }
+
+    private var tagRow: some View {
+        HStack(spacing: 4) {
+            Group {
+                if comingSoon {
+                    // Narrow phones have no room for the full tag beside the Prismatic badge.
+                    ViewThatFits(in: .horizontal) {
+                        ComingSoonTag()
+                        ComingSoonTag(text: "Soon")
+                    }
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            TierBadge(tier: info.tier, small: true).fixedSize()
+        }
+        .frame(maxWidth: .infinity, alignment: .trailing)   // no tag: the badge stays on the right
+        .padding(.top, 9)
+        .padding(.horizontal, 9)
     }
 }

@@ -170,8 +170,10 @@ struct AugmentSlotsRow: View {
 
 /// Small capsule marking catalog entries and draft styles that aren't playable yet.
 struct ComingSoonTag: View {
+    var text = "Coming soon"
+
     var body: some View {
-        Text("Coming soon")
+        Text(text)
             .font(.system(size: 10, weight: .semibold))
             .foregroundStyle(Palette.ink3)
             .padding(.horizontal, 7)

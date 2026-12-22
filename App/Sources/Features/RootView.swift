@@ -56,11 +56,13 @@ extension View {
     }
 
     /// Hides the system bar on tab roots, which draw their own header.
-    func rootScreen() -> some View {
+    /// Pass `bottomFade: false` on a screen with a `PinnedAction`: it brings its own fade,
+    /// and the shared one would be drawn on top of the button.
+    func rootScreen(bottomFade: Bool = true) -> some View {
         toolbar(.hidden, for: .navigationBar)
             .background(ParchmentBackground())
             .statusBarFade()
-            .bottomBarFade()
+            .bottomBarFade(visible: bottomFade)
     }
 
     /// Pushed screen chrome: native glass back button, crowned title, parchment ground.
