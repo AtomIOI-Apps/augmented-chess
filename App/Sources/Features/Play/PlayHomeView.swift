@@ -2,29 +2,29 @@ import SwiftUI
 import AppCore
 import ChessCore
 
-/// Play tab: the fastest path into a game.
+/// Play tab hub: pick a mode once, then one tap on Play starts a match with the remembered setup.
 struct PlayHomeView: View {
     @Binding var tab: AppTab
     @Environment(AppStore.self) private var store
     @State private var detail: AugmentInfo?
+    @State private var editing: GameMode?
+    @State private var pending: MatchSetup?
+    @State private var starting: MatchSetup?
+
+    private var mode: GameMode { store.profile.prefs.lastMode }
+    private var modeBinding: Binding<GameMode> {
+        Binding(get: { store.profile.prefs.lastMode },
+                set: { m in withAnimation(.easeInOut(duration: 0.22)) { store.setMode(m) } })
+    }
 
     var body: some View {
         let profile = store.profile
         ScrollView {
             VStack(spacing: 14) {
                 header(profile)
-                RankedHeroCard(profile: profile, streak: store.stats.currentStreak)
-                HStack(spacing: 12) {
-                    NavigationLink(value: Route.lobby(.casual)) {
-                        ModeTile(title: "Casual", subtitle: "Pick any bot", icon: "icon-knight", tone: .sage)
-                    }
-                    .accessibilityIdentifier("playCasual")
-                    NavigationLink(value: Route.lobby(.duel)) {
-                        ModeTile(title: "Friend Duel", subtitle: "Pass & play", icon: "icon-duel", tone: .gold)
-                    }
-                    .accessibilityIdentifier("playDuel")
-                }
-                .buttonStyle(.pressable)
+                PillSegmented(options: GameMode.allCases, selection: modeBinding) { $0.hubTitle }
+                modeCard(profile)
+                    .animation(.easeInOut(duration: 0.22), value: mode)
 
                 LadderCard(profile: profile)
 
@@ -47,11 +47,68 @@ struct PlayHomeView: View {
             }
             .padding(.horizontal, 18)
             .padding(.top, 4)
-            .padding(.bottom, 32)
+            .padding(.bottom, 16)
         }
         .scrollIndicators(.hidden)
+        .safeAreaInset(edge: .bottom) {
+            PinnedAction { play() } label: { playLabel(profile) }
+                .accessibilityIdentifier("playButton")
+        }
         .rootScreen()
         .sheet(item: $detail) { AugmentDetailSheet(info: $0) }
+        .sheet(item: $editing, onDismiss: {
+            // Present the match only once the sheet is fully gone (SwiftUI drops overlapping presentations).
+            if let next = pending { pending = nil; starting = next }
+        }) { m in
+            MatchSetupSheet(mode: m) { setup in
+                store.remember(setup)
+                FlowTiming.markTap()
+                pending = setup
+                editing = nil
+            }
+        }
+        .fullScreenCover(item: $starting) { MatchView(setup: $0) }
+    }
+
+    @ViewBuilder
+    private func modeCard(_ profile: PlayerProfile) -> some View {
+        let prefs = profile.prefs
+        let summary = QuickStart.summary(for: mode, prefs: prefs, profile: profile)
+        Group {
+            switch mode {
+            case .ranked:
+                RankedHeroCard(profile: profile, streak: store.stats.currentStreak)
+            case .casual:
+                Button { editing = .casual } label: { CasualModeCard(bot: prefs.casual.bot, summary: summary) }
+                    .buttonStyle(.pressable)
+                    .accessibilityIdentifier("modeCard")
+            case .duel:
+                Button { editing = .duel } label: {
+                    DuelModeCard(names: prefs.duel.names(profileName: profile.name), summary: summary)
+                }
+                .buttonStyle(.pressable)
+                .accessibilityIdentifier("modeCard")
+            }
+        }
+        .id(mode)
+        .transition(.opacity.combined(with: .scale(scale: 0.98)))
+    }
+
+    private func playLabel(_ profile: PlayerProfile) -> some View {
+        switch mode {
+        case .ranked: Label("Play Ranked", image: "icon-knight")
+        case .casual: Label("Play \(profile.prefs.casual.bot.name)", image: "icon-knight")
+        case .duel: Label("Start Duel", image: "icon-duel")
+        }
+    }
+
+    /// The one-tap path: build the remembered setup for the selected mode and go.
+    private func play() {
+        let setup = QuickStart.setup(for: mode, prefs: store.profile.prefs, profile: store.profile,
+                                     augments: AppFeatures.augmentDrafts)
+        store.remember(setup)
+        FlowTiming.markTap()
+        starting = setup
     }
 
     private func header(_ profile: PlayerProfile) -> some View {
@@ -118,11 +175,6 @@ struct RankedHeroCard: View {
                     .padding(.top, 2)
                 }
             }
-            NavigationLink(value: Route.lobby(.ranked)) {
-                Label("Play Ranked", image: "icon-knight")
-            }
-            .buttonStyle(.primary)
-            .accessibilityIdentifier("playRanked")
             Text("\(TimeControl.ranked.longLabel) · 3 augment drafts · King Capture")
                 .font(.footnote)
                 .foregroundStyle(Palette.ink2)
@@ -132,36 +184,89 @@ struct RankedHeroCard: View {
     }
 }
 
-struct ModeTile: View {
-    let title: String
-    let subtitle: String
-    let icon: String
-    let tone: CardTone
+/// Casual mode card: the remembered bot and setup. Tapping it opens the setup sheet.
+struct CasualModeCard: View {
+    let bot: BotProfile
+    let summary: String
 
     var body: some View {
-        HStack(spacing: 10) {
-            Image(icon)
-                .renderingMode(.template)
-                .foregroundStyle(tone == .gold ? Palette.goldDeep : Palette.sage600)
-                .frame(width: 42, height: 42)
-                .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(tone == .gold ? Palette.goldTint : Palette.sageTint))
-                .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(Palette.hairline, lineWidth: 1))
-            VStack(alignment: .leading, spacing: 2) {
-                Text(title)
-                    .font(.system(size: 16, weight: .semibold))
-                    .foregroundStyle(Palette.ink)
-                    .lineLimit(1)
-                Text(subtitle)
-                    .font(.footnote)
+        HStack(spacing: 14) {
+            Avatar(bot: bot, size: 70, ring: 3, showLevel: true)
+            VStack(alignment: .leading, spacing: 4) {
+                Text("Casual · Unrated").capsStyle()
+                HStack(alignment: .firstTextBaseline, spacing: 10) {
+                    Text(bot.name)
+                        .font(.system(size: 24, weight: .bold))
+                        .foregroundStyle(Palette.ink)
+                        .lineLimit(1)
+                    Text(Format.grouped(bot.rating))
+                        .font(.subheadline).monospacedDigit()
+                        .foregroundStyle(Palette.ink2)
+                }
+                StrengthPips(filled: bot.strength)
+                Text(summary)
+                    .font(.footnote).monospacedDigit()
                     .foregroundStyle(Palette.ink2)
-                    .lineLimit(1)
+                    .lineLimit(2)
             }
             Spacer(minLength: 0)
+            ChangeHint()
         }
-        .padding(12)
-        .frame(maxWidth: .infinity)
+        .padding(18)
+        .frame(maxWidth: .infinity, alignment: .leading)
         .cardSurface()
+        .contentShape(Rectangle())
     }
+}
+
+/// Friend Duel mode card: the remembered names and clock.
+struct DuelModeCard: View {
+    let names: (white: String, black: String)
+    let summary: String
+
+    var body: some View {
+        HStack(spacing: 14) {
+            Image("icon-duel")
+                .renderingMode(.template)
+                .foregroundStyle(Palette.goldDeep)
+                .frame(width: 70, height: 70)
+                .background(RoundedRectangle(cornerRadius: 20, style: .continuous).fill(Palette.goldTint))
+                .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).strokeBorder(Palette.hairline, lineWidth: 1))
+            VStack(alignment: .leading, spacing: 4) {
+                Text("Friend Duel · Pass & play").capsStyle()
+                Text("\(names.white) vs \(names.black)")
+                    .font(.system(size: 22, weight: .bold))
+                    .foregroundStyle(Palette.ink)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.7)
+                Text(summary)
+                    .font(.footnote).monospacedDigit()
+                    .foregroundStyle(Palette.ink2)
+                    .lineLimit(2)
+            }
+            Spacer(minLength: 0)
+            ChangeHint()
+        }
+        .padding(18)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .cardSurface()
+        .contentShape(Rectangle())
+    }
+}
+
+private struct ChangeHint: View {
+    var body: some View {
+        VStack(spacing: 3) {
+            Image(systemName: "slider.horizontal.3").font(.system(size: 17, weight: .semibold))
+            Text("Change").font(.caption2.weight(.medium))
+        }
+        .foregroundStyle(Palette.sage600)
+    }
+}
+
+extension GameMode {
+    /// Hub switcher title (also the `seg-<title>` accessibility id).
+    var hubTitle: String { self == .duel ? "Friend Duel" : title }
 }
 
 /// Where you sit on the bot ladder: the bot just below you, you, the bot just above.

@@ -2,57 +2,37 @@ import SwiftUI
 import AppCore
 import ChessCore
 
-enum LobbyMode: String, Hashable, CaseIterable {
-    case ranked, casual, duel
-    var title: String {
-        switch self {
-        case .ranked: "Ranked"
-        case .casual: "Casual"
-        case .duel: "Friend Duel"
-        }
-    }
-}
+/// Optional setup sheet off the Play hub's mode card. Edits the remembered setup for one mode;
+/// its own Play button starts the match straight away.
+struct MatchSetupSheet: View {
+    let mode: GameMode
+    let onPlay: (MatchSetup) -> Void
 
-/// Match Lobby (mockup 01): Ranked search, Casual bot picker, Friend Duel setup.
-struct LobbyView: View {
-    @State private var mode: LobbyMode
-    @State private var starting: MatchSetup?
-
-    init(initial: LobbyMode) {
-        _mode = State(initialValue: initial)
-    }
+    @Environment(\.dismiss) private var dismiss
 
     var body: some View {
         VStack(spacing: 0) {
-            PillSegmented(options: LobbyMode.allCases, selection: $mode) { $0.title }
-                .padding(.horizontal, 18)
+            Text(mode == .duel ? "Friend Duel" : "Casual Game")
+                .font(.system(size: 19, weight: .semibold))
+                .foregroundStyle(Palette.ink)
+                .frame(maxWidth: .infinity)
+                .frame(height: 56)
+                .overlay(alignment: .trailing) {
+                    GlassIconButton(systemImage: "xmark", tint: Palette.ink2, size: 38) { dismiss() }
+                        .padding(.trailing, 16)
+                        .accessibilityLabel("Close")
+                        .accessibilityIdentifier("closeSheet")
+                }
                 .padding(.top, 8)
-            Group {
-                switch mode {
-                case .ranked: RankedSearchView { starting = $0 }
-                case .casual: CasualSetupView { starting = $0 }
-                case .duel: DuelSetupView { starting = $0 }
-                }
-            }
-            .frame(maxHeight: .infinity)
-            .transition(.opacity.combined(with: .scale(scale: 0.98)))
-            .animation(.easeInOut(duration: 0.25), value: mode)
-        }
-        .pushedScreen("Match Lobby")
-        .toolbar {
-            ToolbarItem(placement: .topBarTrailing) {
-                NavigationLink(value: Route.settings) {
-                    Image(systemName: "gearshape").foregroundStyle(Palette.goldDeep)
-                }
-                .accessibilityLabel("Settings")
+            switch mode {
+            case .duel: DuelSetupView(onStart: onPlay)
+            default: CasualSetupView(onStart: onPlay)
             }
         }
-        .fullScreenCover(item: $starting) { setup in
-            MatchView(setup: setup)
-        }
-        .task {
-            await BoardScene.preloadTemplates()
-        }
+        .presentationDetents([.large])
+        .presentationDragIndicator(.visible)
+        .presentationBackground(Palette.parchment)
+        .presentationCornerRadius(34)
     }
 }
 

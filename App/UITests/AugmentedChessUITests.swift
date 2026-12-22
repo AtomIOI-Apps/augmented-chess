@@ -55,8 +55,8 @@ final class AugmentedChessUITests: XCTestCase {
     private func settle(_ seconds: TimeInterval = 1.2) { Thread.sleep(forTimeInterval: seconds) }
 
     func testScreenshotTour() {
-        let playRanked = app.buttons["playRanked"]
-        XCTAssertTrue(playRanked.waitForExistence(timeout: 15), "Play tab should show")
+        let play = app.buttons["playButton"]
+        XCTAssertTrue(play.waitForExistence(timeout: 15), "Play hub should show")
         settle(1.5)
         shot("01-play")
 
@@ -102,23 +102,8 @@ final class AugmentedChessUITests: XCTestCase {
         }
 
         tapTab("Play", rawValue: "play")
-        XCTAssertTrue(playRanked.waitForExistence(timeout: 5))
-        playRanked.tap()
-        XCTAssertTrue(app.staticTexts["searching"].waitForExistence(timeout: 5), "Ranked search should start")
-        settle(0.4)
-        shot("09-lobby-searching")
-
-        app.buttons["seg-Casual"].tap()
-        settle(1.0)
-        shot("11-casual")
-        app.buttons["seg-Friend Duel"].tap()
-        settle(1.0)
-        shot("12-friend-duel")
-
-        app.buttons["seg-Ranked"].tap()
-        XCTAssertTrue(app.staticTexts["opponentFound"].waitForExistence(timeout: 8), "Opponent should be found")
-        settle(0.5)
-        shot("10-opponent-found")
+        XCTAssertTrue(play.waitForExistence(timeout: 5))
+        hubModes(settle: settle)
     }
 }
 
@@ -141,23 +126,13 @@ final class LobbySmokeUITests: XCTestCase {
     }
 
     func testLobbySmoke() {
-        let playRanked = app.buttons["playRanked"]
-        XCTAssertTrue(playRanked.waitForExistence(timeout: 15), "Play tab should show")
+        let play = app.buttons["playButton"]
+        XCTAssertTrue(play.waitForExistence(timeout: 15), "Play hub should show")
         Thread.sleep(forTimeInterval: 0.8)
         shot("01-play")
 
-        playRanked.tap()
-        XCTAssertTrue(app.staticTexts["searching"].waitForExistence(timeout: 5), "Ranked search should start")
-        Thread.sleep(forTimeInterval: 0.8)
-        shot("09-lobby-searching")
-
-        app.buttons["seg-Casual"].tap()
-        Thread.sleep(forTimeInterval: 0.8)
-        shot("11-casual")
-
-        app.buttons["seg-Friend Duel"].tap()
-        Thread.sleep(forTimeInterval: 0.8)
-        shot("12-friend-duel")
+        hubModes(settle: { Thread.sleep(forTimeInterval: $0) })
+        XCTAssertEqual(app.buttons.matching(identifier: "playButton").count, 1, "exactly one Play button")
     }
 }
 
@@ -350,6 +325,125 @@ final class LiveMatchUITests: XCTestCase {
     }
 }
 
+/// Phase 6 Fast Flow: launch → Play hub → one tap → draft, and one tap from result to the next game.
+final class FlowUITests: XCTestCase {
+    private var app: XCUIApplication!
+
+    override func setUp() {
+        continueAfterFailure = true
+        app = XCUIApplication()
+        app.launchArguments = ["-demo", "-flowTiming"]
+        app.launch()
+    }
+
+    private func shot(_ name: String) {
+        let a = XCTAttachment(screenshot: app.screenshot())
+        a.name = name
+        a.lifetime = .keepAlways
+        add(a)
+    }
+
+    /// In-app tap → intro-lifted time (ms), free of XCUITest polling overhead.
+    /// In-app report "<total> appear=<ms> ready=<ms>" (see FlowTiming).
+    private func inAppFlowReport(file: StaticString = #filePath, line: UInt = #line) -> (ms: Int, report: String)? {
+        let t = app.staticTexts["flowTapToPlayableMs"].firstMatch
+        guard t.waitForExistence(timeout: 5) else {
+            XCTFail("flowTapToPlayableMs not in the tree", file: file, line: line)
+            return nil
+        }
+        func total() -> Int? { t.label.split(separator: " ").first.flatMap { Int($0) } }
+        let deadline = Date().addingTimeInterval(4)
+        while Date() < deadline, total() == nil { Thread.sleep(forTimeInterval: 0.1) }
+        guard let ms = total() else {
+            XCTFail("flow timing label is '\(t.label)'", file: file, line: line)
+            return nil
+        }
+        return (ms, t.label)
+    }
+
+    /// Takes the first offer until the draft overlay closes.
+    private func clearDraft() {
+        let draft = app.descendants(matching: .any)["draftOverlay"].firstMatch
+        for _ in 0..<3 {
+            let card = app.buttons["draftCard-0"].firstMatch
+            guard card.waitForExistence(timeout: 2) else { break }
+            card.tap()
+            Thread.sleep(forTimeInterval: 0.9)
+        }
+        let gone = Date().addingTimeInterval(8)
+        while draft.exists && Date() < gone { Thread.sleep(forTimeInterval: 0.2) }
+    }
+
+    /// Something the player can act on: the draft overlay, or the board HUD once the intro is down.
+    private func waitForPlayable(timeout: TimeInterval) -> Bool {
+        let draft = app.descendants(matching: .any)["draftOverlay"].firstMatch
+        let intro = app.descendants(matching: .any)["matchIntro"].firstMatch
+        let menu = app.buttons["matchMenu"].firstMatch
+        let deadline = Date().addingTimeInterval(timeout)
+        while Date() < deadline {
+            if draft.exists && !intro.exists { return true }
+            if menu.exists && menu.isHittable && !intro.exists { return true }
+            Thread.sleep(forTimeInterval: 0.05)
+        }
+        return false
+    }
+
+    func testOneTapToBoard() {
+        let play = app.buttons["playButton"]
+        XCTAssertTrue(play.waitForExistence(timeout: 15), "app opens on the Play hub")
+        Thread.sleep(forTimeInterval: 1.5)   // warm: piece templates preload at launch
+        shot("30-hub")
+        let start = Date()
+        play.tap()
+        XCTAssertTrue(waitForPlayable(timeout: 6), "one tap reaches the draft or board")
+        let wall = Date().timeIntervalSince(start)
+        shot("31-first-playable")
+        clearDraft()
+        let timing = inAppFlowReport()
+        print("FLOW tap-to-playable in-app=\(timing?.report ?? "n/a") xcuitest-wall=\(String(format: "%.2f", wall)) s")
+        XCTAssertNotNil(timing, "in-app flow timing should be exposed")
+        // Name carries the numbers into the CI sheet index.
+        shot("34-timing-\((timing?.report ?? "none").replacingOccurrences(of: " ", with: "_"))")
+        // 1.5 s is the warm on-device target (checked on device). The CI simulator renders
+        // RealityKit in software; spec 6c bounds it at 8 s there.
+        if let ms = timing?.ms { XCTAssertLessThanOrEqual(ms, 8_000, "tap Play → playable took \(ms) ms in-app") }
+    }
+
+    func testResultToNextGameIsOneTap() {
+        let play = app.buttons["playButton"]
+        XCTAssertTrue(play.waitForExistence(timeout: 15), "hub")
+        app.buttons["seg-Ranked"].tap()
+        Thread.sleep(forTimeInterval: 0.6)
+        play.tap()
+        XCTAssertTrue(waitForPlayable(timeout: 10), "ranked match reaches draft/board")
+        clearDraft()
+        let menu = app.buttons["matchMenu"].firstMatch
+        XCTAssertTrue(menu.waitForExistence(timeout: 8), "match menu after draft")
+        let resign = app.buttons["Resign"].firstMatch
+        for _ in 0..<3 where !resign.exists {
+            menu.tap()
+            _ = resign.waitForExistence(timeout: 3)
+        }
+        // The menu animates open; tap only once the item has a valid hit point.
+        let ready = Date().addingTimeInterval(3)
+        while !resign.isHittable && Date() < ready { Thread.sleep(forTimeInterval: 0.1) }
+        // SwiftUI menu items can report an invalid activation point while visible; tap the frame.
+        if resign.isHittable { resign.tap() } else { resign.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap() }
+        let confirm = app.buttons["Resign Match"].firstMatch
+        XCTAssertTrue(confirm.waitForExistence(timeout: 5), "resign confirmation")
+        confirm.tap()
+        let next = app.buttons["playAgain"].firstMatch
+        XCTAssertTrue(next.waitForExistence(timeout: 8), "result screen")
+        XCTAssertTrue(next.label.contains("Next Match"), "ranked result offers the next match, got \(next.label)")
+        shot("32-result-next")
+        next.tap()
+        XCTAssertTrue(waitForPlayable(timeout: 8), "next match starts with one tap")
+        shot("33-next-match")
+        clearDraft()
+        shot("35-next-timing-\((inAppFlowReport()?.report ?? "none").replacingOccurrences(of: " ", with: "_"))")
+    }
+}
+
 /// Slice 4b: augment draft overlay on the fixed UI-test match with drafts enabled.
 final class DraftOverlayUITests: XCTestCase {
     private var app: XCUIApplication!
@@ -391,5 +485,38 @@ final class DraftOverlayUITests: XCTestCase {
         XCTAssertTrue(slot.waitForExistence(timeout: 5), "owned augment slot should appear in the bottom HUD")
         settle(0.4)
         shot("26-hud-slots")
+    }
+}
+
+extension XCTestCase {
+    /// Walks the Play hub's three modes and the setup sheet, with screenshots.
+    func hubModes(settle: (TimeInterval) -> Void) {
+        let app = XCUIApplication()
+        func shot(_ name: String) {
+            let a = XCTAttachment(screenshot: app.screenshot())
+            a.name = name
+            a.lifetime = .keepAlways
+            add(a)
+        }
+        app.buttons["seg-Ranked"].tap()
+        settle(0.8)
+        XCTAssertTrue(app.buttons["playButton"].label.contains("Ranked"), "Play button follows the mode")
+        shot("09-hub-ranked")
+
+        app.buttons["seg-Casual"].tap()
+        settle(0.8)
+        shot("11-hub-casual")
+        let card = app.buttons["modeCard"]
+        XCTAssertTrue(card.waitForExistence(timeout: 3), "Casual mode card")
+        card.tap()
+        XCTAssertTrue(app.buttons["sheetPlay"].waitForExistence(timeout: 5), "Setup sheet opens")
+        settle(1.0)
+        shot("13-setup-sheet")
+        app.buttons["closeSheet"].tap()
+        settle(0.8)
+
+        app.buttons["seg-Friend Duel"].tap()
+        settle(0.8)
+        shot("12-hub-duel")
     }
 }

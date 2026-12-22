@@ -62,6 +62,21 @@ public final class AppStore {
         save()
     }
 
+    /// Remembers a setup the player just started, so the Play button repeats it.
+    public func remember(_ setup: MatchSetup) {
+        update { $0.prefs = QuickStart.remembering(setup, in: $0.prefs) }
+    }
+
+    /// Selects the Play hub's mode.
+    public func setMode(_ mode: GameMode) {
+        update { $0.prefs.lastMode = mode }
+    }
+
+    /// Edits the remembered quick-start setup.
+    public func updatePrefs(_ change: (inout QuickStartPrefs) -> Void) {
+        update { change(&$0.prefs) }
+    }
+
     /// Records a finished game and applies its rating and XP to the profile.
     public func record(_ match: MatchRecord) {
         var m = match

@@ -230,7 +230,9 @@ public struct GameSettings: Codable, Equatable, Sendable {
     public var autoQueen = true
     public var soundVolume = 0.7
     public var haptics = true
-    public var passAndPlayCurtain = true
+    /// "Hide board between turns" in Friend Duel. Off by default: the curtain still appears
+    /// before private draft picks (D10).
+    public var passAndPlayCurtain = false
     public var turnBoardToPlayer = true
     public init() {}
 }
@@ -246,6 +248,8 @@ public struct PlayerProfile: Codable, Equatable, Sendable {
     public var pieceTheme: String
     public var settings: GameSettings
     public var onboarded: Bool
+    /// Remembered one-tap Play setup. Optional so saves from older builds still decode; use `prefs`.
+    public var quickStart: QuickStartPrefs?
 
     public init(name: String = "Player", crest: String = "crest-hooded", rating: Int = Elo.startingRating) {
         self.name = name

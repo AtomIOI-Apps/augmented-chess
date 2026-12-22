@@ -12,7 +12,6 @@ enum AppTab: String, Hashable {
 
 /// Pushed destinations shared by every tab's navigation stack.
 enum Route: Hashable {
-    case lobby(LobbyMode)
     case settings
     case themes
     case licenses
@@ -38,6 +37,8 @@ struct RootView: View {
             }
         }
         .sensoryFeedback(.selection, trigger: tab) { _, _ in hapticsOn }
+        // Warm the 3D piece cache at launch so the first match board is ready on tap.
+        .task { await BoardScene.preloadTemplates() }
     }
 }
 
@@ -45,7 +46,6 @@ extension View {
     func appRoutes() -> some View {
         navigationDestination(for: Route.self) { route in
             switch route {
-            case .lobby(let mode): LobbyView(initial: mode)
             case .settings: SettingsView()
             case .themes: ThemesView()
             case .licenses: LicensesView()
