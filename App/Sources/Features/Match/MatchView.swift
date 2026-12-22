@@ -27,6 +27,7 @@ struct MatchView: View {
     @State private var toast: String?
     /// The intro cover is down: the board is ready and the player has seen who they're playing.
     @State private var introLifted = false
+    @State private var flowMs: Int?
 
     private let isUITestLaunch = ProcessInfo.processInfo.arguments.contains("-uiTestMatch")
     /// Any UI-test launch (`-uiTestMatch`, `-uiTestDraft`): the intro has no minimum time.
@@ -58,6 +59,14 @@ struct MatchView: View {
             }
         }
         .animation(.easeOut(duration: 0.25), value: introLifted)
+        .overlay(alignment: .bottomLeading) {
+            if FlowTiming.enabled, let flowMs {
+                Text("\(flowMs)")
+                    .font(.system(size: 1))
+                    .opacity(0.01)
+                    .accessibilityIdentifier("flowTapToPlayableMs")
+            }
+        }
         .onAppear {
             if controller == nil {
                 controller = MatchController(setup: setup, settings: store.profile.settings)
@@ -826,6 +835,7 @@ struct MatchView: View {
     private func startRematch(from current: MatchController) {
         let nextSetup = QuickStart.next(after: current.setup, profile: store.profile)
         store.remember(nextSetup)
+        FlowTiming.markTap()
         showResult = false
         introLifted = false
         controller = MatchController(setup: nextSetup, settings: store.profile.settings)
@@ -846,6 +856,8 @@ struct MatchView: View {
         }
         guard !Task.isCancelled else { return }
         introLifted = true
+        FlowTiming.markPlayable()
+        flowMs = FlowTiming.lastMs
     }
 
     /// Shows a toast after a draft stage resolves: skipped stage or an auto-pick on timeout.

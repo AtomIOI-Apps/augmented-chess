@@ -62,6 +62,7 @@ struct PlayHomeView: View {
         }) { m in
             MatchSetupSheet(mode: m) { setup in
                 store.remember(setup)
+                FlowTiming.markTap()
                 pending = setup
                 editing = nil
             }
@@ -106,6 +107,7 @@ struct PlayHomeView: View {
         let setup = QuickStart.setup(for: mode, prefs: store.profile.prefs, profile: store.profile,
                                      augments: AppFeatures.augmentDrafts)
         store.remember(setup)
+        FlowTiming.markTap()
         starting = setup
     }
 
