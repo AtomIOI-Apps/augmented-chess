@@ -1,10 +1,12 @@
 import SwiftUI
+import AppCore
 
 /// Sage capsule with a gold rim: the one primary action per screen.
 struct PrimaryButtonStyle: ButtonStyle {
     var height: CGFloat = 56
     @Environment(\.hapticsOn) private var hapticsOn
     @Environment(\.isEnabled) private var isEnabled
+    @Environment(\.sound) private var sound
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
@@ -24,6 +26,9 @@ struct PrimaryButtonStyle: ButtonStyle {
             .opacity(isEnabled ? 1 : 0.5)
             .scaleEffect(configuration.isPressed ? 0.97 : 1)
             .animation(.spring(response: 0.26, dampingFraction: 0.7), value: configuration.isPressed)
+            .onChange(of: configuration.isPressed) { _, pressed in
+                if pressed { sound?.play(.tap, gain: 0.9) }
+            }
             .sensoryFeedback(.impact(flexibility: .soft, intensity: 0.75), trigger: configuration.isPressed) { _, pressed in
                 pressed && hapticsOn
             }
@@ -34,6 +39,7 @@ struct PrimaryButtonStyle: ButtonStyle {
 struct SecondaryButtonStyle: ButtonStyle {
     var height: CGFloat = 52
     @Environment(\.hapticsOn) private var hapticsOn
+    @Environment(\.sound) private var sound
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
@@ -49,6 +55,9 @@ struct SecondaryButtonStyle: ButtonStyle {
             }
             .scaleEffect(configuration.isPressed ? 0.97 : 1)
             .animation(.spring(response: 0.26, dampingFraction: 0.7), value: configuration.isPressed)
+            .onChange(of: configuration.isPressed) { _, pressed in
+                if pressed { sound?.play(.tap, gain: 0.7) }
+            }
             .sensoryFeedback(.impact(flexibility: .soft, intensity: 0.5), trigger: configuration.isPressed) { _, pressed in
                 pressed && hapticsOn
             }
@@ -57,6 +66,8 @@ struct SecondaryButtonStyle: ButtonStyle {
 
 /// Muted pill ("Cancel Search").
 struct QuietButtonStyle: ButtonStyle {
+    @Environment(\.sound) private var sound
+
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .font(.system(size: 18, weight: .semibold))
@@ -67,6 +78,9 @@ struct QuietButtonStyle: ButtonStyle {
             .background(Capsule().fill(Color(hex: 0xE6E0D2)))
             .scaleEffect(configuration.isPressed ? 0.96 : 1)
             .animation(.spring(response: 0.26, dampingFraction: 0.7), value: configuration.isPressed)
+            .onChange(of: configuration.isPressed) { _, pressed in
+                if pressed { sound?.play(.tap, gain: 0.6) }
+            }
     }
 }
 
@@ -74,6 +88,7 @@ struct QuietButtonStyle: ButtonStyle {
 struct PressableStyle: ButtonStyle {
     var scale: CGFloat = 0.97
     @Environment(\.hapticsOn) private var hapticsOn
+    @Environment(\.sound) private var sound
 
     init(scale: CGFloat = 0.97) { self.scale = scale }
 
@@ -82,6 +97,9 @@ struct PressableStyle: ButtonStyle {
             .scaleEffect(configuration.isPressed ? scale : 1)
             .brightness(configuration.isPressed ? -0.015 : 0)
             .animation(.spring(response: 0.28, dampingFraction: 0.72), value: configuration.isPressed)
+            .onChange(of: configuration.isPressed) { _, pressed in
+                if pressed { sound?.play(.tap, gain: 0.55) }
+            }
             .sensoryFeedback(.impact(flexibility: .soft, intensity: 0.45), trigger: configuration.isPressed) { _, pressed in
                 pressed && hapticsOn
             }

@@ -109,6 +109,24 @@ public enum DraftStyle: String, Codable, Sendable, CaseIterable, Identifiable {
     }
 }
 
+/// A fixed start position with scripted opponent replies. Only UI tests use one.
+public struct MatchScenario: Hashable, Sendable {
+    public let startFEN: String
+    /// Replies like "a7a6"; the opponent plays the first one that is legal, else it searches as usual.
+    public let replies: [String]
+
+    func reply(in actions: [Action]) -> Action? {
+        for reply in replies {
+            let match = actions.first { action in
+                guard case .move(let move) = action else { return false }
+                return "\(move.from)\(move.to)" == reply
+            }
+            if let match { return match }
+        }
+        return nil
+    }
+}
+
 /// Configuration handed from the lobby (or rematch) into a live match.
 public struct MatchSetup: Identifiable, Hashable, Sendable {
     public let id: UUID
@@ -122,6 +140,8 @@ public struct MatchSetup: Identifiable, Hashable, Sendable {
     public var seed: UInt64?
     /// False plays plain chess: no drafts, so no augments (the lobby's choice until Set 1 is playable).
     public var augmentsEnabled: Bool
+    /// Nil for every real match; rematches and next matches never carry it over.
+    public private(set) var scenario: MatchScenario?
 
     public init(id: UUID = UUID(), mode: GameMode, opponent: BotProfile?, opponentName: String,
                 playerName: String, timeControl: TimeControl, draftStyle: DraftStyle,
@@ -164,6 +184,17 @@ public struct MatchSetup: Identifiable, Hashable, Sendable {
     public static var uiTestDraft: MatchSetup {
         var setup = uiTest
         setup.augmentsEnabled = true
+        return setup
+    }
+
+    /// Ranked UI-test match two moves from a win (`-uiTestMate`), used by `BigMomentsUITests`:
+    /// Qh5xf7 gives check, Black answers a7-a6, Qf7xe8 takes the king.
+    public static var uiTestMate: MatchSetup {
+        var setup = uiTest
+        setup.mode = .ranked
+        setup.timeControl = .ranked
+        setup.scenario = MatchScenario(startFEN: "r1b1kb1r/pp1p1ppp/1qp2n2/4p2Q/2B1P3/2N5/PPPP1PPP/R1B1K1NR w KQkq - 4 5",
+                                       replies: ["a7a6"])
         return setup
     }
 }
@@ -250,6 +281,9 @@ public struct PlayerProfile: Codable, Equatable, Sendable {
     public var onboarded: Bool
     /// Remembered one-tap Play setup. Optional so saves from older builds still decode; use `prefs`.
     public var quickStart: QuickStartPrefs?
+    /// The win streak the player last saw on the Play screen; growing past it pulses the flame.
+    /// Optional so saves from older builds still decode.
+    public var lastSeenStreak: Int?
 
     public init(name: String = "Player", crest: String = "crest-hooded", rating: Int = Elo.startingRating) {
         self.name = name

@@ -157,6 +157,8 @@ guard CGImageDestinationFinalize(dest) else {
 }
 
 let indexURL = outDir.appendingPathComponent("index.txt")
+// Also into the job log: UI tests carry measured values in shot names.
+print(indexLines.joined(separator: "\n"))
 try (indexLines.joined(separator: "\n") + "\n").write(to: indexURL, atomically: true, encoding: .utf8)
 
 let sizeBytes = (try? FileManager.default.attributesOfItem(atPath: sheetURL.path)[.size] as? Int) ?? 0

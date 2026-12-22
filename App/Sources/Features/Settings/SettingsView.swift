@@ -5,6 +5,7 @@ import ChessCore
 /// S8: grouped cards in the Crownforge palette.
 struct SettingsView: View {
     @Environment(AppStore.self) private var store
+    @Environment(\.sound) private var sound
     @State private var name = ""
 
     var body: some View {
@@ -42,7 +43,12 @@ struct SettingsView: View {
 
                 section("Feel") {
                     row("Sound", icon: "speaker.wave.2.fill", tile: Palette.gold) {
-                        Slider(value: setting(\.soundVolume), in: 0...1)
+                        Slider(value: setting(\.soundVolume), in: 0...1, onEditingChanged: { editing in
+                            // Preview the new level on release.
+                            guard !editing else { return }
+                            sound?.volume = Float(store.profile.settings.soundVolume)
+                            sound?.play(.tap)
+                        })
                             .tint(Palette.sage600)
                             .frame(width: 164)
                     }
@@ -162,6 +168,7 @@ struct LicensesView: View {
         ("Chess pieces", "\u{201C}Chess Set\u{201D} 3D model by Riley Queen, Poly Haven. CC0 1.0."),
         ("Playfair Display", "Copyright 2017 The Playfair Display Project Authors. SIL Open Font License 1.1."),
         ("Cinzel", "Copyright 2020 The Cinzel Project Authors. SIL Open Font License 1.1."),
+        ("Sound effects", "Original, generated for Augmented Chess by its own synthesizer script. No third-party audio."),
     ]
 
     var body: some View {

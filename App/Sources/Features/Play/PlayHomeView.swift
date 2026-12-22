@@ -14,6 +14,7 @@ struct PlayHomeView: View {
     @State private var slideFromTrailing = true
     @Namespace private var zoom
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.sound) private var sound
 
     private var mode: GameMode { store.profile.prefs.lastMode }
     private var modeBinding: Binding<GameMode> {
@@ -77,6 +78,7 @@ struct PlayHomeView: View {
             MatchSetupSheet(mode: m) { setup in
                 store.remember(setup)
                 FlowTiming.markTap()
+                sound?.play(.whoosh)
                 pending = setup
                 editing = nil
             }
@@ -95,7 +97,9 @@ struct PlayHomeView: View {
         Group {
             switch mode {
             case .ranked:
-                RankedHeroCard(profile: profile, streak: store.stats.currentStreak)
+                RankedHeroCard(profile: profile, streak: store.stats.currentStreak, visible: starting == nil) { seen in
+                    store.update { $0.lastSeenStreak = seen }
+                }
             case .casual:
                 Button { editing = .casual } label: { CasualModeCard(bot: prefs.casual.bot, summary: summary) }
                     .buttonStyle(.pressable)
@@ -128,6 +132,7 @@ struct PlayHomeView: View {
                                      augments: AppFeatures.augmentDrafts)
         store.remember(setup)
         FlowTiming.markTap()
+        sound?.play(.whoosh)
         starting = setup
     }
 
@@ -156,6 +161,10 @@ struct PlayHomeView: View {
 struct RankedHeroCard: View {
     let profile: PlayerProfile
     let streak: Int
+    /// False while a match covers the card, so the flame waits until the player can see it.
+    let visible: Bool
+    let onStreakSeen: (Int) -> Void
+    @State private var streakGrew = false
 
     var body: some View {
         let rank = profile.rank
@@ -184,9 +193,7 @@ struct RankedHeroCard: View {
                         }
                         Spacer()
                         if streak >= 2 {
-                            Label("\(streak) win streak", systemImage: "flame.fill")
-                                .symbolRenderingMode(.multicolor)
-                                .labelStyle(ButtonLabelStyle())
+                            WinStreakLabel(streak: streak, pulses: streakGrew)
                         }
                     }
                     .font(.footnote)
@@ -201,6 +208,19 @@ struct RankedHeroCard: View {
         }
         .padding(18)
         .cardSurface()
+        .task(id: visible ? streak : nil) { await noteStreak() }
+    }
+
+    @MainActor
+    private func noteStreak() async {
+        streakGrew = false
+        guard visible, profile.lastSeenStreak != streak else { return }
+        let grew = WinStreak.shouldPulse(seen: profile.lastSeenStreak, current: streak)
+        // Let the match zoom away first.
+        try? await Task.sleep(for: .milliseconds(500))
+        guard !Task.isCancelled else { return }
+        streakGrew = grew
+        onStreakSeen(streak)
     }
 }
 

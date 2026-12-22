@@ -146,15 +146,17 @@ struct LevelPill: View {
 /// "↑ +18" / "−12" rating change chip.
 struct DeltaChip: View {
     let delta: Int
+    /// Colours the chip while `delta` is still counting up from 0; nil = the sign of `delta`.
+    var sign: Int? = nil
 
     var body: some View {
         Text(Format.deltaChip(delta))
             .font(.system(size: 15, weight: .semibold))
             .monospacedDigit()
-            .foregroundStyle(delta >= 0 ? Color(hex: 0x3F7A52) : Palette.loss)
+            .foregroundStyle((sign ?? delta) >= 0 ? Color(hex: 0x3F7A52) : Palette.loss)
             .padding(.horizontal, 10)
             .padding(.vertical, 4)
-            .background(Capsule().fill(delta >= 0 ? Color(hex: 0xD4E9D6) : Palette.lossTint))
+            .background(Capsule().fill((sign ?? delta) >= 0 ? Color(hex: 0xD4E9D6) : Palette.lossTint))
     }
 }
 

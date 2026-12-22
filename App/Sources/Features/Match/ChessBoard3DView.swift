@@ -23,6 +23,10 @@ struct BoardSnapshot: Equatable, Sendable {
     let showCoordinates: Bool
     let showLegalMoves: Bool
     let inputLocked: Bool
+    /// Bumps when a tap tried to move the selected piece somewhere illegal (the piece shakes).
+    var rejectSequence: Int = 0
+    /// The losing king once the match ended by king capture: slow final move, dolly, topple.
+    var finish: KingFall? = nil
 }
 
 /// Non-AR RealityKit 3D chess board rendered over the MatchView backdrop.
@@ -36,6 +40,8 @@ struct ChessBoard3DView: View {
     var revealed: Bool = true
     /// Deal-in finished (or skipped): the board is live.
     var onSettled: (() -> Void)? = nil
+    /// Step `i` of `batch` just landed (sounds and haptics fire here).
+    var onLanded: ((MoveAnimationBatch, Int) -> Void)? = nil
 
     @Environment(\.hapticsOn) private var hapticsOn
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -49,6 +55,7 @@ struct ChessBoard3DView: View {
         } update: { _ in
             // Reveal first: a rematch arrives together with the intro cover, so the new board must see it.
             scene.reveal(revealed)
+            scene.onLanded = onLanded
             scene.sync(snapshot, hapticsEnabled: hapticsOn)
         } placeholder: {
             Color.clear
@@ -81,6 +88,7 @@ struct ChessBoard3DView: View {
     private func configureScene() {
         scene.onReady = onReady
         scene.onSettled = onSettled
+        scene.onLanded = onLanded
         scene.dealAllowed = !reduceMotion
         scene.configureDealIn(armed: !revealed && !reduceMotion)
         scene.reveal(revealed)
@@ -151,6 +159,34 @@ final class BoardScene {
         static let dealStagger: TimeInterval = 0.016
         static let dealDolly: TimeInterval = 0.8
         static let dealDollyFactor: Float = 1.12
+        // Phase 7c piece motion.
+        static let arcApex: Float = 0.10
+        static let knightApex: Float = 0.16
+        static let slideApex: Float = 0.05
+        static let knightTilt: Float = 0.26
+        static let hopDuration: TimeInterval = 0.28
+        static let slideBase: TimeInterval = 0.16
+        static let slidePerSquare: TimeInterval = 0.025
+        static let slideMax: TimeInterval = 0.34
+        static let squashScale: SIMD3<Float> = [1.08, 0.88, 1.08]
+        static let squashDuration: TimeInterval = 0.09
+        static let dustDuration: TimeInterval = 0.25
+        static let knockDistance: Float = 0.25
+        static let knockTip: Float = 70 * .pi / 180
+        static let knockDuration: TimeInterval = 0.32
+        static let shakeAmplitude: Float = 0.003
+        static let selectLift: Float = 0.025
+        static let bobAmplitude: Float = 0.004
+        static let bobPeriod: TimeInterval = 1.2
+        static let illegalShake: Float = 0.008
+        // Phase 7d: check nudge and checkmate.
+        static let nudgeFraction: Float = 0.015
+        static let nudgeDuration: TimeInterval = 0.25
+        static let dollyFraction: Float = 0.2
+        static let kingPulseScale: Float = 0.9
+        static let kingRimScale: Float = 1.08
+        static let toppleSlide: Float = 0.55 * 0.12
+        static let toppleRadius: Float = 0.035
     }
 
     private struct ThemeKey: Equatable {
@@ -199,6 +235,9 @@ final class BoardScene {
             halo = BoardScene.unlitMaterial(color: gold, opacity: 0.55)
         }
     }
+
+    /// First stored property, so `sceneInit` covers the entities and materials below.
+    @ObservationIgnored private let initMark = FlowTiming.now()
 
     // Scene graph
     @ObservationIgnored private let root = AnchorEntity(world: .zero)
@@ -256,18 +295,39 @@ final class BoardScene {
     @ObservationIgnored private var flashTasks: [Int: Task<Void, Never>] = [:]
     @ObservationIgnored private var flashingSquares: Set<Int> = []
 
-    @ObservationIgnored private let landHaptic = UIImpactFeedbackGenerator(style: .medium)
-    @ObservationIgnored private let captureHaptic = UIImpactFeedbackGenerator(style: .rigid)
+    // Phase 7c motion
+    @ObservationIgnored var onLanded: ((MoveAnimationBatch, Int) -> Void)?
+    @ObservationIgnored private var dustPool: [ModelEntity] = []
+    @ObservationIgnored private var nextDust = 0
+    @ObservationIgnored private var dyingEntities: [Entity] = []
+    @ObservationIgnored private var shownSelection: Square?
+    @ObservationIgnored private var lifted: (Entity, Transform)?
+    @ObservationIgnored private var lastRejectSequence = 0
+    @ObservationIgnored private var bobTask: Task<Void, Never>?
+    @ObservationIgnored private var markerTask: Task<Void, Never>?
+    @ObservationIgnored private var shakeTask: Task<Void, Never>?
+
+    // Phase 7d: set while the match-ending move plays; everything here is undone in `clearMotionState`.
+    @ObservationIgnored private var finishing: KingFall?
+    @ObservationIgnored private var fallenKing: Entity?
+    @ObservationIgnored private var toppleTask: Task<Void, Never>?
+    /// Red rim on the checked king's square; created on the first check.
+    @ObservationIgnored private var kingRim: Entity?
 
     @ObservationIgnored private(set) var isAnimating = false
 
     // MARK: - Build & Lifecycle
+
+    init() {
+        FlowTiming.add(.sceneInit, since: initMark)
+    }
 
     func build(into content: inout RealityViewCameraContent, snapshot: BoardSnapshot, hapticsEnabled: Bool) {
         latestSnapshot = snapshot
         self.hapticsEnabled = hapticsEnabled
         guard !isBuilt else { return }
         isBuilt = true
+        let buildMark = FlowTiming.now()
 
         let boardStyle = BoardThemeStyle.forTheme(snapshot.boardTheme)
         let pieceStyle = PieceThemeStyle.forTheme(snapshot.pieceTheme)
@@ -276,16 +336,17 @@ final class BoardScene {
 
         root.addChild(boardRoot)
         root.addChild(coordRoot)
-        buildLights()
-        buildFrame(style: boardStyle)
-        buildSquaresAndOverlays(style: boardStyle)
-        buildCoordinateLabels(style: boardStyle)
+        FlowTiming.measure(.lights) { buildLights() }
+        FlowTiming.measure(.frame) { buildFrame(style: boardStyle) }
+        FlowTiming.measure(.squares) { buildSquaresAndOverlays(style: boardStyle) }
+        FlowTiming.measure(.labels) { buildCoordinateLabels(style: boardStyle) }
         configureCamera(initialView: snapshot.boardView)
         applyViewer(snapshot.viewer, animated: false)
         layoutCoordinates(viewer: snapshot.viewer, show: snapshot.showCoordinates)
 
         content.add(root)
         content.add(cameraAnchor)
+        FlowTiming.add(.build, since: buildMark)
 
         if applyCachedTemplatesIfAvailable() || templatesLoaded {
             finishInitialSync(snapshot)
@@ -298,6 +359,8 @@ final class BoardScene {
             await existing.value
             return
         }
+        let mark = FlowTiming.begin(.preload)
+        defer { FlowTiming.end(mark) }
         // Load the six piece kinds concurrently; each load suspends off the main thread.
         let task = Task { @MainActor in
             await withTaskGroup(of: Void.self) { group in
@@ -348,11 +411,13 @@ final class BoardScene {
 
     func finishInitialSync(_ snapshot: BoardSnapshot) {
         guard isBuilt, templatesLoaded, !isReady else { return }
+        let syncMark = FlowTiming.now()
+        defer { FlowTiming.add(.sync, since: syncMark) }
         let current = latestSnapshot ?? snapshot
         isReady = true
         lastSequence = current.batch.sequence
         lastSnapshot = current
-        reconcile(current.projection)
+        FlowTiming.measure(.spawn) { reconcile(current.projection) }
         applyOverlays(current)
         applyTheme(board: current.boardTheme, piece: current.pieceTheme)
         applyViewer(current.viewer, animated: false)
@@ -481,9 +546,11 @@ final class BoardScene {
             overlays[idx].scale = [1, 1, 1]
         }
         pulsingSquares.removeAll()
+        kingRim?.isEnabled = false
         for task in flashTasks.values { task.cancel() }
         flashTasks.removeAll()
         flashingSquares.removeAll()
+        clearMotionState()
         isAnimating = false
     }
 
@@ -640,6 +707,12 @@ final class BoardScene {
             contactShadow.isEnabled = false
             boardRoot.addChild(contactShadow)
             contactShadows.append(contactShadow)
+            if dustPool.count < 4 {
+                let ring = ModelEntity(mesh: contactShadowMesh, materials: [contactShadowMat])
+                ring.isEnabled = false
+                boardRoot.addChild(ring)
+                dustPool.append(ring)
+            }
         }
     }
 
@@ -712,6 +785,8 @@ final class BoardScene {
                 animationGeneration &+= 1
                 let generation = animationGeneration
                 let batch = snapshot.batch
+                finishing = snapshot.finish
+                if let finish = snapshot.finish { dolly(to: finish.square) }
                 animationTask = Task { [weak self] in
                     guard let self else { return }
                     await self.animate(batch, generation: generation)
@@ -785,6 +860,8 @@ final class BoardScene {
     }
 
     private func updatePieceMaterials(style: PieceThemeStyle) {
+        let mark = FlowTiming.now()
+        defer { FlowTiming.add(.material, since: mark) }
         whitePieceMaterial = BoardTextures.pieceMaterial(
             color: style.whiteColor,
             roughness: style.whiteRoughness,
@@ -852,8 +929,10 @@ final class BoardScene {
 
             if let existing = pieces[piece.id], pieceMeta[piece.id] == expectedMeta {
                 existing.name = "pc-\(index)"
-                existing.scale = [1, 1, 1]
-                existing.position = targetPos
+                if existing !== fallenKing {
+                    existing.scale = [1, 1, 1]
+                    existing.position = targetPos
+                }
                 if piece.kind == .knight, let model = existing.children.first {
                     model.orientation = Self.knightOrientation(for: piece.color, at: sqView.square)
                 }
@@ -879,7 +958,7 @@ final class BoardScene {
         container.position = Self.squarePosition(square)
 
         let template = templates[piece.kind] ?? Self.makeFallbackTemplate(for: piece.kind)
-        let model = template.clone(recursive: true)
+        let model = FlowTiming.measure(.clone) { template.clone(recursive: true) }
         model.scale = Layout.pieceScale(for: piece.kind)
         // Knight USDZ snout points +Z. Aim each knight symmetrically inward toward the center line
         // ahead of its rank so paired knights converge on the same spot with a clear 3/4 profile.
@@ -887,7 +966,7 @@ final class BoardScene {
             model.orientation = Self.knightOrientation(for: piece.color, at: square)
         }
         let mat = piece.color == .white ? whitePieceMaterial : blackPieceMaterial
-        Self.applyMaterial(mat, to: model)
+        FlowTiming.measure(.tint) { Self.applyMaterial(mat, to: model) }
         container.addChild(model)
 
         // Hit testing lives strictly on the coplanar square tiles (y = 0) so tall 3D pieces
@@ -981,6 +1060,7 @@ final class BoardScene {
         }
 
         updateKingPulse(newPulsing)
+        updateSelectionMotion(snapshot)
     }
 
     private func updateKingPulse(_ next: Set<Int>) {
@@ -991,22 +1071,45 @@ final class BoardScene {
             overlays[idx].scale = [1, 1, 1]
         }
         pulsingSquares = next
-        guard !next.isEmpty else { return }
+        kingRim?.isEnabled = false
+        guard let first = next.min() else { return }
+        showKingRim(at: first)
 
         pulseTask = Task { [weak self] in
             var shrunk = false
             while !Task.isCancelled {
                 guard let self else { return }
-                let scale: Float = shrunk ? 1.0 : 0.95
+                let scale: Float = shrunk ? 1.0 : Anim.kingPulseScale
+                let rimScale: Float = shrunk ? 1.0 : Anim.kingRimScale
                 shrunk.toggle()
                 for idx in self.pulsingSquares where idx < self.overlays.count {
                     let overlay = self.overlays[idx]
                     let target = Transform(scale: [scale, 1, scale], translation: overlay.position)
                     overlay.move(to: target, relativeTo: self.boardRoot, duration: Anim.pulseHalfPeriod, timingFunction: .easeInOut)
                 }
+                if let rim = self.kingRim {
+                    let target = Transform(scale: [rimScale, 1, rimScale], translation: rim.position)
+                    rim.move(to: target, relativeTo: self.boardRoot, duration: Anim.pulseHalfPeriod, timingFunction: .easeInOut)
+                }
                 try? await Task.sleep(nanoseconds: UInt64(Anim.pulseHalfPeriod * 1_000_000_000))
             }
         }
+    }
+
+    private func showKingRim(at index: Int) {
+        let rim: Entity
+        if let existing = kingRim {
+            rim = existing
+        } else {
+            let red = UIColor(red: 0.90, green: 0.16, blue: 0.12, alpha: 1)
+            rim = Self.makeCaptureRing(material: Self.unlitMaterial(color: red, opacity: 0.9))
+            boardRoot.addChild(rim)
+            kingRim = rim
+        }
+        let center = Self.squarePosition(Square(index: index))
+        rim.stopAllAnimations()
+        rim.transform = Transform(translation: [center.x, Layout.markerY + 0.0004, center.z])
+        rim.isEnabled = true
     }
 
     private func flashShield(at index: Int) {
@@ -1033,6 +1136,9 @@ final class BoardScene {
 
     func animate(_ batch: MoveAnimationBatch, generation: Int) async {
         isAnimating = true
+        settleLifted()
+        markerTask?.cancel()
+        shownSelection = nil
         defer {
             if animationGeneration == generation {
                 isAnimating = false
@@ -1043,74 +1149,435 @@ final class BoardScene {
             }
         }
 
-        for event in batch.events {
+        for (index, event) in batch.events.enumerated() {
             if Task.isCancelled { break }
-            guard let pieceEntity = pieces[event.pieceID] else { continue }
-
-            let start = pieceEntity.position
-            let lift = SIMD3<Float>(start.x, Anim.liftHeight, start.z)
-            let end = Self.squarePosition(event.landedOn)
-            let hover = SIMD3<Float>(end.x, Anim.liftHeight, end.z)
-
-            // 1. Lift
-            pieceEntity.move(
-                to: Transform(translation: lift),
-                relativeTo: boardRoot,
-                duration: Anim.liftDuration,
-                timingFunction: .easeOut
-            )
-            try? await Task.sleep(nanoseconds: UInt64(Anim.liftDuration * 1_000_000_000))
-            if Task.isCancelled { break }
-
-            // 2. Slide (with capture shrink or shield flash)
-            let victimID = event.shieldAbsorbed ? nil : event.captured?.id
-            if let victimID, let victim = pieces[victimID] {
-                victim.move(
-                    to: Transform(scale: SIMD3<Float>(repeating: 0.01), translation: victim.position),
-                    relativeTo: boardRoot,
-                    duration: Anim.captureDuration,
-                    timingFunction: .easeIn
-                )
+            guard let pieceEntity = pieces[event.pieceID] else {
+                onLanded?(batch, index)
+                continue
             }
-            if event.shieldAbsorbed {
-                flashShield(at: event.move.to.index)
+            if dealAllowed {
+                await juicyStep(event, entity: pieceEntity, index: index, batch: batch)
+            } else {
+                await plainStep(event, entity: pieceEntity, index: index, batch: batch)
             }
-
-            pieceEntity.move(
-                to: Transform(translation: hover),
-                relativeTo: boardRoot,
-                duration: Anim.slideDuration,
-                timingFunction: .easeInOut
-            )
-            try? await Task.sleep(nanoseconds: UInt64(Anim.slideDuration * 1_000_000_000))
-            if Task.isCancelled { break }
-
-            if let victimID, let victim = pieces.removeValue(forKey: victimID) {
-                victim.removeFromParent()
-                pieceMeta.removeValue(forKey: victimID)
-            }
-
-            // 3. Settle
-            pieceEntity.move(
-                to: Transform(translation: end),
-                relativeTo: boardRoot,
-                duration: Anim.settleDuration,
-                timingFunction: .easeIn
-            )
-            try? await Task.sleep(nanoseconds: UInt64(Anim.settleDuration * 1_000_000_000))
-            if Task.isCancelled { break }
-
-            triggerHaptic(capture: event.captured != nil || event.shieldAbsorbed)
+        }
+        guard dealAllowed, !Task.isCancelled else { return }
+        if let finish = finishing {
+            // The king was not taken (mate): it falls where it stands.
+            if fallenKing == nil, let king = pieces[finish.king.id] { topple(king, finish) }
+        } else if batch.givesCheck {
+            nudgeCamera()
         }
     }
 
-    private func triggerHaptic(capture: Bool) {
-        guard hapticsEnabled else { return }
-        if capture {
-            captureHaptic.impactOccurred()
-        } else {
-            landHaptic.impactOccurred()
+    /// Reduce Motion: the original lift → slide → settle, victim shrinks in place.
+    private func plainStep(_ event: StepEvent, entity pieceEntity: Entity, index: Int, batch: MoveAnimationBatch) async {
+        let start = pieceEntity.position
+        let lift = SIMD3<Float>(start.x, Anim.liftHeight, start.z)
+        let end = Self.squarePosition(event.landedOn)
+        let hover = SIMD3<Float>(end.x, Anim.liftHeight, end.z)
+
+        pieceEntity.move(to: Transform(translation: lift), relativeTo: boardRoot,
+                         duration: Anim.liftDuration, timingFunction: .easeOut)
+        try? await Task.sleep(nanoseconds: UInt64(Anim.liftDuration * 1_000_000_000))
+        if Task.isCancelled { return }
+
+        let victimID = event.shieldAbsorbed ? nil : event.captured?.id
+        if let victimID, let victim = pieces[victimID] {
+            victim.move(to: Transform(scale: SIMD3<Float>(repeating: 0.01), translation: victim.position),
+                        relativeTo: boardRoot, duration: Anim.captureDuration, timingFunction: .easeIn)
         }
+        if event.shieldAbsorbed {
+            flashShield(at: event.move.to.index)
+        }
+        pieceEntity.move(to: Transform(translation: hover), relativeTo: boardRoot,
+                         duration: Anim.slideDuration, timingFunction: .easeInOut)
+        try? await Task.sleep(nanoseconds: UInt64(Anim.slideDuration * 1_000_000_000))
+        if Task.isCancelled { return }
+
+        if let victimID, let victim = pieces.removeValue(forKey: victimID) {
+            victim.removeFromParent()
+            pieceMeta.removeValue(forKey: victimID)
+        }
+        pieceEntity.move(to: Transform(translation: end), relativeTo: boardRoot,
+                         duration: Anim.settleDuration, timingFunction: .easeIn)
+        try? await Task.sleep(nanoseconds: UInt64(Anim.settleDuration * 1_000_000_000))
+        if Task.isCancelled { return }
+        onLanded?(batch, index)
+    }
+
+    /// Phase 7c: arc (knights hop high, sliders skim low and fast), land with squash + dust,
+    /// knock the victim away and shake the camera, hop the castling rook, spin a promotion.
+    private func juicyStep(_ event: StepEvent, entity pieceEntity: Entity, index: Int, batch: MoveAnimationBatch) async {
+        let start = SIMD3<Float>(pieceEntity.position.x, 0, pieceEntity.position.z)
+        let end = Self.squarePosition(event.landedOn)
+        let kind = event.pieceKind
+        let distance = max(abs(event.landedOn.file - event.move.from.file), abs(event.landedOn.rank - event.move.from.rank))
+        let flight = Self.flight(kind: kind, squares: distance)
+
+        let pace = finishing == nil ? 1 : FinishSequence.slowMotion
+        await arc(pieceEntity, from: start, to: end, apex: flight.apex, duration: flight.duration * pace,
+                  tilt: kind == .knight ? Anim.knightTilt : 0)
+        if Task.isCancelled { return }
+
+        // Impact.
+        onLanded?(batch, index)
+        let victimID = event.shieldAbsorbed ? nil : event.captured?.id
+        if let victimID, let victim = pieces.removeValue(forKey: victimID) {
+            pieceMeta.removeValue(forKey: victimID)
+            if let finish = finishing, finish.king.id == victimID {
+                topple(victim, finish)
+            } else {
+                knockBack(victim, awayFrom: start)
+                shakeCamera()
+            }
+        }
+        if event.shieldAbsorbed {
+            flashShield(at: event.move.to.index)
+        }
+        dust(at: end)
+        pieceEntity.move(to: Transform(scale: Anim.squashScale, translation: end), relativeTo: boardRoot,
+                         duration: Anim.squashDuration * 0.45, timingFunction: .easeOut)
+        try? await Task.sleep(nanoseconds: UInt64(Anim.squashDuration * 0.45 * 1_000_000_000))
+        pieceEntity.move(to: Transform(translation: end), relativeTo: boardRoot,
+                         duration: Anim.squashDuration * 0.55, timingFunction: .easeOut)
+        try? await Task.sleep(nanoseconds: UInt64(Anim.squashDuration * 0.55 * 1_000_000_000))
+        if Task.isCancelled { return }
+
+        switch event.move.flag {
+        case .castleKingside, .castleQueenside:
+            await hopCastlingRook(event)
+        default:
+            break
+        }
+        if event.move.promotion != nil {
+            await spinPromotion(pieceEntity, at: end, square: event.landedOn)
+        }
+    }
+
+    /// Apex height and travel time for one step.
+    private static func flight(kind: PieceKind, squares: Int) -> (apex: Float, duration: TimeInterval) {
+        switch kind {
+        case .knight:
+            return (Anim.knightApex, Anim.hopDuration + 0.02)
+        case .rook, .bishop, .queen:
+            let duration = min(Anim.slideMax, Anim.slideBase + Anim.slidePerSquare * Double(max(squares, 1)))
+            return (Anim.slideApex, duration)
+        case .pawn, .king:
+            return (Anim.arcApex, Anim.hopDuration)
+        }
+    }
+
+    /// Travels along a parabola sampled as four `move(to:)` segments (ease out, linear, linear, ease in).
+    private func arc(_ entity: Entity, from start: SIMD3<Float>, to end: SIMD3<Float>, apex: Float,
+                     duration: TimeInterval, tilt: Float) async {
+        let segments = 4
+        let travel = end - start
+        let flat = SIMD3<Float>(travel.x, 0, travel.z)
+        let length = simd_length(flat)
+        let axis: SIMD3<Float> = length > 0.0001 ? simd_normalize(SIMD3<Float>(flat.z, 0, -flat.x)) : [1, 0, 0]
+        let segment = duration / Double(segments)
+        for k in 1...segments {
+            let t = Float(k) / Float(segments)
+            var p = start + travel * t
+            p.y = apex * 4 * t * (1 - t)
+            // Lean into the hop, level out for the landing.
+            let lean: Float = k == segments ? 0 : tilt * sin(.pi * t)
+            let rotation = simd_quatf(angle: lean, axis: axis)
+            let timing: AnimationTimingFunction = k == 1 ? .easeOut : (k == segments ? .easeIn : .linear)
+            entity.move(to: Transform(scale: [1, 1, 1], rotation: rotation, translation: p), relativeTo: boardRoot,
+                        duration: segment, timingFunction: timing)
+            try? await Task.sleep(nanoseconds: UInt64(segment * 1_000_000_000))
+            if Task.isCancelled { return }
+        }
+    }
+
+    /// The victim is punched away from the attacker, tips over, sinks and shrinks, then is removed.
+    private func knockBack(_ victim: Entity, awayFrom attacker: SIMD3<Float>) {
+        var direction = victim.position - attacker
+        direction.y = 0
+        direction = simd_length(direction) > 0.0001 ? simd_normalize(direction) : [0, 0, 1]
+        let axis = simd_normalize(SIMD3<Float>(direction.z, 0, -direction.x))
+        var target = victim.position + direction * Anim.knockDistance
+        target.y = -0.06
+        victim.move(to: Transform(scale: SIMD3<Float>(repeating: 0.01),
+                                  rotation: simd_quatf(angle: Anim.knockTip, axis: axis),
+                                  translation: target),
+                    relativeTo: boardRoot, duration: Anim.knockDuration, timingFunction: .easeOut)
+        dyingEntities.append(victim)
+        Task { [weak self, weak victim] in
+            try? await Task.sleep(nanoseconds: UInt64((Anim.knockDuration + 0.03) * 1_000_000_000))
+            guard let self, let victim else { return }
+            victim.removeFromParent()
+            self.dyingEntities.removeAll { $0 === victim }
+        }
+    }
+
+    /// Camera micro-shake (±3 mm, three steps over 0.12 s). Shaking the camera, not `boardRoot`,
+    /// keeps a pass-and-play viewer flip that runs at the same time intact.
+    private func shakeCamera() {
+        guard finishing == nil, let view = lastBoardView else { return }
+        let base = Self.cameraTransform(for: view)
+        let a = Anim.shakeAmplitude
+        let offsets: [SIMD3<Float>] = [[a, -a * 0.5, 0], [-a, a * 0.5, 0], [0, 0, 0]]
+        shakeTask?.cancel()
+        shakeTask = Task { [weak self] in
+            for offset in offsets {
+                guard let self, !Task.isCancelled else { return }
+                var t = base
+                t.translation += offset
+                self.camera.move(to: t, relativeTo: self.cameraAnchor, duration: 0.04, timingFunction: .easeInOut)
+                try? await Task.sleep(nanoseconds: 40_000_000)
+            }
+        }
+    }
+
+    /// The resting camera moved `fraction` of the way towards a square; the square keeps its place on screen.
+    private func approach(_ square: Square, by fraction: Float) -> Transform? {
+        guard let view = lastBoardView else { return nil }
+        var transform = Self.cameraTransform(for: view)
+        var target = Self.squarePosition(square)
+        if lastViewer == .black { target = [-target.x, target.y, -target.z] }
+        transform.translation += (target - transform.translation) * fraction
+        return transform
+    }
+
+    /// Check: lean towards the threatened king and back.
+    private func nudgeCamera() {
+        let threatened = latestSnapshot?.projection.squares.first { $0.overlays.contains(.kingCapturable) }
+        guard let square = threatened?.square, let near = approach(square, by: Anim.nudgeFraction) else { return }
+        shakeTask?.cancel()
+        shakeTask = Task { [weak self] in
+            guard let self else { return }
+            self.camera.move(to: near, relativeTo: self.cameraAnchor, duration: Anim.nudgeDuration, timingFunction: .easeInOut)
+            try? await Task.sleep(for: .seconds(Anim.nudgeDuration))
+            guard !Task.isCancelled, let view = self.lastBoardView else { return }
+            self.camera.move(to: Self.cameraTransform(for: view), relativeTo: self.cameraAnchor,
+                             duration: Anim.nudgeDuration, timingFunction: .easeInOut)
+        }
+    }
+
+    /// Checkmate: close in on the losing king while the final move plays.
+    private func dolly(to square: Square) {
+        guard dealAllowed, let near = approach(square, by: Anim.dollyFraction) else { return }
+        shakeTask?.cancel()
+        shakeTask = nil
+        camera.move(to: near, relativeTo: cameraAnchor, duration: FinishSequence.dollyDuration, timingFunction: .easeInOut)
+    }
+
+    /// The king tips over its base, rebounds once and stays down until the next match.
+    private func topple(_ king: Entity, _ fall: KingFall) {
+        fallenKing = king
+        let base = Self.squarePosition(fall.square)
+        let direction = simd_normalize(SIMD3<Float>(Float(fall.fileStep), 0, -Float(fall.rankStep)))
+        let axis = SIMD3<Float>(direction.z, 0, -direction.x)
+        toppleTask?.cancel()
+        toppleTask = Task { [weak self, weak king] in
+            for (index, frame) in KingFall.keyframes.enumerated() {
+                guard let self, let king, !Task.isCancelled else { return }
+                let angle = Float(frame.degrees) * .pi / 180
+                var position = base + direction * Anim.toppleSlide
+                position.y = Anim.toppleRadius * sin(angle)
+                let target = Transform(scale: [1, 1, 1], rotation: simd_quatf(angle: angle, axis: axis), translation: position)
+                king.move(to: target, relativeTo: self.boardRoot, duration: frame.duration,
+                          timingFunction: index == 1 ? .easeOut : .easeIn)
+                try? await Task.sleep(for: .seconds(frame.duration))
+            }
+        }
+    }
+
+    private func clearFinish() {
+        toppleTask?.cancel()
+        toppleTask = nil
+        if let king = fallenKing {
+            king.stopAllAnimations()
+            if pieces.values.contains(where: { $0 === king }) {
+                king.orientation = simd_quatf(angle: 0, axis: [0, 1, 0])
+            } else {
+                king.removeFromParent()
+            }
+        }
+        fallenKing = nil
+        guard finishing != nil else { return }
+        finishing = nil
+        camera.stopAllAnimations()
+        if let view = lastBoardView { camera.transform = Self.cameraTransform(for: view) }
+    }
+
+    /// A soft ring that spreads from under the landing piece and fades.
+    private func dust(at position: SIMD3<Float>) {
+        guard !dustPool.isEmpty else { return }
+        let ring = dustPool[nextDust]
+        nextDust = (nextDust + 1) % dustPool.count
+        ring.position = [position.x, Layout.contactShadowY + 0.0004, position.z]
+        ring.scale = SIMD3<Float>(repeating: 0.6)
+        ring.components.set(OpacityComponent(opacity: 0.7))
+        ring.isEnabled = true
+        ring.move(to: Transform(scale: SIMD3<Float>(repeating: 1.6), translation: ring.position),
+                  relativeTo: boardRoot, duration: Anim.dustDuration, timingFunction: .easeOut)
+        Task { [weak ring] in
+            for step in 1...5 {
+                try? await Task.sleep(nanoseconds: UInt64(Anim.dustDuration / 5 * 1_000_000_000))
+                guard let ring else { return }
+                ring.components.set(OpacityComponent(opacity: 0.7 * (1 - Float(step) / 5)))
+            }
+            ring?.isEnabled = false
+        }
+    }
+
+    /// The rook hops over the king instead of snapping at the end of the batch.
+    private func hopCastlingRook(_ event: StepEvent) async {
+        let rank = event.move.from.rank
+        let kingside = event.move.flag == .castleKingside
+        let from = Square(index: rank * 8 + (kingside ? 7 : 0))
+        let to = Square(index: rank * 8 + (kingside ? 5 : 3))
+        guard let entry = pieces.first(where: { $0.value.name == "pc-\(from.index)" }),
+              pieceMeta[entry.key]?.kind == .rook else { return }
+        let rook = entry.value
+        let end = Self.squarePosition(to)
+        await arc(rook, from: Self.squarePosition(from), to: end, apex: Anim.arcApex, duration: 0.24, tilt: 0)
+        if Task.isCancelled { return }
+        rook.name = "pc-\(to.index)"
+        dust(at: end)
+    }
+
+    /// The pawn spins up a little, the square flashes, and the end-of-batch reconcile swaps the model.
+    private func spinPromotion(_ entity: Entity, at end: SIMD3<Float>, square: Square) async {
+        let steps = 3
+        for k in 1...steps {
+            let angle = Float(k) * 2 * .pi / Float(steps)
+            let rise: Float = k == steps ? 0 : 0.04
+            entity.move(to: Transform(rotation: simd_quatf(angle: angle, axis: [0, 1, 0]),
+                                      translation: [end.x, rise, end.z]),
+                        relativeTo: boardRoot, duration: 0.1, timingFunction: .easeInOut)
+            try? await Task.sleep(nanoseconds: 100_000_000)
+            if Task.isCancelled { return }
+        }
+        flashShield(at: square.index)
+    }
+
+    // MARK: - Selection motion
+
+    /// Lifts and bobs the selected piece, pops its move markers in, and shakes it on a rejected tap.
+    private func updateSelectionMotion(_ snapshot: BoardSnapshot) {
+        if snapshot.rejectSequence > lastRejectSequence {
+            lastRejectSequence = snapshot.rejectSequence
+            if let square = shownSelection { shake(at: square) }
+        } else if snapshot.rejectSequence < lastRejectSequence {
+            lastRejectSequence = snapshot.rejectSequence
+        }
+        guard snapshot.selected != shownSelection else { return }
+        settleLifted()
+        markerTask?.cancel()
+        // A cancelled pop can leave markers shrunk; start every change from full size.
+        for marker in moveDots where marker.scale.x != 1 { marker.scale = [1, 1, 1] }
+        for marker in captureRings where marker.scale.x != 1 { marker.scale = [1, 1, 1] }
+        shownSelection = snapshot.selected
+        guard let square = snapshot.selected, dealAllowed, !isAnimating else { return }
+        if let container = pieceEntity(at: square), let model = container.children.first {
+            lift(model)
+        }
+        popMarkers(around: square)
+    }
+
+    private func pieceEntity(at square: Square) -> Entity? {
+        pieces.values.first { $0.name == "pc-\(square.index)" }
+    }
+
+    private func lift(_ model: Entity) {
+        let base = model.transform
+        lifted = (model, base)
+        bobTask?.cancel()
+        bobTask = Task { [weak model] in
+            var up = true
+            var first = true
+            while !Task.isCancelled {
+                guard let model else { return }
+                var t = base
+                t.translation.y += Anim.selectLift + (first ? 0 : (up ? Anim.bobAmplitude : -Anim.bobAmplitude))
+                let duration = first ? 0.14 : Anim.bobPeriod / 2
+                model.move(to: t, relativeTo: model.parent, duration: duration, timingFunction: .easeInOut)
+                first = false
+                up.toggle()
+                try? await Task.sleep(nanoseconds: UInt64(duration * 1_000_000_000))
+            }
+        }
+    }
+
+    private func settleLifted() {
+        bobTask?.cancel()
+        bobTask = nil
+        guard let current = lifted else { return }
+        lifted = nil
+        let (model, base) = current
+        model.move(to: base, relativeTo: model.parent, duration: 0.1, timingFunction: .easeOut)
+    }
+
+    /// Move dots and capture rings pop in (0 → 1.15 → 1), nearest first, 12 ms apart.
+    private func popMarkers(around square: Square) {
+        let shown = (0..<64).filter { idx in
+            (idx < moveDots.count && moveDots[idx].isEnabled) || (idx < captureRings.count && captureRings[idx].isEnabled)
+        }
+        let ordered = shown.sorted { a, b in
+            let sa = Square(index: a), sb = Square(index: b)
+            let da = max(abs(sa.file - square.file), abs(sa.rank - square.rank))
+            let db = max(abs(sb.file - square.file), abs(sb.rank - square.rank))
+            return da == db ? a < b : da < db
+        }
+        markerTask?.cancel()
+        var markers: [Entity] = []
+        for idx in ordered {
+            let marker: Entity = moveDots[idx].isEnabled ? moveDots[idx] : captureRings[idx]
+            marker.scale = SIMD3<Float>(repeating: 0.01)
+            markers.append(marker)
+        }
+        markerTask = Task { [weak self] in
+            for (i, marker) in markers.enumerated() {
+                guard let self, !Task.isCancelled else { break }
+                let pos = marker.position
+                marker.move(to: Transform(scale: SIMD3<Float>(repeating: 1.15), translation: pos),
+                            relativeTo: self.boardRoot, duration: 0.09, timingFunction: .easeOut)
+                Task { [weak self, weak marker] in
+                    try? await Task.sleep(nanoseconds: 90_000_000)
+                    guard let self, let marker else { return }
+                    marker.move(to: Transform(scale: [1, 1, 1], translation: pos),
+                                relativeTo: self.boardRoot, duration: 0.07, timingFunction: .easeInOut)
+                }
+                if i < markers.count - 1 { try? await Task.sleep(nanoseconds: 12_000_000) }
+            }
+        }
+    }
+
+    /// "Nope": the piece that was selected shakes ±8 mm, three cycles over 0.18 s.
+    private func shake(at square: Square) {
+        guard dealAllowed, !isAnimating, let container = pieceEntity(at: square) else { return }
+        let base = Self.squarePosition(square)
+        Task { [weak self, weak container] in
+            for i in 0..<6 {
+                guard let self, let container else { return }
+                let dx: Float = i == 5 ? 0 : (i.isMultiple(of: 2) ? Anim.illegalShake : -Anim.illegalShake)
+                container.move(to: Transform(translation: base + [dx, 0, 0]), relativeTo: self.boardRoot,
+                               duration: 0.03, timingFunction: .easeInOut)
+                try? await Task.sleep(nanoseconds: 30_000_000)
+            }
+        }
+    }
+
+    private func clearMotionState() {
+        bobTask?.cancel()
+        bobTask = nil
+        markerTask?.cancel()
+        markerTask = nil
+        shakeTask?.cancel()
+        shakeTask = nil
+        clearFinish()
+        lifted = nil
+        shownSelection = nil
+        for entity in dyingEntities { entity.removeFromParent() }
+        dyingEntities.removeAll()
+        for ring in dustPool { ring.isEnabled = false }
+        for marker in moveDots { marker.scale = [1, 1, 1] }
+        for marker in captureRings { marker.scale = [1, 1, 1] }
     }
 
     // MARK: - Hit Testing & Helpers

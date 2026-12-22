@@ -19,8 +19,8 @@ struct ChessBoard2DView: View {
     /// See `ChessBoard3DView.revealed`: unrevealed at first appear → pieces deal in on reveal.
     var revealed: Bool = true
     var onSettled: (() -> Void)? = nil
-
-    @Environment(\.hapticsOn) private var hapticsOn
+    /// Step `i` of `batch` just landed (sounds and haptics fire here). 2D steps move together.
+    var onLanded: ((MoveAnimationBatch, Int) -> Void)? = nil
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var kingPulse = false
     /// Pieces are held above the board until the deal-in runs.
@@ -30,8 +30,12 @@ struct ChessBoard2DView: View {
     @State private var lastBatchSequence: Int = -1
     @State private var flashTasks: [Int: Task<Void, Never>] = [:]
 
-    private static let landHaptic = UIImpactFeedbackGenerator(style: .medium)
-    private static let captureHaptic = UIImpactFeedbackGenerator(style: .rigid)
+    // Phase 7c motion: selected piece lifts, landing pops, a rejected tap shakes the piece.
+    @State private var travelling = false
+    @State private var shakeSquare: Square?
+    @State private var shakeOffset: CGFloat = 0
+    @State private var lastSelected: Square?
+    @State private var lastRejectSequence = 0
 
     private static let redTint = Color(red: 0.78, green: 0.19, blue: 0.16)
     private static let goldTint = Color(red: 0.83, green: 0.65, blue: 0.22)
@@ -97,6 +101,14 @@ struct ChessBoard2DView: View {
                         }
                     }
 
+                    // The losing king lies above the squares but under the piece that took it.
+                    if let finish = snapshot.finish, !reduceMotion {
+                        FallenKing2D(fall: finish, viewer: snapshot.viewer, theme: snapshot.pieceTheme, side: sqSide,
+                                     delay: 0.2 * pace + 0.06 * Double(FinishSequence.impactStep(snapshot.batch.events)))
+                            .id(snapshot.matchID)
+                            .allowsHitTesting(false)
+                    }
+
                     // Layer 2: Animated 2D Staunton pieces keyed by stable PieceID.
                     ZStack(alignment: .topLeading) {
                         ForEach(placedPieces) { item in
@@ -107,6 +119,11 @@ struct ChessBoard2DView: View {
                                 pieceTheme: snapshot.pieceTheme
                             )
                             .frame(width: sqSide * 0.90, height: sqSide * 0.90)
+                            .scaleEffect(pieceScale(item))
+                            .shadow(color: .black.opacity(liftShadow(item) ? 0.35 : 0), radius: 6, y: 5)
+                            .offset(x: item.square == shakeSquare ? shakeOffset : 0,
+                                    y: item.square == snapshot.selected && !reduceMotion ? -sqSide * 0.08 : 0)
+                            .animation(.spring(response: 0.22, dampingFraction: 0.6), value: snapshot.selected)
                             .position(
                                 x: (CGFloat(pos.col) + 0.5) * sqSide,
                                 y: (CGFloat(pos.row) + 0.5) * sqSide
@@ -115,11 +132,14 @@ struct ChessBoard2DView: View {
                             .opacity(dealHidden ? 0 : 1)
                             .animation(Motion.settle.delay(Self.dealDelay(item.piece, at: item.square)), value: dealHidden)
                             .zIndex(item.isLastMoveTo ? 1 : 0)
-                            .transition(.scale(scale: 0.25).combined(with: .opacity))
+                            .transition(.asymmetric(
+                                insertion: .scale(scale: 0.25).combined(with: .opacity),
+                                removal: removal(of: item.piece)
+                            ))
                         }
                     }
                     .frame(width: boardSide, height: boardSide)
-                    .animation(.easeInOut(duration: 0.22), value: placedPieces)
+                    .animation(.easeInOut(duration: 0.22 * pace), value: placedPieces)
                     .allowsHitTesting(false)
 
                     // Layer 3: Legal move dots & capture rings rendered cleanly above pieces.
@@ -164,6 +184,7 @@ struct ChessBoard2DView: View {
             }
             .padding(7)
         }
+        .modifier(BoardCamera2D(snapshot: snapshot))
         .aspectRatio(1, contentMode: .fit)
         .onAppear {
             lastBatchSequence = snapshot.batch.sequence
@@ -208,7 +229,47 @@ struct ChessBoard2DView: View {
         .onChange(of: snapshot.batch.sequence) { _, seq in
             guard seq != lastBatchSequence else { return }
             lastBatchSequence = seq
-            handleBatchEvents(snapshot.batch.events)
+            handleBatchEvents(snapshot.batch)
+        }
+        .onChange(of: snapshot.rejectSequence) { old, new in
+            guard new > old, let square = lastSelected, !reduceMotion else { return }
+            shakeNope(square)
+        }
+        .onChange(of: snapshot.selected, initial: true) { _, selected in
+            if selected != nil { lastSelected = selected }
+        }
+    }
+
+    /// The match-ending move plays at half speed.
+    private var pace: Double { snapshot.finish != nil && !reduceMotion ? FinishSequence.slowMotion : 1 }
+
+    /// Taken pieces are knocked out; a taken king is replaced by `FallenKing2D` in the same frame.
+    private func removal(of piece: Piece) -> AnyTransition {
+        if reduceMotion { return .opacity }
+        if piece.kind == .king { return .identity }
+        return .modifier(active: KnockOut(on: true), identity: KnockOut(on: false))
+    }
+
+    private func liftShadow(_ item: PlacedPiece) -> Bool {
+        guard !reduceMotion else { return false }
+        return item.square == snapshot.selected || (item.isLastMoveTo && travelling)
+    }
+
+    private func pieceScale(_ item: PlacedPiece) -> CGFloat {
+        guard !reduceMotion else { return 1 }
+        if item.square == snapshot.selected { return 1.08 }
+        if item.isLastMoveTo && travelling { return 1.15 }
+        return 1
+    }
+
+    private func shakeNope(_ square: Square) {
+        shakeSquare = square
+        Task { @MainActor in
+            for dx: CGFloat in [5, -5, 4, -4, 2, 0] {
+                withAnimation(.linear(duration: 0.03)) { shakeOffset = dx }
+                try? await Task.sleep(for: .milliseconds(30))
+            }
+            shakeSquare = nil
         }
     }
 
@@ -248,15 +309,7 @@ struct ChessBoard2DView: View {
                 if isFlashing {
                     Self.goldTint.opacity(0.75)
                 } else if isKingDanger {
-                    RadialGradient(
-                        colors: [
-                            Self.redTint.opacity(kingPulse ? 0.80 : 0.62),
-                            Self.redTint.opacity(kingPulse ? 0.36 : 0.22)
-                        ],
-                        center: .center,
-                        startRadius: sqSide * 0.08,
-                        endRadius: sqSide * 0.62
-                    )
+                    kingDanger(sqSide: sqSide)
                 } else if isSelected {
                     Self.goldTint.opacity(0.46)
                         .overlay(Rectangle().strokeBorder(Self.goldTint.opacity(0.85), lineWidth: 2))
@@ -299,6 +352,19 @@ struct ChessBoard2DView: View {
                 }
             }
         }
+    }
+
+    /// Red glow with a bright rim, breathing between full size and 0.9.
+    private func kingDanger(sqSide: CGFloat) -> some View {
+        RadialGradient(
+            colors: [Self.redTint.opacity(kingPulse ? 0.85 : 0.62), Self.redTint.opacity(kingPulse ? 0.40 : 0.22)],
+            center: .center,
+            startRadius: sqSide * 0.08,
+            endRadius: sqSide * 0.62
+        )
+        .overlay(Rectangle().strokeBorder(Self.redTint.opacity(kingPulse ? 1 : 0.6), lineWidth: 2.5))
+        .shadow(color: Self.redTint.opacity(kingPulse ? 0.9 : 0.4), radius: 5)
+        .scaleEffect(kingPulse ? 0.9 : 1)
     }
 
     // MARK: - Move Hints
@@ -347,6 +413,8 @@ struct ChessBoard2DView: View {
         snapshot.projection.squares
             .compactMap { sqView -> PlacedPiece? in
                 guard sqView.tile.kind != .void, let piece = sqView.piece else { return nil }
+                // Drawn by `FallenKing2D` instead.
+                if !reduceMotion, piece.id == snapshot.finish?.king.id { return nil }
                 return PlacedPiece(
                     id: piece.id,
                     piece: piece,
@@ -371,22 +439,23 @@ struct ChessBoard2DView: View {
         }
     }
 
-    private func handleBatchEvents(_ events: [StepEvent]) {
-        guard !events.isEmpty else { return }
-        var hadCaptureOrShield = false
-        for event in events {
-            if event.shieldAbsorbed {
-                hadCaptureOrShield = true
-                flashShield(at: event.move.to.index)
-            } else if event.captured != nil {
-                hadCaptureOrShield = true
-            }
+    private func handleBatchEvents(_ batch: MoveAnimationBatch) {
+        guard !batch.events.isEmpty else { return }
+        for event in batch.events where event.shieldAbsorbed {
+            flashShield(at: event.move.to.index)
         }
-        if hapticsOn {
-            if hadCaptureOrShield {
-                Self.captureHaptic.impactOccurred()
-            } else {
-                Self.landHaptic.impactOccurred()
+        if !reduceMotion {
+            withAnimation(Motion.pop) { travelling = true }
+        }
+        let pace = self.pace
+        Task { @MainActor in
+            // Pieces glide for 0.22 s, grown and shadowed; they drop back to size as feedback fires,
+            // 60 ms apart per step.
+            try? await Task.sleep(for: .seconds(0.2 * pace))
+            withAnimation(.spring(response: 0.16, dampingFraction: 0.5)) { travelling = false }
+            for index in batch.events.indices {
+                if index > 0 { try? await Task.sleep(for: .milliseconds(60)) }
+                onLanded?(batch, index)
             }
         }
     }
@@ -400,5 +469,18 @@ struct ChessBoard2DView: View {
             flashingSquares.remove(index)
             flashTasks.removeValue(forKey: index)
         }
+    }
+}
+
+/// 2D capture: the taken piece is knocked aside, tips and fades.
+private struct KnockOut: ViewModifier {
+    let on: Bool
+
+    func body(content: Content) -> some View {
+        content
+            .rotationEffect(.degrees(on ? 40 : 0))
+            .scaleEffect(on ? 0.45 : 1)
+            .offset(x: on ? 12 : 0, y: on ? 16 : 0)
+            .opacity(on ? 0 : 1)
     }
 }

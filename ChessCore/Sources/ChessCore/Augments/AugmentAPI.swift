@@ -136,6 +136,20 @@ public struct StepEvent: Hashable, Sendable, Codable {
     public var shieldedPiece: PieceID?
     /// Where the moving piece ended up (target, or bounce square).
     public var landedOn: Square
+
+    public init(mover: PlayerColor, move: Move, pieceID: PieceID, pieceKind: PieceKind,
+                captured: Piece? = nil, capturedOn: Square? = nil,
+                shieldAbsorbed: Bool = false, shieldedPiece: PieceID? = nil, landedOn: Square) {
+        self.mover = mover
+        self.move = move
+        self.pieceID = pieceID
+        self.pieceKind = pieceKind
+        self.captured = captured
+        self.capturedOn = capturedOn
+        self.shieldAbsorbed = shieldAbsorbed
+        self.shieldedPiece = shieldedPiece
+        self.landedOn = landedOn
+    }
 }
 
 public protocol AugmentBehavior: Sendable {

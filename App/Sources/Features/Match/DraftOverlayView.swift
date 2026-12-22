@@ -23,6 +23,7 @@ struct DraftOverlayView: View {
     @State private var flips: [Int: Double] = [:]
     @State private var detail: AugmentInfo?
     @State private var cardsIn = false
+    @Environment(\.sound) private var sound
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
@@ -40,6 +41,15 @@ struct DraftOverlayView: View {
         }
         .onAppear {
             withAnimation(reduceMotion ? Motion.fade : Motion.pop) { cardsIn = true }
+            // One rising reveal per card, in step with the flip-in stagger.
+            let count = controller.activeDraftView?.offers.count ?? 0
+            sound?.schedule((0..<count).map {
+                TimedCue(cue: .draftReveal, delay: 0.08 + Double($0) * 0.08, pitch: 1 + Float($0) * 0.06)
+            }, gain: 0.8)
+            // One chord as the first Prismatic card turns to the front.
+            if let slot = controller.activeDraftView?.offers.first(where: { $0.definition.tier == .prismatic })?.slot {
+                sound?.schedule([TimedCue(cue: .promote, delay: flourishDelay(slot: slot))], gain: 0.7)
+            }
         }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("draftOverlay")
@@ -99,8 +109,9 @@ struct DraftOverlayView: View {
             let remaining = controller.liveDraftRemainingMs
             let total = max(draft.timeRemainingMs, remaining, 1)
             let fraction = min(1, max(0, Double(remaining) / Double(total)))
-            let urgent = remaining < 5_000
-            let tint = urgent ? Color(hex: 0xE09A2B) : Palette.sage600
+            let urgent = remaining < DraftCountdown.urgentMs
+            let tint = urgent ? Palette.loss : Palette.sage600
+            let pulse = reduceMotion ? 1 : DraftCountdown.pulse(remainingMs: remaining)
             HStack(spacing: 10) {
                 GeometryReader { geo in
                     ZStack(alignment: .leading) {
@@ -112,8 +123,9 @@ struct DraftOverlayView: View {
                 .frame(height: 6)
                 Text("\(Int((Double(remaining) / 1000).rounded(.up)))s")
                     .font(.system(size: 13, weight: .semibold).monospacedDigit())
-                    .foregroundStyle(urgent ? Color(hex: 0xB06F10) : Palette.ink2)
+                    .foregroundStyle(urgent ? Palette.loss : Palette.ink2)
                     .frame(minWidth: 30, alignment: .trailing)
+                    .scaleEffect(pulse, anchor: .trailing)
             }
             .accessibilityIdentifier("draftCountdown")
         }
@@ -148,6 +160,7 @@ struct DraftOverlayView: View {
         return Button {
             guard !locked else { return }
             pickTick += 1
+            sound?.play(.draftPick)
             var shown = draft
             shown.locked = true
             shown.myPick = def.id
@@ -202,6 +215,7 @@ struct DraftOverlayView: View {
         }
         .buttonStyle(.pressable)
         .disabled(locked)
+        .modifier(TierFlourish(tier: def.tier, offer: def.id, revealed: cardsIn, delay: flourishDelay(slot: offer.slot)))
         .accessibilityIdentifier("draftCard-\(offer.slot)")
         .overlay(alignment: .topTrailing) {
             if let info {
@@ -233,12 +247,16 @@ struct DraftOverlayView: View {
         .animation(reduceMotion ? Motion.fade : Motion.pop.delay(0.06 + Double(offer.slot) * 0.08), value: cardsIn)
     }
 
+    /// When the staggered flip-in of a card is done.
+    private func flourishDelay(slot: Int) -> Double { 0.36 + Double(slot) * 0.08 }
+
     private func rerollButton(slot: Int) -> some View {
         Button {
             pickTick += 1
             withAnimation(.easeInOut(duration: 0.45)) {
                 flips[slot, default: 0] += 360
             }
+            sound?.play(.reroll)
             controller.rerollDraft(slot: slot)
         } label: {
             Label("Reroll", systemImage: "arrow.triangle.2.circlepath")

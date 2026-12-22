@@ -12,6 +12,8 @@ struct AugmentSlotsRow: View {
 
     @State private var detail: AugmentInfo?
     @State private var pulsing: Set<Int> = []
+    @Environment(\.sound) private var sound
+    @Environment(\.haptics) private var haptics
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private static func ownedCount(_ slots: [AugmentSlot]) -> Int {
@@ -41,7 +43,10 @@ struct AugmentSlotsRow: View {
             }
         }
         .onChange(of: Self.ownedCount(slots)) { old, new in
-            guard new > old, !reduceMotion else { return }
+            guard new > old else { return }
+            sound?.schedule([TimedCue(cue: .slotFill, delay: reduceMotion ? 0.25 : 0.7)])
+            haptics?.schedule([TimedHaptic(cue: .snap, delay: reduceMotion ? 0.25 : 0.7)])
+            guard !reduceMotion else { return }
             let index = new - 1
             Task { @MainActor in
                 // Lands as the drafted card arrives from the overlay.
