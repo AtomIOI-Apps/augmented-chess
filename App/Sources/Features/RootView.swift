@@ -25,7 +25,7 @@ struct RootView: View {
     var body: some View {
         TabView(selection: $tab) {
             Tab("Play", image: "tab-pawn", value: AppTab.play) {
-                NavigationStack { PlayHomeView(tab: $tab).appRoutes() }
+                NavigationStack { PlayHomeView().appRoutes() }
             }
             Tab("Augments", image: "tab-augments", value: AppTab.augments) {
                 NavigationStack { AugmentsView().appRoutes() }
