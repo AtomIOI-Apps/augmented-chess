@@ -13,6 +13,7 @@ struct MatchView: View {
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.hapticsOn) private var hapticsOn
     @Environment(\.sound) private var sound
+    @Environment(\.haptics) private var haptics
 
     @State private var controller: MatchController?
     @State private var boardReady = false
@@ -29,8 +30,6 @@ struct MatchView: View {
     @State private var confirmResign = false
     @State private var confirmDraw = false
     @State private var showBoardSettings = false
-    @State private var winHaptic = 0
-    @State private var lossHaptic = 0
     @State private var cameraHaptic = 0
     @State private var lastTappedSquare: Square?
     @State private var toast: String?
@@ -51,9 +50,33 @@ struct MatchView: View {
     }
 
     var body: some View {
+        stage
+            .modifier(MatchFeedback(controller: controller, ticker: runSoundTicker))
+            .onChange(of: controller?.passAndPlayCurtainFor, initial: true) { _, who in
+                scheduleCurtain(for: who)
+            }
+            .onChange(of: boardReady) { _, ready in
+                if ready { FlowTiming.markBoardReady() }
+            }
+            .onChange(of: scenePhase) { _, phase in
+                controller?.setPaused(phase != .active)
+            }
+            .onChange(of: controller?.isFinished ?? false) { _, finished in
+                handleMatchFinished(finished)
+            }
+            .onChange(of: controller?.state.draftHistory.count ?? 0) { old, new in
+                guard new > old else { return }
+                announceDraft()
+            }
+            .sensoryFeedback(.selection, trigger: cameraHaptic) { _, _ in hapticsOn }
+            .statusBarHidden(false)
+    }
+
+    /// Board, HUD and intro cover plus the match/intro loops (split from `body` for the type checker).
+    private var stage: some View {
         let themeStyle = BoardThemeStyle.forTheme(boardTheme)
 
-        ZStack {
+        return ZStack {
             matchBackdrop(style: themeStyle)
 
             if let controller {
@@ -80,43 +103,6 @@ struct MatchView: View {
         .task(id: controller?.setup.id) {
             await runIntro()
         }
-        .task(id: controller?.setup.id) {
-            await runSoundTicker()
-        }
-        .onChange(of: controller?.animationBatch.sequence) { old, new in
-            guard let controller, let old, let new, new > old else { return }
-            // 3D: lift 0.12 + slide 0.26 lands at ~0.38 s of a 0.48 s step; 2D moves all at once in 0.22 s.
-            let is3D = controller.settings.boardView == .threeD
-            sound?.schedule(SoundCues.cues(for: controller.animationBatch,
-                                           stepDuration: is3D ? 0.48 : 0.06,
-                                           landOffset: is3D ? 0.38 : 0.2))
-        }
-        .onChange(of: controller?.selectedSquare) { _, square in
-            if square != nil { sound?.play(.select, gain: 0.8) }
-        }
-        .onChange(of: controller?.rejectedTaps) { old, new in
-            if let old, let new, new > old { sound?.play(.illegal, gain: 0.6) }
-        }
-        .onChange(of: controller?.passAndPlayCurtainFor, initial: true) { _, who in
-            scheduleCurtain(for: who)
-        }
-        .onChange(of: boardReady) { _, ready in
-            if ready { FlowTiming.markBoardReady() }
-        }
-        .onChange(of: scenePhase) { _, phase in
-            controller?.setPaused(phase != .active)
-        }
-        .onChange(of: controller?.isFinished ?? false) { _, finished in
-            handleMatchFinished(finished)
-        }
-        .onChange(of: controller?.state.draftHistory.count ?? 0) { old, new in
-            guard new > old else { return }
-            announceDraft()
-        }
-        .sensoryFeedback(.success, trigger: winHaptic) { _, _ in hapticsOn }
-        .sensoryFeedback(.error, trigger: lossHaptic) { _, _ in hapticsOn }
-        .sensoryFeedback(.selection, trigger: cameraHaptic) { _, _ in hapticsOn }
-        .statusBarHidden(false)
     }
 
     // MARK: - Backdrop
@@ -228,7 +214,8 @@ struct MatchView: View {
                     },
                     onReady: { boardReady = true },
                     revealed: introLifted,
-                    onSettled: { boardSettled = true }
+                    onSettled: { boardSettled = true },
+                    onLanded: { batch, step in land(batch, step: step) }
                 )
                 .ignoresSafeArea()
                 .transition(.opacity)
@@ -251,7 +238,8 @@ struct MatchView: View {
                         },
                         onReady: { boardReady = true },
                         revealed: introLifted,
-                        onSettled: { boardSettled = true }
+                        onSettled: { boardSettled = true },
+                        onLanded: { batch, step in land(batch, step: step) }
                     )
                     .padding(.horizontal, 12)
                     .transition(.opacity.combined(with: .scale(scale: 0.98)))
@@ -379,8 +367,16 @@ struct MatchView: View {
             pieceTheme: pieceTheme,
             showCoordinates: controller.settings.showCoordinates,
             showLegalMoves: controller.settings.showLegalMoves,
-            inputLocked: inputLocked
+            inputLocked: inputLocked,
+            rejectSequence: controller.rejectedTaps
         )
+    }
+
+    /// A board step landed: its sound and haptic, then the check bell after the last step.
+    private func land(_ batch: MoveAnimationBatch, step: Int) {
+        let landing = SoundCues.landing(batch, step: step)
+        sound?.schedule(landing.sounds)
+        haptics?.schedule(landing.haptics)
     }
 
     // MARK: - Top Bar & Opponent HUD
@@ -869,12 +865,6 @@ struct MatchView: View {
         guard finished, let controller else { return }
         controller.recordIfFinished(into: store)
 
-        if controller.matchResult == .win || (controller.setup.mode == .duel && controller.winnerColor != nil) {
-            winHaptic += 1
-        } else {
-            lossHaptic += 1
-        }
-
         let mated: Bool = {
             guard controller.manualOutcome == nil, let reason = controller.state.outcome?.reason else { return false }
             return reason == .checkmate || reason == .kingCaptured
@@ -1011,7 +1001,10 @@ struct MatchView: View {
             } else if controller.isHumanTurn,
                       let ms = controller.liveClockMs(for: controller.activeHumanColor), ms > 0, ms < 10_000 {
                 let second = Int((Double(ms) / 1000).rounded(.up))
-                if second != lastClockSecond { sound?.play(.clockTick, gain: 0.7) }
+                if second != lastClockSecond {
+                    sound?.play(.clockTick, gain: 0.7)
+                    haptics?.play(.heartbeat)
+                }
                 lastClockSecond = second
             }
         }
@@ -1036,6 +1029,8 @@ private struct ClockBadge: View {
     let style: Style
 
     @State private var pulse = false
+    @State private var lowBeat = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var isLow: Bool { ms < 10_000 }
 
@@ -1056,6 +1051,13 @@ private struct ClockBadge: View {
         .foregroundStyle(foreground)
         .padding(.horizontal, style == .capsule ? 9 : 4)
         .padding(.vertical, style == .capsule ? 3.5 : 2)
+        // Under 10 s the badge throbs once a second with the heartbeat haptic.
+        .scaleEffect(lowBeat ? 1.12 : 1)
+        .onChange(of: isLow && running ? (ms + 999) / 1000 : -1) { _, second in
+            guard second > 0, !reduceMotion else { return }
+            withAnimation(.spring(response: 0.12, dampingFraction: 0.45)) { lowBeat = true }
+            withAnimation(.easeOut(duration: 0.35).delay(0.12)) { lowBeat = false }
+        }
         .background {
             if style == .capsule {
                 Capsule(style: .continuous)
@@ -1196,5 +1198,32 @@ private struct MatchBoardSettingsSheet: View {
         }
         .padding(.horizontal, 14)
         .frame(minHeight: 54)
+    }
+}
+
+/// Selection / illegal-tap feedback and the clock ticker, split out of `MatchView.body`
+/// to keep its modifier chain small enough for the type checker.
+private struct MatchFeedback: ViewModifier {
+    let controller: MatchController?
+    let ticker: @MainActor () async -> Void
+
+    @Environment(\.sound) private var sound
+    @Environment(\.haptics) private var haptics
+
+    func body(content: Content) -> some View {
+        content
+            .task(id: controller?.setup.id) {
+                await ticker()
+            }
+            .onChange(of: controller?.selectedSquare) { _, square in
+                guard square != nil else { return }
+                sound?.play(.select, gain: 0.8)
+                haptics?.play(.pickup)
+            }
+            .onChange(of: controller?.rejectedTaps) { old, new in
+                guard let old, let new, new > old else { return }
+                sound?.play(.illegal, gain: 0.6)
+                haptics?.play(.illegal)
+            }
     }
 }

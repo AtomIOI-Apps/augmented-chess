@@ -25,25 +25,70 @@ public struct TimedCue: Equatable, Sendable {
     }
 }
 
+/// A Core Haptics pattern (see `HapticBoard` in the app for the shapes).
+public enum HapticCue: Hashable, Sendable {
+    case pickup, land(PieceKind), capture, shieldBlock, check, heartbeat, illegal, snap, win, loss
+
+    /// Landing weight 0...1: pawn 0.45 · knight/bishop 0.6 · rook 0.75 · queen 0.85 · king 0.95.
+    public static func landIntensity(_ kind: PieceKind) -> Float {
+        switch kind {
+        case .pawn: 0.45
+        case .knight, .bishop: 0.6
+        case .rook: 0.75
+        case .queen: 0.85
+        case .king: 0.95
+        }
+    }
+}
+
+public struct TimedHaptic: Equatable, Sendable {
+    public var cue: HapticCue
+    public var delay: Double
+
+    public init(cue: HapticCue, delay: Double) {
+        self.cue = cue
+        self.delay = delay
+    }
+}
+
+/// Sounds and haptics for one landing.
+public struct Landing: Equatable, Sendable {
+    public var sounds: [TimedCue] = []
+    public var haptics: [TimedHaptic] = []
+
+    public init(sounds: [TimedCue] = [], haptics: [TimedHaptic] = []) {
+        self.sounds = sounds
+        self.haptics = haptics
+    }
+}
+
 public enum SoundCues {
     /// Largest pitch change from the per-move jitter (±4 %).
     public static let pitchJitter: Float = 0.04
 
-    /// Sounds for one animated batch: one cue per step when its piece lands, then `check`.
-    /// - Parameters:
-    ///   - stepDuration: seconds per animated step (3D ≈ 0.48, 2D ≈ 0.3).
-    ///   - landOffset: seconds from a step's start to the landing (defaults to the full step).
-    public static func cues(for batch: MoveAnimationBatch, stepDuration: Double, landOffset: Double? = nil) -> [TimedCue] {
-        guard !batch.events.isEmpty else { return [] }
-        let land = landOffset ?? stepDuration
-        let pitch = jitter(batch.sequence)
-        var out: [TimedCue] = batch.events.enumerated().map { i, event in
-            TimedCue(cue: cue(for: event), delay: Double(i) * stepDuration + land, pitch: pitch)
+    /// Gap between the last landing and the check bell / heartbeat.
+    public static let checkDelay: Double = 0.12
+
+    /// Feedback for the moment step `step` of `batch` lands: its sound and haptic, then (after the
+    /// batch's last step) the check cues. Boards call this from their land callback so audio and
+    /// touch stay locked to the motion whatever the step duration.
+    public static func landing(_ batch: MoveAnimationBatch, step: Int) -> Landing {
+        guard batch.events.indices.contains(step) else { return Landing() }
+        let event = batch.events[step]
+        var landing = Landing(sounds: [TimedCue(cue: cue(for: event), delay: 0, pitch: jitter(batch.sequence))],
+                              haptics: [TimedHaptic(cue: haptic(for: event), delay: 0)])
+        if batch.givesCheck, step == batch.events.count - 1 {
+            landing.sounds.append(TimedCue(cue: .check, delay: checkDelay))
+            landing.haptics.append(TimedHaptic(cue: .check, delay: checkDelay))
         }
-        if batch.givesCheck, let last = out.last {
-            out.append(TimedCue(cue: .check, delay: last.delay + 0.12, pitch: 1))
-        }
-        return out
+        return landing
+    }
+
+    /// Shield beats capture (nothing was taken), then capture, else a landing weighted by piece.
+    public static func haptic(for event: StepEvent) -> HapticCue {
+        if event.shieldAbsorbed { return .shieldBlock }
+        if event.captured != nil { return .capture }
+        return .land(event.pieceKind)
     }
 
     /// Capture or shield, then castle, then promotion, then a plain (or heavy-piece) move.

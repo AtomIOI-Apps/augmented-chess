@@ -7,6 +7,7 @@ struct AugmentedChessApp: App {
     @State private var store: AppStore
     @State private var showingUITestMatch: Bool
     @State private var sound = SoundBoard()
+    @State private var haptics = HapticBoard()
 
     init() {
         let args = ProcessInfo.processInfo.arguments
@@ -30,6 +31,10 @@ struct AugmentedChessApp: App {
                 .environment(store)
                 .environment(\.hapticsOn, store.profile.settings.haptics)
                 .environment(\.sound, sound)
+                .environment(\.haptics, haptics)
+                .onChange(of: store.profile.settings.haptics, initial: true) { _, on in
+                    haptics.enabled = on
+                }
                 .onChange(of: store.profile.settings.soundVolume, initial: true) { _, volume in
                     sound.volume = Float(volume)
                 }

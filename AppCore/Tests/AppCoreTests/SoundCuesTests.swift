@@ -28,20 +28,36 @@ final class SoundCuesTests: XCTestCase {
         XCTAssertEqual(SoundCues.cue(for: event(shield: true)), .shieldBlock)
     }
 
-    func testMultiStepOrderingAndCheck() {
-        let batch = MoveAnimationBatch(sequence: 7, events: [event(), event(.queen)], mover: .white, givesCheck: true)
-        let cues = SoundCues.cues(for: batch, stepDuration: 0.5, landOffset: 0.4)
-        XCTAssertEqual(cues.map(\.cue), [.move, .moveHeavy, .check])
-        XCTAssertEqual(cues[0].delay, 0.4, accuracy: 1e-9)
-        XCTAssertEqual(cues[1].delay, 0.9, accuracy: 1e-9)
-        XCTAssertGreaterThan(cues[2].delay, cues[1].delay)
-        XCTAssertEqual(cues[0].pitch, cues[1].pitch, "one jitter per batch")
-        XCTAssertEqual(cues[2].pitch, 1)
+    func testLandingPerStepAndCheckAfterLast() {
+        let pawn = Piece(.pawn, .black, id: 20)
+        let batch = MoveAnimationBatch(sequence: 7, events: [event(captured: pawn), event(.queen)], mover: .white,
+                                       givesCheck: true)
+        let first = SoundCues.landing(batch, step: 0)
+        XCTAssertEqual(first.sounds.map(\.cue), [.capture])
+        XCTAssertEqual(first.haptics.map(\.cue), [.capture])
+        let last = SoundCues.landing(batch, step: 1)
+        XCTAssertEqual(last.sounds.map(\.cue), [.moveHeavy, .check])
+        XCTAssertEqual(last.haptics.map(\.cue), [.land(.queen), .check])
+        XCTAssertEqual(last.sounds[0].delay, 0)
+        XCTAssertEqual(last.sounds[1].delay, SoundCues.checkDelay)
+        XCTAssertEqual(first.sounds[0].pitch, last.sounds[0].pitch, "one jitter per batch")
+        XCTAssertEqual(last.sounds[1].pitch, 1)
+        XCTAssertEqual(SoundCues.landing(batch, step: 2), Landing(), "out of range is silent")
+    }
+
+    func testHapticMappingAndWeights() {
+        XCTAssertEqual(SoundCues.haptic(for: event(shield: true)), .shieldBlock)
+        XCTAssertEqual(SoundCues.haptic(for: event(captured: Piece(.knight, .black, id: 30))), .capture)
+        XCTAssertEqual(SoundCues.haptic(for: event(.rook)), .land(.rook))
+        let order: [PieceKind] = [.pawn, .knight, .rook, .queen, .king]
+        let weights = order.map(HapticCue.landIntensity)
+        XCTAssertEqual(weights, weights.sorted(), "heavier pieces land harder")
+        XCTAssertEqual(HapticCue.landIntensity(.bishop), HapticCue.landIntensity(.knight))
     }
 
     func testEmptyBatchIsSilent() {
-        XCTAssertTrue(SoundCues.cues(for: MoveAnimationBatch(sequence: 3, events: [], mover: nil, givesCheck: true),
-                                     stepDuration: 0.5).isEmpty)
+        XCTAssertEqual(SoundCues.landing(MoveAnimationBatch(sequence: 3, events: [], mover: nil, givesCheck: true),
+                                         step: 0), Landing())
     }
 
     func testPitchJitterBoundsAndDeterminism() {
@@ -62,7 +78,7 @@ final class SoundCuesTests: XCTestCase {
         c.tapSquare(.named("d2"))
         c.tapSquare(.named("e2"))
         XCTAssertTrue(c.animationBatch.givesCheck)
-        XCTAssertEqual(SoundCues.cues(for: c.animationBatch, stepDuration: 0.3).map(\.cue), [.moveHeavy, .check])
+        XCTAssertEqual(SoundCues.landing(c.animationBatch, step: 0).sounds.map(\.cue), [.moveHeavy, .check])
         c.tapSquare(.named("e8"))
         c.tapSquare(.named("d8"))
         XCTAssertFalse(c.animationBatch.givesCheck)
@@ -72,7 +88,7 @@ final class SoundCuesTests: XCTestCase {
         let c = duel(fen: captureFEN)
         c.tapSquare(.named("e4"))
         c.tapSquare(.named("d5"))
-        XCTAssertEqual(SoundCues.cues(for: c.animationBatch, stepDuration: 0.3).map(\.cue), [.capture])
+        XCTAssertEqual(SoundCues.landing(c.animationBatch, step: 0).sounds.map(\.cue), [.capture])
     }
 
     func testRejectedTapsCountOnlyFailedMoveAttempts() {

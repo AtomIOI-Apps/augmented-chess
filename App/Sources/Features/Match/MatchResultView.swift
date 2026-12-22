@@ -11,7 +11,7 @@ struct MatchResultView: View {
     let onHome: () -> Void
 
     @Environment(AppStore.self) private var store
-    @Environment(\.hapticsOn) private var hapticsOn
+    @Environment(\.haptics) private var haptics
     @State private var showAugments = false
     @State private var appeared = false
 
@@ -116,7 +116,14 @@ struct MatchResultView: View {
                 appeared = true
             }
         }
-        .sensoryFeedback(tone.feedback, trigger: appeared) { _, shown in shown && hapticsOn }
+        .onChange(of: appeared) { _, shown in
+            guard shown else { return }
+            switch tone {
+            case .win: haptics?.play(.win)
+            case .loss: haptics?.play(.loss)
+            case .draw: haptics?.play(.land(.knight))
+            }
+        }
     }
 
     // MARK: - Ceremony
@@ -413,14 +420,6 @@ private enum CeremonyTone {
         case .win: Color(hex: 0xFFF9E6)
         case .loss: Color(hex: 0xF7F8FA)
         case .draw: Color(hex: 0xF4F8F2)
-        }
-    }
-
-    var feedback: SensoryFeedback {
-        switch self {
-        case .win: .success
-        case .loss: .warning
-        case .draw: .impact(flexibility: .soft)
         }
     }
 }
