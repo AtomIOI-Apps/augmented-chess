@@ -17,6 +17,10 @@ struct MatchView: View {
     @State private var boardReady = false
     /// Deal-in finished: clocks and bots may start.
     @State private var boardSettled = false
+    /// The picked draft stays up briefly while its card flies to the HUD slots (7a2).
+    @State private var lingeringDraft: DraftLinger?
+    /// The pass-and-play curtain waits for the move animation before it slides up (7a2).
+    @State private var curtainShown = false
     @State private var introShown = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var showResult = false
@@ -74,6 +78,9 @@ struct MatchView: View {
         }
         .task(id: controller?.setup.id) {
             await runIntro()
+        }
+        .onChange(of: controller?.passAndPlayCurtainFor, initial: true) { _, who in
+            scheduleCurtain(for: who)
         }
         .onChange(of: boardReady) { _, ready in
             if ready { FlowTiming.markBoardReady() }
@@ -263,8 +270,11 @@ struct MatchView: View {
             }
 
             // Modal layer 2.5: Augment draft (below curtain, above promotion)
-            if controller.setup.augmentsEnabled, controller.activeDraftView != nil {
-                DraftOverlayView(controller: controller).transition(.opacity)
+            if controller.setup.augmentsEnabled, lingeringDraft != nil || controller.activeDraftView != nil {
+                DraftOverlayView(controller: controller, linger: lingeringDraft) { view, pick in
+                    beginDraftLinger(view, pick: pick, passAndPlay: controller.isPassAndPlay)
+                }
+                .transition(.opacity)
             }
 
             // Toast layer: draft notices (below curtain)
@@ -282,9 +292,10 @@ struct MatchView: View {
             // Modal layer 2: Pass-and-Play privacy curtain
             if !showResult,
                !controller.isFinished,
-               controller.passAndPlayCurtainFor != nil {
+               controller.passAndPlayCurtainFor != nil,
+               curtainShown {
                 PassAndPlayCurtainView(controller: controller)
-                    .transition(.opacity)
+                    .transition(reduceMotion ? .opacity : .move(edge: .bottom).combined(with: .opacity))
             }
 
             // Modal layer 1: Match Result ceremony
@@ -295,13 +306,12 @@ struct MatchView: View {
                     onPlayAgain: { startRematch(from: controller) },
                     onHome: exitMatch
                 )
-                .transition(.opacity)
+                .transition(reduceMotion ? .opacity : .move(edge: .bottom).combined(with: .opacity))
             }
         }
         .animation(.easeInOut(duration: 0.22), value: isTopDown)
         .animation(.easeOut(duration: 0.22), value: controller.pendingPromotion != nil)
-        .animation(.easeOut(duration: 0.22), value: controller.passAndPlayCurtainFor != nil)
-        .animation(.easeOut(duration: 0.22), value: controller.activeDraftView != nil)
+        .animation(.easeOut(duration: 0.22), value: lingeringDraft != nil || controller.activeDraftView != nil)
         .confirmationDialog("Leave Match?", isPresented: $confirmClose, titleVisibility: .visible) {
             Button("Leave Match", role: .destructive) { exitMatch() }
             Button("Stay", role: .cancel) {}
@@ -339,6 +349,7 @@ struct MatchView: View {
             || controller.pendingPromotion != nil
 
         return BoardSnapshot(
+            matchID: controller.setup.id,
             projection: controller.projection,
             hints: controller.moveHints,
             selected: controller.selectedSquare,
@@ -847,7 +858,7 @@ struct MatchView: View {
         }
 
         if controller.manualOutcome != nil {
-            withAnimation(.easeOut(duration: 0.25)) {
+            withAnimation(reduceMotion ? Motion.fade : Motion.hero) {
                 showResult = true
             }
         } else {
@@ -855,11 +866,43 @@ struct MatchView: View {
             Task { @MainActor in
                 try? await Task.sleep(for: .milliseconds(550))
                 if self.controller?.setup.id == finishedID, self.controller?.isFinished == true {
-                    withAnimation(.easeOut(duration: 0.25)) {
+                    withAnimation(reduceMotion ? Motion.fade : Motion.hero) {
                         showResult = true
                     }
                 }
             }
+        }
+    }
+
+    /// Keeps the picked draft on screen: pop + glow, hold 0.45 s, fly to the slots, fade.
+    /// Pass-and-play skips it (the curtain follows the pick).
+    private func beginDraftLinger(_ view: DraftView, pick: AugmentID, passAndPlay: Bool) {
+        guard !passAndPlay else { return }
+        lingeringDraft = DraftLinger(view: view, pick: pick)
+        let setupID = controller?.setup.id
+        Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(reduceMotion ? 250 : 450))
+            guard controller?.setup.id == setupID, lingeringDraft?.pick == pick else { return }
+            withAnimation(reduceMotion ? Motion.fade : Motion.settle) { lingeringDraft?.flying = true }
+            if !reduceMotion { try? await Task.sleep(for: .milliseconds(320)) }
+            guard controller?.setup.id == setupID else { return }
+            withAnimation(.easeOut(duration: 0.2)) { lingeringDraft = nil }
+        }
+    }
+
+    /// Shows the curtain only after the move that triggered it has animated (hides at once).
+    private func scheduleCurtain(for who: PlayerColor?) {
+        guard who != nil, let controller else {
+            curtainShown = false
+            return
+        }
+        let moves = controller.animationBatch.events.count
+        let delay = reduceMotion || moves == 0 ? 0 : Double(moves) * 0.5 + 0.15
+        let setupID = controller.setup.id
+        Task { @MainActor in
+            if delay > 0 { try? await Task.sleep(for: .seconds(delay)) }
+            guard self.controller?.setup.id == setupID, self.controller?.passAndPlayCurtainFor != nil else { return }
+            withAnimation(reduceMotion ? Motion.fade : Motion.hero) { curtainShown = true }
         }
     }
 
@@ -868,7 +911,10 @@ struct MatchView: View {
         let nextSetup = QuickStart.next(after: current.setup, profile: store.profile)
         store.remember(nextSetup)
         FlowTiming.markTap()
-        showResult = false
+        withAnimation(reduceMotion ? Motion.fade : Motion.hero) { showResult = false }
+        lingeringDraft = nil
+        curtainShown = false
+        boardSettled = false
         introLifted = false
         controller = MatchController(setup: nextSetup, settings: store.profile.settings)
     }

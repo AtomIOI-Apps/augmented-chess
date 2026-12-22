@@ -75,6 +75,8 @@ struct PressableStyle: ButtonStyle {
     var scale: CGFloat = 0.97
     @Environment(\.hapticsOn) private var hapticsOn
 
+    init(scale: CGFloat = 0.97) { self.scale = scale }
+
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .scaleEffect(configuration.isPressed ? scale : 1)

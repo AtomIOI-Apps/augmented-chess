@@ -9,6 +9,8 @@ import ChessCore
 
 /// Immutable snapshot passed from MatchView into ChessBoard3DView on each render.
 struct BoardSnapshot: Equatable, Sendable {
+    /// The match this snapshot belongs to; a change means a fresh board (rematch / next match).
+    let matchID: UUID
     let projection: MatchProjection
     let hints: [MoveHint]
     let selected: Square?
@@ -45,8 +47,9 @@ struct ChessBoard3DView: View {
             configureScene()
             scene.build(into: &content, snapshot: snapshot, hapticsEnabled: hapticsOn)
         } update: { _ in
-            scene.sync(snapshot, hapticsEnabled: hapticsOn)
+            // Reveal first: a rematch arrives together with the intro cover, so the new board must see it.
             scene.reveal(revealed)
+            scene.sync(snapshot, hapticsEnabled: hapticsOn)
         } placeholder: {
             Color.clear
         }
@@ -78,6 +81,7 @@ struct ChessBoard3DView: View {
     private func configureScene() {
         scene.onReady = onReady
         scene.onSettled = onSettled
+        scene.dealAllowed = !reduceMotion
         scene.configureDealIn(armed: !revealed && !reduceMotion)
         scene.reveal(revealed)
     }
@@ -232,6 +236,9 @@ final class BoardScene {
     @ObservationIgnored private var isRevealed = false
     @ObservationIgnored private var isSettled = false
     @ObservationIgnored private var dealTask: Task<Void, Never>?
+    @ObservationIgnored private var dealGeneration = 0
+    /// False with Reduce Motion: boards appear in place.
+    @ObservationIgnored var dealAllowed = true
     @ObservationIgnored private var isBuilt = false
     @ObservationIgnored private var templatesLoaded = false
     @ObservationIgnored private var isReady = false
@@ -370,6 +377,21 @@ final class BoardScene {
         dealInArmed = armed
     }
 
+    /// A new match on the reused scene: deal again once the intro cover lifts.
+    private func rearmDealIn() {
+        dealGeneration &+= 1
+        isSettled = false
+        dealInStarted = false
+        guard dealAllowed, !isRevealed else {
+            dealInArmed = false
+            markSettled()
+            return
+        }
+        dealInArmed = true
+        isAnimating = true
+        for entity in pieces.values { entity.isEnabled = false }
+    }
+
     func reveal(_ revealed: Bool) {
         isRevealed = revealed
         guard revealed, isReady, dealInArmed, !dealInStarted else { return }
@@ -384,6 +406,8 @@ final class BoardScene {
 
     private func startDealIn() {
         dealInStarted = true
+        dealGeneration &+= 1
+        let generation = dealGeneration
         // Back ranks first, then pawns; files left to right.
         var keyed: [(key: Int, entity: Entity)] = []
         for (id, entity) in pieces {
@@ -402,13 +426,8 @@ final class BoardScene {
         dealTask = Task { @MainActor [weak self] in
             guard let self else { return }
             defer {
-                for entity in self.pieces.values { entity.isEnabled = true }
-                self.isAnimating = false
-                if let latest = self.latestSnapshot {
-                    self.reconcile(latest.projection)
-                    self.applyOverlays(latest)
-                }
-                self.markSettled()
+                // A cancelled deal (rematch mid-deal) must not touch the next board.
+                if generation == self.dealGeneration { self.finishDealIn() }
             }
             for entity in order {
                 if Task.isCancelled { return }
@@ -418,6 +437,16 @@ final class BoardScene {
             let remaining = max(Anim.dealDrop + Anim.dealSquash, Anim.dealDolly - Double(order.count) * Anim.dealStagger)
             try? await Task.sleep(for: .seconds(remaining + 0.02))
         }
+    }
+
+    private func finishDealIn() {
+        for entity in pieces.values { entity.isEnabled = true }
+        isAnimating = false
+        if let latest = latestSnapshot {
+            reconcile(latest.projection)
+            applyOverlays(latest)
+        }
+        markSettled()
     }
 
     /// One piece: fall from above, then a quick squash on landing.
@@ -655,7 +684,7 @@ final class BoardScene {
         layoutCoordinates(viewer: snapshot.viewer, show: snapshot.showCoordinates)
         setCamera(snapshot.boardView, animated: true)
 
-        if snapshot.batch.sequence < lastSequence {
+        if snapshot.batch.sequence < lastSequence || (previousSnapshot.map { $0.matchID != snapshot.matchID } ?? false) {
             // Fresh match or rematch on a reused scene.
             reset()
             lastSnapshot = snapshot
@@ -663,6 +692,7 @@ final class BoardScene {
             lastSequence = snapshot.batch.sequence
             reconcile(snapshot.projection)
             applyOverlays(snapshot)
+            rearmDealIn()
             return
         }
 

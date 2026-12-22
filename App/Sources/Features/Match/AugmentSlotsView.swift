@@ -11,6 +11,15 @@ struct AugmentSlotsRow: View {
     let color: PlayerColor
 
     @State private var detail: AugmentInfo?
+    @State private var pulsing: Set<Int> = []
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    private static func ownedCount(_ slots: [AugmentSlot]) -> Int {
+        slots.reduce(0) { count, slot in
+            if case .owned = slot { return count + 1 }
+            return count
+        }
+    }
 
     var body: some View {
         let slots = controller.augmentSlots(for: color)
@@ -22,7 +31,24 @@ struct AugmentSlotsRow: View {
             }
             ForEach(Array(slots.prefix(3).enumerated()), id: \.offset) { index, slot in
                 slotView(slot)
+                    .overlay(
+                        RoundedRectangle(cornerRadius: SlotMetrics.corner, style: .continuous)
+                            .strokeBorder(Palette.goldLight, lineWidth: 2.5)
+                            .opacity(pulsing.contains(index) ? 1 : 0)
+                    )
+                    .scaleEffect(pulsing.contains(index) ? 1.18 : 1)
                     .accessibilityIdentifier("augmentSlot-\(index)")
+            }
+        }
+        .onChange(of: Self.ownedCount(slots)) { old, new in
+            guard new > old, !reduceMotion else { return }
+            let index = new - 1
+            Task { @MainActor in
+                // Lands as the drafted card arrives from the overlay.
+                try? await Task.sleep(for: .milliseconds(700))
+                withAnimation(Motion.pop) { _ = pulsing.insert(index) }
+                try? await Task.sleep(for: .milliseconds(240))
+                withAnimation(Motion.settle) { _ = pulsing.remove(index) }
             }
         }
         .sheet(item: $detail) { AugmentDetailSheet(info: $0) }
@@ -60,7 +86,7 @@ struct AugmentSlotsRow: View {
                 )
                 .contentShape(Rectangle())
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.pressable)
             .accessibilityLabel("\(pill.name), \(pill.tier.description) augment")
 
         case .upcoming(let stage, let turn, let tier):

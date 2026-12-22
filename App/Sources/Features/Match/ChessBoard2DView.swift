@@ -178,7 +178,18 @@ struct ChessBoard2DView: View {
             }
         }
         .onChange(of: revealed) { _, value in
-            guard value, dealArmed else { return }
+            guard value else {
+                // Rematch: the intro cover is back up; hold the new pieces for another deal-in.
+                if !reduceMotion {
+                    dealArmed = true
+                    dealHidden = true
+                }
+                return
+            }
+            guard dealArmed else {
+                onSettled?()
+                return
+            }
             dealArmed = false
             dealHidden = false
             Task { @MainActor in

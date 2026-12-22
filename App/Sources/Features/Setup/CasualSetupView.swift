@@ -81,7 +81,7 @@ struct CasualSetupView: View {
                             .frame(height: 44)
                             .contentShape(Rectangle())
                         }
-                        .buttonStyle(.plain)
+                        .buttonStyle(.pressable)
                         .disabled(!style.isAvailable)
                         .opacity(style.isAvailable ? 1 : 0.6)
                     }
