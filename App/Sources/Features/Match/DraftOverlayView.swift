@@ -23,6 +23,7 @@ struct DraftOverlayView: View {
     @State private var flips: [Int: Double] = [:]
     @State private var detail: AugmentInfo?
     @State private var cardsIn = false
+    @Environment(\.sound) private var sound
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
@@ -40,6 +41,11 @@ struct DraftOverlayView: View {
         }
         .onAppear {
             withAnimation(reduceMotion ? Motion.fade : Motion.pop) { cardsIn = true }
+            // One rising reveal per card, in step with the flip-in stagger.
+            let count = controller.activeDraftView?.offers.count ?? 0
+            sound?.schedule((0..<count).map {
+                TimedCue(cue: .draftReveal, delay: 0.08 + Double($0) * 0.08, pitch: 1 + Float($0) * 0.06)
+            }, gain: 0.8)
         }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("draftOverlay")
@@ -148,6 +154,7 @@ struct DraftOverlayView: View {
         return Button {
             guard !locked else { return }
             pickTick += 1
+            sound?.play(.draftPick)
             var shown = draft
             shown.locked = true
             shown.myPick = def.id
@@ -239,6 +246,7 @@ struct DraftOverlayView: View {
             withAnimation(.easeInOut(duration: 0.45)) {
                 flips[slot, default: 0] += 360
             }
+            sound?.play(.reroll)
             controller.rerollDraft(slot: slot)
         } label: {
             Label("Reroll", systemImage: "arrow.triangle.2.circlepath")

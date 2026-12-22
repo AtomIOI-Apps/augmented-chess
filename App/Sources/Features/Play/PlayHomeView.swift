@@ -14,6 +14,7 @@ struct PlayHomeView: View {
     @State private var slideFromTrailing = true
     @Namespace private var zoom
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.sound) private var sound
 
     private var mode: GameMode { store.profile.prefs.lastMode }
     private var modeBinding: Binding<GameMode> {
@@ -77,6 +78,7 @@ struct PlayHomeView: View {
             MatchSetupSheet(mode: m) { setup in
                 store.remember(setup)
                 FlowTiming.markTap()
+                sound?.play(.whoosh)
                 pending = setup
                 editing = nil
             }
@@ -128,6 +130,7 @@ struct PlayHomeView: View {
                                      augments: AppFeatures.augmentDrafts)
         store.remember(setup)
         FlowTiming.markTap()
+        sound?.play(.whoosh)
         starting = setup
     }
 

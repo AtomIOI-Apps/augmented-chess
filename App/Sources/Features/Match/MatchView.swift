@@ -12,6 +12,7 @@ struct MatchView: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.hapticsOn) private var hapticsOn
+    @Environment(\.sound) private var sound
 
     @State private var controller: MatchController?
     @State private var boardReady = false
@@ -78,6 +79,23 @@ struct MatchView: View {
         }
         .task(id: controller?.setup.id) {
             await runIntro()
+        }
+        .task(id: controller?.setup.id) {
+            await runSoundTicker()
+        }
+        .onChange(of: controller?.animationBatch.sequence) { old, new in
+            guard let controller, let old, let new, new > old else { return }
+            // 3D: lift 0.12 + slide 0.26 lands at ~0.38 s of a 0.48 s step; 2D moves all at once in 0.22 s.
+            let is3D = controller.settings.boardView == .threeD
+            sound?.schedule(SoundCues.cues(for: controller.animationBatch,
+                                           stepDuration: is3D ? 0.48 : 0.06,
+                                           landOffset: is3D ? 0.38 : 0.2))
+        }
+        .onChange(of: controller?.selectedSquare) { _, square in
+            if square != nil { sound?.play(.select, gain: 0.8) }
+        }
+        .onChange(of: controller?.rejectedTaps) { old, new in
+            if let old, let new, new > old { sound?.play(.illegal, gain: 0.6) }
         }
         .onChange(of: controller?.passAndPlayCurtainFor, initial: true) { _, who in
             scheduleCurtain(for: who)
@@ -857,7 +875,22 @@ struct MatchView: View {
             lossHaptic += 1
         }
 
+        let mated: Bool = {
+            guard controller.manualOutcome == nil, let reason = controller.state.outcome?.reason else { return false }
+            return reason == .checkmate || reason == .kingCaptured
+        }()
+        let resultCue: SoundCue
+        switch controller.matchResult {
+        case .draw?: resultCue = .draw
+        case .win?: resultCue = .win
+        default: resultCue = controller.setup.mode == .duel ? .win : .loss
+        }
+        if mated {
+            sound?.schedule([TimedCue(cue: .checkmate, delay: 0.42)])
+        }
+
         if controller.manualOutcome != nil {
+            sound?.play(resultCue)
             withAnimation(reduceMotion ? Motion.fade : Motion.hero) {
                 showResult = true
             }
@@ -866,6 +899,8 @@ struct MatchView: View {
             Task { @MainActor in
                 try? await Task.sleep(for: .milliseconds(550))
                 if self.controller?.setup.id == finishedID, self.controller?.isFinished == true {
+                    if !mated { sound?.play(resultCue) }
+                    else { sound?.schedule([TimedCue(cue: resultCue, delay: 0.6)]) }
                     withAnimation(reduceMotion ? Motion.fade : Motion.hero) {
                         showResult = true
                     }
@@ -924,6 +959,7 @@ struct MatchView: View {
     @MainActor
     private func runIntro() async {
         guard controller != nil else { return }
+        sound?.schedule([TimedCue(cue: .matchFound, delay: 0.25)], gain: 0.8)
         let clock = ContinuousClock()
         let start = clock.now
         let floor: Duration = skipsIntroFloor ? .zero : .milliseconds(600)
@@ -954,6 +990,31 @@ struct MatchView: View {
         }
         guard let message else { return }
         withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) { toast = message }
+        sound?.play(.toast)
+    }
+
+    /// Clock ticks each second under 10 s on the human's clock; a countdown beep in the last 3 s of a draft.
+    @MainActor
+    private func runSoundTicker() async {
+        var lastClockSecond = -1
+        var lastDraftSecond = -1
+        while !Task.isCancelled {
+            try? await Task.sleep(for: .milliseconds(200))
+            guard let controller, introLifted, !controller.isFinished else { continue }
+            if controller.activeDraftView != nil {
+                guard controller.setup.timeControl.minutes != nil else { continue }
+                let second = Int((Double(controller.liveDraftRemainingMs) / 1000).rounded(.up))
+                if second != lastDraftSecond, (1...3).contains(second) {
+                    sound?.play(.countdown, pitch: second == 1 ? 1.12 : 1, gain: 0.8)
+                }
+                lastDraftSecond = second
+            } else if controller.isHumanTurn,
+                      let ms = controller.liveClockMs(for: controller.activeHumanColor), ms > 0, ms < 10_000 {
+                let second = Int((Double(ms) / 1000).rounded(.up))
+                if second != lastClockSecond { sound?.play(.clockTick, gain: 0.7) }
+                lastClockSecond = second
+            }
+        }
     }
 
     private func exitMatch() {

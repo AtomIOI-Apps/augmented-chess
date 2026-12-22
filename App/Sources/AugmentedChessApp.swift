@@ -6,6 +6,7 @@ import AppCore
 struct AugmentedChessApp: App {
     @State private var store: AppStore
     @State private var showingUITestMatch: Bool
+    @State private var sound = SoundBoard()
 
     init() {
         let args = ProcessInfo.processInfo.arguments
@@ -28,6 +29,10 @@ struct AugmentedChessApp: App {
             }
                 .environment(store)
                 .environment(\.hapticsOn, store.profile.settings.haptics)
+                .environment(\.sound, sound)
+                .onChange(of: store.profile.settings.soundVolume, initial: true) { _, volume in
+                    sound.volume = Float(volume)
+                }
                 .tint(Palette.sage600)
                 .preferredColorScheme(.light)
                 .dynamicTypeSize(.xSmall ... .xxLarge)

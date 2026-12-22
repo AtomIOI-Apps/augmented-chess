@@ -36,11 +36,14 @@ public struct MoveAnimationBatch: Equatable, Sendable {
     public let sequence: Int
     public let events: [StepEvent]
     public let mover: PlayerColor?
+    /// The action left the mover's opponent in check (drives the check sound).
+    public let givesCheck: Bool
 
-    public init(sequence: Int, events: [StepEvent], mover: PlayerColor?) {
+    public init(sequence: Int, events: [StepEvent], mover: PlayerColor?, givesCheck: Bool = false) {
         self.sequence = sequence
         self.events = events
         self.mover = mover
+        self.givesCheck = givesCheck
     }
 }
 
@@ -82,6 +85,9 @@ public final class MatchController {
     public private(set) var lastStepEvents: [StepEvent] = []
     public private(set) var moveSequence: Int = 0
     public private(set) var lastActionMover: PlayerColor?
+    public private(set) var lastGivesCheck = false
+    /// Counts taps that tried to move the selected piece somewhere it can't go (drives the "nope" sound).
+    public private(set) var rejectedTaps = 0
 
     // MARK: Flow
 
@@ -200,7 +206,8 @@ public final class MatchController {
 
     /// The last applied play action, bundled for the board animation.
     public var animationBatch: MoveAnimationBatch {
-        MoveAnimationBatch(sequence: moveSequence, events: lastStepEvents, mover: lastActionMover)
+        MoveAnimationBatch(sequence: moveSequence, events: lastStepEvents, mover: lastActionMover,
+                           givesCheck: lastGivesCheck)
     }
 
     // MARK: - Derived: result
@@ -288,6 +295,7 @@ public final class MatchController {
             selectedSquare = square
             moveHints = engine.moveHints(state, from: square)
         } else {
+            if selectedSquare != nil { rejectedTaps += 1 }
             clearSelection()
         }
     }
@@ -574,6 +582,7 @@ public final class MatchController {
             if next.outcome?.reason != .timeout {
                 lastStepEvents = next.lastEvents
                 lastActionMover = color
+                lastGivesCheck = next.outcome == nil && engine.isInCheck(next, color.opponent)
                 moveSequence += 1
             }
         }

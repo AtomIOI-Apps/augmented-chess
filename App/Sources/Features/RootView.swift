@@ -20,6 +20,7 @@ enum Route: Hashable {
 struct RootView: View {
     @State private var tab: AppTab = AppTab.launchTab
     @Environment(\.hapticsOn) private var hapticsOn
+    @Environment(\.sound) private var sound
 
     var body: some View {
         TabView(selection: $tab) {
@@ -37,6 +38,7 @@ struct RootView: View {
             }
         }
         .sensoryFeedback(.selection, trigger: tab) { _, _ in hapticsOn }
+        .onChange(of: tab) { _, _ in sound?.play(.tabSwitch, gain: 0.7) }
         // Warm the 3D piece cache at launch so the first match board is ready on tap.
         .task { await BoardScene.preloadTemplates() }
     }
