@@ -137,13 +137,15 @@ final class MovementAugmentTests: XCTestCase {
         XCTAssertTrue(cornerMoves.allSatisfy { $0.origin == .classic })
         XCTAssertEqual(Set(cornerMoves.map(\.to)), Set(["b2", "c3", "d4", "e5", "f6", "g7", "h8"].map(sq)))
 
-        // Walking SW into a1 corner from b2 must not bounce back.
+        // Walking SW into a1 corner or NE into h8 corner from b2 must not bounce; SE into c1 rank edge must not bounce to d2.
         let sSWCorner = try makeState("4k3/8/8/8/8/8/1B6/4K3 w - - 0 1", engine: e, white: [RicochetBishops.id])
-        let swTargets = Set(moves(e, sSWCorner, from: "b2").map(\.to))
+        let b2Moves = moves(e, sSWCorner, from: "b2")
+        let swTargets = Set(b2Moves.map(\.to))
         XCTAssertTrue(swTargets.contains(sq("a1")))
-        XCTAssertFalse(swTargets.contains(sq("c1")))
-        // NW from b2 hits a3 (edge, not corner), so b4 IS reachable.
-        XCTAssertTrue(swTargets.contains(sq("b4")))
+        XCTAssertFalse(swTargets.contains(sq("d2")))
+        // Only the NW bounce off a3 produces augmented targets (b4..f8).
+        let b2AugTargets = Set(b2Moves.filter { $0.origin == .augment(RicochetBishops.id) }.map(\.to))
+        XCTAssertEqual(b2AugTargets, Set(["b4", "c5", "d6", "e7", "f8"].map(sq)))
 
         // Rank edge (e8) never bounces to f7.
         let sRankEdge = try makeState("7k/3B4/8/8/8/8/8/4K3 w - - 0 1", engine: e, white: [RicochetBishops.id])
