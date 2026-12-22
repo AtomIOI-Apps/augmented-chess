@@ -330,7 +330,7 @@ final class FlowUITests: XCTestCase {
     private var app: XCUIApplication!
 
     override func setUp() {
-        continueAfterFailure = false
+        continueAfterFailure = true
         app = XCUIApplication()
         app.launchArguments = ["-demo", "-flowTiming"]
         app.launch()
@@ -344,15 +344,16 @@ final class FlowUITests: XCTestCase {
     }
 
     /// In-app tap → intro-lifted time (ms), free of XCUITest polling overhead.
-    private func inAppFlowMs() -> Int? {
-        let menu = app.buttons["matchMenu"].firstMatch
-        guard menu.waitForExistence(timeout: 5) else { return nil }
-        let deadline = Date().addingTimeInterval(4)
-        while Date() < deadline {
-            if let v = menu.value as? String, v.hasPrefix("flow "), let ms = Int(v.dropFirst(5)) { return ms }
-            Thread.sleep(forTimeInterval: 0.1)
+    private func inAppFlowMs(file: StaticString = #filePath, line: UInt = #line) -> Int? {
+        let t = app.staticTexts["flowTapToPlayableMs"].firstMatch
+        guard t.waitForExistence(timeout: 5) else {
+            XCTFail("flowTapToPlayableMs not in the tree", file: file, line: line)
+            return nil
         }
-        return nil
+        let deadline = Date().addingTimeInterval(4)
+        while Date() < deadline, Int(t.label) == nil { Thread.sleep(forTimeInterval: 0.1) }
+        if Int(t.label) == nil { XCTFail("flow timing label is '\(t.label)'", file: file, line: line) }
+        return Int(t.label)
     }
 
     /// Takes the first offer until the draft overlay closes.
@@ -404,13 +405,14 @@ final class FlowUITests: XCTestCase {
 
     func testResultToNextGameIsOneTap() {
         let play = app.buttons["playButton"]
-        XCTAssertTrue(play.waitForExistence(timeout: 15))
+        XCTAssertTrue(play.waitForExistence(timeout: 15), "hub")
         app.buttons["seg-Ranked"].tap()
+        Thread.sleep(forTimeInterval: 0.6)
         play.tap()
-        XCTAssertTrue(waitForPlayable(timeout: 8))
+        XCTAssertTrue(waitForPlayable(timeout: 10), "ranked match reaches draft/board")
         clearDraft()
         let menu = app.buttons["matchMenu"].firstMatch
-        XCTAssertTrue(menu.waitForExistence(timeout: 8))
+        XCTAssertTrue(menu.waitForExistence(timeout: 8), "match menu after draft")
         let resign = app.buttons["Resign"].firstMatch
         for _ in 0..<3 where !resign.exists {
             menu.tap()
@@ -421,7 +423,7 @@ final class FlowUITests: XCTestCase {
         while !resign.isHittable && Date() < ready { Thread.sleep(forTimeInterval: 0.1) }
         resign.tap()
         let confirm = app.buttons["Resign Match"].firstMatch
-        XCTAssertTrue(confirm.waitForExistence(timeout: 5))
+        XCTAssertTrue(confirm.waitForExistence(timeout: 5), "resign confirmation")
         confirm.tap()
         let next = app.buttons["playAgain"].firstMatch
         XCTAssertTrue(next.waitForExistence(timeout: 8), "result screen")

@@ -527,6 +527,14 @@ struct MatchView: View {
                 }
             }
 
+            if FlowTiming.enabled {
+                // -flowTiming only: in-app tap → playable ms for FlowUITests ("pending" until measured).
+                Text(flowMs.map(String.init) ?? "pending")
+                    .font(.system(size: 1))
+                    .opacity(0.01)
+                    .accessibilityIdentifier("flowTapToPlayableMs")
+            }
+
             Spacer(minLength: 0)
 
             Menu {
@@ -546,8 +554,6 @@ struct MatchView: View {
             }
             .accessibilityIdentifier("matchMenu")
             .accessibilityLabel("Match Menu")
-            // -flowTiming only: in-app tap → playable ms for FlowUITests.
-            .accessibilityValue(FlowTiming.enabled ? (flowMs.map { "flow \($0)" } ?? "flow pending") : "")
         }
     }
 
