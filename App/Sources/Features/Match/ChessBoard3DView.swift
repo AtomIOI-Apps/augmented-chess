@@ -259,29 +259,36 @@ final class BoardScene {
             await existing.value
             return
         }
+        // Load the six piece kinds concurrently; each load suspends off the main thread.
         let task = Task { @MainActor in
-            for kind in PieceKind.allCases {
-                if cachedTemplates[kind] != nil { continue }
-                let name = resourceName(for: kind)
-                let url = Bundle.main.url(forResource: name, withExtension: "usdz", subdirectory: "Pieces")
-                    ?? Bundle.main.url(forResource: name, withExtension: "usdz", subdirectory: nil)
-                if let url {
-                    do {
-                        let entity = try await Entity(contentsOf: url)
-                        cachedTemplates[kind] = entity
-                        continue
-                    } catch {
-                        logger.error("Failed to load USDZ for \(name, privacy: .public): \(error.localizedDescription, privacy: .public)")
+            await withTaskGroup(of: Void.self) { group in
+                for kind in PieceKind.allCases where cachedTemplates[kind] == nil {
+                    group.addTask { @MainActor in
+                        let entity = await loadTemplate(for: kind)
+                        if cachedTemplates[kind] == nil { cachedTemplates[kind] = entity }
                     }
-                } else {
-                    logger.warning("Missing USDZ asset for \(name, privacy: .public); using fallback cylinder")
                 }
-                cachedTemplates[kind] = makeFallbackTemplate(for: kind)
             }
         }
         preloadTask = task
         await task.value
         preloadTask = nil
+    }
+
+    private static func loadTemplate(for kind: PieceKind) async -> Entity {
+        let name = resourceName(for: kind)
+        let url = Bundle.main.url(forResource: name, withExtension: "usdz", subdirectory: "Pieces")
+            ?? Bundle.main.url(forResource: name, withExtension: "usdz", subdirectory: nil)
+        guard let url else {
+            logger.warning("Missing USDZ asset for \(name, privacy: .public); using fallback cylinder")
+            return makeFallbackTemplate(for: kind)
+        }
+        do {
+            return try await Entity(contentsOf: url)
+        } catch {
+            logger.error("Failed to load USDZ for \(name, privacy: .public): \(error.localizedDescription, privacy: .public)")
+            return makeFallbackTemplate(for: kind)
+        }
     }
 
     private func applyCachedTemplatesIfAvailable() -> Bool {

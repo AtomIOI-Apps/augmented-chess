@@ -2,22 +2,23 @@ import SwiftUI
 import AppCore
 import ChessCore
 
-enum SideChoice: String, CaseIterable, Hashable {
-    case white, random, black
-    var title: String { rawValue.capitalized }
-}
-
-/// S3: pick any bot, a time control and a draft style. Unrated.
+/// S3: pick any bot, a time control and a draft style. Unrated. Edits the remembered
+/// casual setup, so the Play hub's one-tap button repeats it.
 struct CasualSetupView: View {
     let onStart: (MatchSetup) -> Void
 
     @Environment(AppStore.self) private var store
-    @State private var botID: String? = "elena"
-    @State private var timeControl: TimeControl = .blitz5
-    @State private var draftStyle: DraftStyle = .classic
-    @State private var side: SideChoice = .random
 
-    private var bot: BotProfile { BotRoster.bot(id: botID ?? "elena") ?? BotRoster.all[3] }
+    private var prefs: CasualPrefs { store.profile.prefs.casual }
+    private var bot: BotProfile { prefs.bot }
+    private var timeControl: TimeControl { prefs.timeControl }
+    private var draftStyle: DraftStyle { prefs.draftStyle }
+    private var botIDBinding: Binding<String?> {
+        Binding(get: { prefs.botID }, set: { id in if let id { store.updatePrefs { $0.casual.botID = id } } })
+    }
+    private var sideBinding: Binding<SidePreference> {
+        Binding(get: { prefs.side }, set: { side in store.updatePrefs { $0.casual.side = side } })
+    }
 
     var body: some View {
         ScrollView {
@@ -29,11 +30,11 @@ struct CasualSetupView: View {
                             ForEach(BotRoster.all) { b in
                                 Button {
                                     withAnimation(.spring(response: 0.35, dampingFraction: 0.75)) {
-                                        botID = b.id
+                                        store.updatePrefs { $0.casual.botID = b.id }
                                         proxy.scrollTo(b.id, anchor: .center)
                                     }
                                 } label: {
-                                    BotCard(bot: b, selected: b.id == botID)
+                                    BotCard(bot: b, selected: b.id == prefs.botID)
                                 }
                                 .buttonStyle(.pressable)
                                 .id(b.id)
@@ -46,17 +47,17 @@ struct CasualSetupView: View {
                     .scrollIndicators(.hidden)
                     .scrollTargetBehavior(.viewAligned)
                     .contentMargins(.horizontal, 18, for: .scrollContent)
-                    .scrollPosition(id: $botID, anchor: .center)
-                    .sensoryFeedback(.selection, trigger: botID)
-                    .onAppear { proxy.scrollTo(botID ?? "elena", anchor: .center) }
-                    .task { proxy.scrollTo(botID ?? "elena", anchor: .center) }
+                    .scrollPosition(id: botIDBinding, anchor: .center)
+                    .sensoryFeedback(.selection, trigger: prefs.botID)
+                    .onAppear { proxy.scrollTo(prefs.botID, anchor: .center) }
+                    .task { proxy.scrollTo(prefs.botID, anchor: .center) }
                 }
 
                 label("Time Control", trailing: timeControl.kind)
                 FadingScrollRow {
                     ForEach(TimeControl.presets) { tc in
                         Chip(title: tc.label, selected: tc == timeControl) {
-                            withAnimation(.snappy) { timeControl = tc }
+                            withAnimation(.snappy) { store.updatePrefs { $0.casual.timeControl = tc } }
                         }
                     }
                 }
@@ -67,7 +68,7 @@ struct CasualSetupView: View {
                     ForEach(Array(DraftStyle.allCases.enumerated()), id: \.element) { i, style in
                         if i > 0 { Divider().overlay(Palette.divider).padding(.leading, 52) }
                         Button {
-                            withAnimation(.snappy) { draftStyle = style }
+                            withAnimation(.snappy) { store.updatePrefs { $0.casual.draftStyle = style } }
                         } label: {
                             HStack(spacing: 12) {
                                 RadioDot(on: style == draftStyle)
@@ -90,7 +91,7 @@ struct CasualSetupView: View {
                 }
 
                 label("Play As", trailing: nil)
-                PillSegmented(options: SideChoice.allCases, selection: $side, compact: true) { $0.title }
+                PillSegmented(options: SidePreference.allCases, selection: sideBinding, compact: true) { $0.title }
                     .padding(.horizontal, 18)
                     .padding(.bottom, 16)
             }
@@ -98,14 +99,12 @@ struct CasualSetupView: View {
         .scrollIndicators(.hidden)
         .safeAreaInset(edge: .bottom) {
             PinnedAction {
-                onStart(MatchSetup(mode: .casual, opponent: bot, opponentName: bot.name, playerName: store.profile.name,
-                                   timeControl: timeControl, draftStyle: draftStyle,
-                                   playedWhite: side == .random ? Bool.random() : side == .white,
-                                   augmentsEnabled: AppFeatures.augmentDrafts))
+                onStart(QuickStart.setup(for: .casual, prefs: store.profile.prefs, profile: store.profile,
+                                         augments: AppFeatures.augmentDrafts))
             } label: {
                 Label("Play \(bot.name)", image: "icon-knight")
             }
-            .accessibilityIdentifier("playCasualStart")
+            .accessibilityIdentifier("sheetPlay")
         }
     }
 

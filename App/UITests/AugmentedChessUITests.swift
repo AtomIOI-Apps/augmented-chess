@@ -55,8 +55,8 @@ final class AugmentedChessUITests: XCTestCase {
     private func settle(_ seconds: TimeInterval = 1.2) { Thread.sleep(forTimeInterval: seconds) }
 
     func testScreenshotTour() {
-        let playRanked = app.buttons["playRanked"]
-        XCTAssertTrue(playRanked.waitForExistence(timeout: 15), "Play tab should show")
+        let play = app.buttons["playButton"]
+        XCTAssertTrue(play.waitForExistence(timeout: 15), "Play hub should show")
         settle(1.5)
         shot("01-play")
 
@@ -102,23 +102,8 @@ final class AugmentedChessUITests: XCTestCase {
         }
 
         tapTab("Play", rawValue: "play")
-        XCTAssertTrue(playRanked.waitForExistence(timeout: 5))
-        playRanked.tap()
-        XCTAssertTrue(app.staticTexts["searching"].waitForExistence(timeout: 5), "Ranked search should start")
-        settle(0.4)
-        shot("09-lobby-searching")
-
-        app.buttons["seg-Casual"].tap()
-        settle(1.0)
-        shot("11-casual")
-        app.buttons["seg-Friend Duel"].tap()
-        settle(1.0)
-        shot("12-friend-duel")
-
-        app.buttons["seg-Ranked"].tap()
-        XCTAssertTrue(app.staticTexts["opponentFound"].waitForExistence(timeout: 8), "Opponent should be found")
-        settle(0.5)
-        shot("10-opponent-found")
+        XCTAssertTrue(play.waitForExistence(timeout: 5))
+        hubModes(settle: settle)
     }
 }
 
@@ -141,23 +126,13 @@ final class LobbySmokeUITests: XCTestCase {
     }
 
     func testLobbySmoke() {
-        let playRanked = app.buttons["playRanked"]
-        XCTAssertTrue(playRanked.waitForExistence(timeout: 15), "Play tab should show")
+        let play = app.buttons["playButton"]
+        XCTAssertTrue(play.waitForExistence(timeout: 15), "Play hub should show")
         Thread.sleep(forTimeInterval: 0.8)
         shot("01-play")
 
-        playRanked.tap()
-        XCTAssertTrue(app.staticTexts["searching"].waitForExistence(timeout: 5), "Ranked search should start")
-        Thread.sleep(forTimeInterval: 0.8)
-        shot("09-lobby-searching")
-
-        app.buttons["seg-Casual"].tap()
-        Thread.sleep(forTimeInterval: 0.8)
-        shot("11-casual")
-
-        app.buttons["seg-Friend Duel"].tap()
-        Thread.sleep(forTimeInterval: 0.8)
-        shot("12-friend-duel")
+        hubModes(settle: { Thread.sleep(forTimeInterval: $0) })
+        XCTAssertEqual(app.buttons.matching(identifier: "playButton").count, 1, "exactly one Play button")
     }
 }
 
@@ -391,5 +366,38 @@ final class DraftOverlayUITests: XCTestCase {
         XCTAssertTrue(slot.waitForExistence(timeout: 5), "owned augment slot should appear in the bottom HUD")
         settle(0.4)
         shot("26-hud-slots")
+    }
+}
+
+extension XCTestCase {
+    /// Walks the Play hub's three modes and the setup sheet, with screenshots.
+    func hubModes(settle: (TimeInterval) -> Void) {
+        let app = XCUIApplication()
+        func shot(_ name: String) {
+            let a = XCTAttachment(screenshot: app.screenshot())
+            a.name = name
+            a.lifetime = .keepAlways
+            add(a)
+        }
+        app.buttons["seg-Ranked"].tap()
+        settle(0.8)
+        XCTAssertTrue(app.buttons["playButton"].label.contains("Ranked"), "Play button follows the mode")
+        shot("09-hub-ranked")
+
+        app.buttons["seg-Casual"].tap()
+        settle(0.8)
+        shot("11-hub-casual")
+        let card = app.buttons["modeCard"]
+        XCTAssertTrue(card.waitForExistence(timeout: 3), "Casual mode card")
+        card.tap()
+        XCTAssertTrue(app.buttons["sheetPlay"].waitForExistence(timeout: 5), "Setup sheet opens")
+        settle(1.0)
+        shot("13-setup-sheet")
+        app.buttons["closeSheet"].tap()
+        settle(0.8)
+
+        app.buttons["seg-Friend Duel"].tap()
+        settle(0.8)
+        shot("12-hub-duel")
     }
 }

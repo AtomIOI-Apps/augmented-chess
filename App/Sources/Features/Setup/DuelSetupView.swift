@@ -7,9 +7,14 @@ struct DuelSetupView: View {
     let onStart: (MatchSetup) -> Void
 
     @Environment(AppStore.self) private var store
-    @State private var whiteName = ""
-    @State private var blackName = ""
-    @State private var timeControl: TimeControl = .blitz5
+    private var duel: DuelPrefs { store.profile.prefs.duel }
+    private var timeControl: TimeControl { duel.timeControl }
+    private var whiteName: Binding<String> {
+        Binding(get: { duel.whiteName }, set: { v in store.updatePrefs { $0.duel.whiteName = v } })
+    }
+    private var blackName: Binding<String> {
+        Binding(get: { duel.blackName }, set: { v in store.updatePrefs { $0.duel.blackName = v } })
+    }
     @State private var swapSpin = 0.0
     @FocusState private var focused: Bool
 
@@ -28,14 +33,16 @@ struct DuelSetupView: View {
                         Spacer()
                     }
                     .padding(.bottom, 6)
-                    nameRow(white: true, text: $whiteName, placeholder: "Player 1 name")
+                    nameRow(white: true, text: whiteName, placeholder: store.profile.name.isEmpty ? "Player 1 name" : store.profile.name)
                     HStack(spacing: 10) {
                         Rectangle().fill(Palette.divider).frame(height: 1)
                         GlassIconButton(systemImage: "arrow.up.arrow.down", tint: Palette.sage600, size: 40) {
                             withAnimation(.spring(response: 0.45, dampingFraction: 0.7)) {
-                                let first = whiteName
-                                whiteName = blackName
-                                blackName = first
+                                let white = duel.whiteName.isEmpty ? store.profile.name : duel.whiteName
+                                store.updatePrefs {
+                                    $0.duel.whiteName = $0.duel.blackName
+                                    $0.duel.blackName = white
+                                }
                                 swapSpin += 180
                             }
                         }
@@ -43,7 +50,7 @@ struct DuelSetupView: View {
                         .accessibilityLabel("Swap sides")
                         Rectangle().fill(Palette.divider).frame(height: 1)
                     }
-                    nameRow(white: false, text: $blackName, placeholder: "Player 2 name")
+                    nameRow(white: false, text: blackName, placeholder: "Player 2 name")
                 }
                 .padding(16)
                 .cardSurface()
@@ -55,7 +62,7 @@ struct DuelSetupView: View {
                 HStack(spacing: 8) {
                     ForEach(choices) { tc in
                         Chip(title: tc.minutes == nil ? "Untimed" : tc.label, selected: tc == timeControl) {
-                            withAnimation(.snappy) { timeControl = tc }
+                            withAnimation(.snappy) { store.updatePrefs { $0.duel.timeControl = tc } }
                         }
                     }
                 }
@@ -78,19 +85,15 @@ struct DuelSetupView: View {
         }
         .scrollIndicators(.hidden)
         .scrollDismissesKeyboard(.interactively)
-        .onAppear { if whiteName.isEmpty { whiteName = store.profile.name } }
         .safeAreaInset(edge: .bottom) {
             PinnedAction {
                 focused = false
-                let p1 = whiteName.trimmingCharacters(in: .whitespaces)
-                let p2 = blackName.trimmingCharacters(in: .whitespaces)
-                onStart(MatchSetup(mode: .duel, opponent: nil, opponentName: p2.isEmpty ? "Player 2" : p2,
-                                   playerName: p1.isEmpty ? "Player 1" : p1, timeControl: timeControl, draftStyle: .classic,
-                                   augmentsEnabled: AppFeatures.augmentDrafts))
+                onStart(QuickStart.setup(for: .duel, prefs: store.profile.prefs, profile: store.profile,
+                                         augments: AppFeatures.augmentDrafts))
             } label: {
                 Label("Start Duel", image: "icon-duel")
             }
-            .accessibilityIdentifier("startDuel")
+            .accessibilityIdentifier("sheetPlay")
         }
     }
 
