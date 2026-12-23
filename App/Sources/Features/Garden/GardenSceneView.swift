@@ -154,7 +154,7 @@ private struct GardenPainter {
         var sprites = Sprites()
         FlowTiming.measure(.gardenResolve) {
             for name in names {
-                sprites[name] = screen.resolve(GardenArt.image(name))
+                sprites[name] = screen.resolve(Image(name))
             }
         }
 
@@ -224,7 +224,7 @@ private struct GardenPainter {
             CGPoint(x: width + 60, y: height + 60), CGPoint(x: -60, y: height + 60),
         ])
         let floor: Shader = ShaderLibrary.gardenFloor(
-            .image(GardenArt.image("garden-floor")),
+            .image(Image("garden-floor")),
             cameraArgument, viewArgument(screen), lensArgument,
             tileArgument(GardenAtlas.path), tileArgument(GardenAtlas.lawn),
             .float2(GardenAtlas.width, GardenAtlas.height))
@@ -357,7 +357,7 @@ private struct GardenPainter {
             CGPoint(x: right.x, y: right.y), CGPoint(x: left.x, y: left.y),
         ])
         let surface: Shader = ShaderLibrary.gardenTableTop(
-            .image(GardenArt.image("garden-table")),
+            .image(Image("garden-table")),
             cameraArgument, viewArgument(screen), lensArgument,
             .float4(halfWidth, top, front, back))
         flat.fill(area, with: .shader(surface))
