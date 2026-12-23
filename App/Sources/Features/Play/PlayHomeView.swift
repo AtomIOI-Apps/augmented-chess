@@ -29,11 +29,11 @@ struct PlayHomeView: View {
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.sound) private var sound
 
-    private var mode: GameMode { store.profile.prefs.lastMode }
+    private var mode: GameMode { store.profile.prefs.hubMode }
     private var modeBinding: Binding<GameMode> {
-        Binding(get: { store.profile.prefs.lastMode },
+        Binding(get: { mode },
                 set: { m in
-                    let all = GameMode.allCases
+                    let all = GameMode.playable
                     slideFromTrailing = (all.firstIndex(of: m) ?? 0) >= (all.firstIndex(of: mode) ?? 0)
                     withAnimation(reduceMotion ? Motion.fade : Motion.settle) { store.setMode(m) }
                 })
@@ -142,7 +142,7 @@ struct PlayHomeView: View {
     private func dock(_ profile: PlayerProfile) -> some View {
         ScrollView {
             VStack(spacing: 11) {
-                PillSegmented(options: GameMode.allCases, selection: modeBinding) { $0.hubTitle }
+                PillSegmented(options: GameMode.playable, selection: modeBinding) { $0.hubTitle }
                     .overlay(Capsule().strokeBorder(Palette.hairline, lineWidth: 1))
                     .entrance(1)
                 modeCard(profile)

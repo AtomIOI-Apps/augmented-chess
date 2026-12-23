@@ -11,6 +11,13 @@ public enum GameMode: String, Codable, Sendable, CaseIterable, Identifiable {
         case .duel: "Duel"
         }
     }
+
+    /// The one switch for Ranked. Off hides the mode, rank and Elo everywhere a player can reach;
+    /// the rating logic and saved Ranked matches stay.
+    public static let rankedEnabled = false
+
+    /// The modes a player can pick, in picker order.
+    public static var playable: [GameMode] { allCases.filter { $0 != .ranked || rankedEnabled } }
 }
 
 public enum MatchResult: String, Codable, Sendable {
@@ -249,6 +256,14 @@ public struct MatchRecord: Codable, Identifiable, Hashable, Sendable {
 
     /// "Ranked · 12m ago".
     public func meta(now: Date) -> String { "\(mode.title) · \(Format.relative(date, now: now))" }
+
+    /// What a match row shows: a mode that is switched off is not named.
+    public func rowMeta(now: Date) -> String {
+        GameMode.playable.contains(mode) ? meta(now: now) : Format.relative(date, now: now)
+    }
+
+    /// The rating change a match row shows: none while Ranked is off.
+    public var rowRatingDelta: Int? { GameMode.rankedEnabled ? ratingDelta : nil }
 }
 
 public enum BoardView: String, Codable, Sendable, CaseIterable {

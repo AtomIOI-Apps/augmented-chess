@@ -136,4 +136,28 @@ final class SilverRushTests: XCTestCase {
         first.updatePrefs { $0.casual.draftStyle = .classic }
         XCTAssertEqual(AppStore(fileURL: url).profile.prefs.casual.draftStyle, .classic)
     }
+
+    // MARK: - Ranked switch
+
+    func testRankedIsOffAndSavedRankedModeOpensCasual() throws {
+        XCTAssertFalse(GameMode.rankedEnabled)
+        XCTAssertEqual(GameMode.playable, [.casual, .duel])
+        XCTAssertEqual(try decode(QuickStartPrefs.self, oldPrefs).hubMode, .casual)
+        XCTAssertEqual(try decode(QuickStartPrefs.self, #"{"lastMode":"duel"}"#).hubMode, .duel)
+    }
+
+    func testOldRankedMatchRecordStillDecodes() throws {
+        let record = try decode(MatchRecord.self, """
+        {"id":"00000000-0000-0000-0000-000000000001","date":0,"mode":"ranked","opponentName":"Elena",
+         "opponentBotID":"elena","playedWhite":true,"result":"win","ratingBefore":1200,"ratingAfter":1218,
+         "turns":18,"durationSeconds":402,"endReason":"kingCaptured","timeControl":{"minutes":5,"increment":0},
+         "playerAugments":["forwardMarch"],"opponentAugments":[],"stageTiers":[0,1,2]}
+        """)
+        XCTAssertEqual(record.mode, .ranked)
+        XCTAssertEqual(record.ratingDelta, 18)
+        XCTAssertNil(record.rowRatingDelta)
+        let now = Date(timeIntervalSinceReferenceDate: 720)
+        XCTAssertEqual(record.meta(now: now), "Ranked · 12m ago")
+        XCTAssertEqual(record.rowMeta(now: now), "12m ago")
+    }
 }

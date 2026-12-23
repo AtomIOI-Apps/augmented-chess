@@ -23,6 +23,11 @@ struct HistoryView: View {
             case .duel: .duel
             }
         }
+
+        /// "All" plus one filter per playable mode.
+        static var shown: [HistoryFilter] {
+            allCases.filter { filter in filter.mode.map { GameMode.playable.contains($0) } ?? true }
+        }
     }
 
     private func matchesQuery(_ m: MatchRecord) -> Bool {
@@ -75,7 +80,7 @@ struct HistoryView: View {
                     EmptyHistory { tab = .play }
                 } else {
                     CareerCard(stats: stats)
-                    PillSegmented(options: HistoryFilter.allCases, selection: $filter) { $0.title }
+                    PillSegmented(options: HistoryFilter.shown, selection: $filter) { $0.title }
                         .padding(.top, 16)
                         .padding(.bottom, 4)
 
@@ -131,7 +136,7 @@ struct HistoryView: View {
     }
 }
 
-/// Record, streak, peak and the 30-day rating line.
+/// Record and streak; with Ranked on, also the peak and the 30-day rating line.
 struct CareerCard: View {
     let stats: CareerStats
 
@@ -141,10 +146,12 @@ struct CareerCard: View {
                 column("Record", Text(stats.record))
                 divider
                 column("Best Streak", Text("\(stats.bestStreak) ") + Text(Image(systemName: "flame.fill")).font(.system(size: 15, weight: .medium)).foregroundStyle(Palette.gold).baselineOffset(1))
-                divider
-                column("Peak", Text(Format.grouped(stats.peakRating)))
+                if GameMode.rankedEnabled {
+                    divider
+                    column("Peak", Text(Format.grouped(stats.peakRating)))
+                }
             }
-            if stats.ratingSeries.count >= 2 {
+            if GameMode.rankedEnabled, stats.ratingSeries.count >= 2 {
                 RatingSparkline(points: stats.ratingSeries)
                     .frame(height: 58)
                 HStack {
@@ -230,7 +237,7 @@ struct MatchRow: View {
             ResultPill(result: match.result)
             HStack(spacing: 6) {
                 Text("vs \(match.opponentName)").foregroundStyle(Palette.ink)
-                if let d = match.ratingDelta {
+                if let d = match.rowRatingDelta {
                     Text(Format.signed(d)).foregroundStyle(d >= 0 ? Color(hex: 0x4C7A57) : Palette.loss).monospacedDigit()
                 }
             }
@@ -242,7 +249,7 @@ struct MatchRow: View {
                 HStack(spacing: 4) {
                     ForEach(Array(match.stageTiers.enumerated()), id: \.offset) { _, t in TierGem(tier: t, size: 16) }
                 }
-                Text(match.meta(now: now))
+                Text(match.rowMeta(now: now))
                     .font(.system(size: 12.5))
                     .foregroundStyle(Palette.ink2)
                     .lineLimit(1)
@@ -263,7 +270,8 @@ struct EmptyHistory: View {
         VStack(spacing: 12) {
             Image("knight-medallion").resizable().frame(width: 120, height: 120).opacity(0.9)
             Text("No matches yet").font(Typo.title(24)).foregroundStyle(Palette.titleInk)
-            Text("Your games, drafts and rating show up here.")
+            Text(GameMode.rankedEnabled ? "Your games, drafts and rating show up here."
+                 : "Your games and drafts show up here.")
                 .font(.subheadline).foregroundStyle(Palette.ink2).multilineTextAlignment(.center)
             Button("Play a Match", action: play)
                 .buttonStyle(.primary)

@@ -345,10 +345,11 @@ final class FlowUITests: XCTestCase {
     func testResultToNextGameIsOneTap() {
         let play = app.buttons["playButton"]
         XCTAssertTrue(play.waitForExistence(timeout: 15), "hub")
-        app.buttons["seg-Ranked"].tap()
+        XCTAssertFalse(app.buttons["seg-Ranked"].exists, "Ranked is switched off")
+        app.buttons["seg-Casual"].tap()
         Thread.sleep(forTimeInterval: 0.6)
         play.tap()
-        XCTAssertTrue(waitForPlayable(timeout: 10), "ranked match reaches draft/board")
+        XCTAssertTrue(waitForPlayable(timeout: 10), "casual match reaches draft/board")
         clearDraft()
         // The Resign menu path is covered by the screenshot tour; here we only need the result screen.
         let resign = app.buttons["uiTestResign"].firstMatch
@@ -356,7 +357,7 @@ final class FlowUITests: XCTestCase {
         resign.tap()
         let next = app.buttons["playAgain"].firstMatch
         XCTAssertTrue(next.waitForExistence(timeout: 8), "result screen")
-        XCTAssertTrue(next.label.contains("Next Match"), "ranked result offers the next match, got \(next.label)")
+        XCTAssertTrue(next.label.contains("Rematch"), "casual result offers a rematch, got \(next.label)")
         Thread.sleep(forTimeInterval: 1.5) // the staged buttons fade in
         shot("32-result-next")
         next.tap()
@@ -535,13 +536,11 @@ extension XCTestCase {
             a.lifetime = .keepAlways
             add(a)
         }
-        app.buttons["seg-Ranked"].tap()
-        settle(0.8)
-        XCTAssertTrue(app.buttons["playButton"].label.contains("Ranked"), "Play button follows the mode")
-        shot("09-hub-ranked")
+        XCTAssertFalse(app.buttons["seg-Ranked"].exists, "Ranked is switched off")
 
         app.buttons["seg-Casual"].tap()
         settle(0.8)
+        XCTAssertTrue(app.buttons["playButton"].label.contains("Elena"), "Play button follows the mode")
         shot("11-hub-casual")
         let card = app.buttons["modeCard"]
         XCTAssertTrue(card.waitForExistence(timeout: 3), "Casual mode card")

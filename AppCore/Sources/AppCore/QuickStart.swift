@@ -71,6 +71,9 @@ public struct QuickStartPrefs: Codable, Equatable, Sendable {
     public var casual = CasualPrefs()
     public var duel = DuelPrefs()
 
+    /// The mode the hub opens: a saved mode that is switched off opens as Casual.
+    public var hubMode: GameMode { GameMode.playable.contains(lastMode) ? lastMode : .casual }
+
     public init() {}
 
     public init(from decoder: Decoder) throws {
