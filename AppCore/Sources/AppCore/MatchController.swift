@@ -19,7 +19,6 @@ public struct PendingPromotion: Equatable, Sendable {
     }
 }
 
-/// A result that did not come from the rules engine (resignation, agreed draw).
 /// The two-Pawn input mode (Twin Step). Nothing moves on the board until the second step commits.
 public struct TwinStepInput: Equatable, Sendable {
     /// The chosen first step, or nil while the player is still picking it.
@@ -44,6 +43,7 @@ public struct TwinStepInput: Equatable, Sendable {
     }
 }
 
+/// A result that did not come from the rules engine (resignation, agreed draw).
 public struct ManualOutcome: Equatable, Sendable {
     public let winner: PlayerColor?
     public let reason: EndReason

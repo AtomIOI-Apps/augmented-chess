@@ -28,6 +28,11 @@ struct AugmentSlotsRow: View {
         let abilities = controller.hud(for: color).abilities
 
         HStack(spacing: 6) {
+            // Availability stays true while the mode is on; the label follows `twinStep`.
+            if color == controller.projection.sideToMove,
+               controller.twinStep != nil || controller.twinStepAvailable {
+                twinStepPill
+            }
             if !abilities.isEmpty {
                 abilityPill(abilities)
             }
@@ -66,8 +71,9 @@ struct AugmentSlotsRow: View {
             Button {
                 detail = AugmentLibrary.info(pill.id)
             } label: {
-                VStack(spacing: 2) {
-                    TierGem(tier: pill.tier, size: 14)
+                // A counter needs a third row: tighten so it fits the slot's height.
+                VStack(spacing: pill.counterText == nil ? 2 : 1) {
+                    TierGem(tier: pill.tier, size: pill.counterText == nil ? 14 : 12)
                     Text(pill.name)
                         .font(.system(size: 9, weight: .semibold))
                         .foregroundStyle(Palette.ink)
@@ -77,6 +83,8 @@ struct AugmentSlotsRow: View {
                     if let counter = pill.counterText {
                         Text(counter)
                             .font(.system(size: 9, weight: .bold).monospacedDigit())
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.7)
                             .foregroundStyle(Palette.sage700)
                     }
                 }
@@ -157,6 +165,27 @@ struct AugmentSlotsRow: View {
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("abilityPill")
         }
+    }
+
+    private var twinStepPill: some View {
+        let active = controller.twinStep != nil
+        return Button {
+            if active { controller.cancelTwinStep() } else { controller.beginTwinStep() }
+        } label: {
+            HStack(spacing: 4) {
+                Image(systemName: active ? "xmark" : "bolt.fill").font(.system(size: 10, weight: .bold))
+                Text(active ? "Cancel" : "Twin Step")
+                    .font(.system(size: 11, weight: .semibold))
+                    .lineLimit(1)
+            }
+            .foregroundStyle(Color.white)
+            .padding(.horizontal, 10)
+            .frame(height: 28)
+            .background(Capsule().fill(Palette.sage600))
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier("twinStepPill")
+        .accessibilityLabel(active ? "Cancel Twin Step" : "Twin Step, move two pawns")
     }
 
     private enum SlotMetrics {

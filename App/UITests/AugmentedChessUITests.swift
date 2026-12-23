@@ -410,6 +410,36 @@ final class DraftOverlayUITests: XCTestCase {
         settle(0.4)
         shot("26-hud-slots")
     }
+
+    func testSilverRushOffersThreeSilverCards() {
+        app.terminate()
+        app.launchArguments = ["-demo", "-uiTestMatch", "-uiTestSilver"]
+        app.launch()
+
+        let overlay = app.otherElements["draftOverlay"]
+        XCTAssertTrue(overlay.waitForExistence(timeout: 20), "draft overlay should open at match start")
+        for slot in 0..<3 {
+            let card = app.buttons["draftCard-\(slot)"]
+            XCTAssertTrue(card.waitForExistence(timeout: 5), "Silver Rush should offer 3 cards")
+            XCTAssertTrue(card.label.localizedCaseInsensitiveContains("silver"), "card \(slot): \(card.label)")
+        }
+        settle()
+        shot("27-silver-draft")
+
+        app.buttons["draftCard-0"].tap()
+        let gone = NSPredicate(format: "exists == false")
+        expectation(for: gone, evaluatedWith: overlay)
+        waitForExpectations(timeout: 10)
+
+        let ready = app.staticTexts["uiTestBoardReady"]
+        expectation(for: NSPredicate(format: "label == 'ready'"), evaluatedWith: ready)
+        waitForExpectations(timeout: 20)
+        let play = app.buttons["uiTestPlayE2E4"]
+        XCTAssertTrue(play.isHittable, "board controls should be usable after the pick")
+        play.tap()
+        settle(2)
+        shot("27b-silver-board")
+    }
 }
 
 /// Slice 7d: the big moments on a scripted ranked win (`-uiTestMate`). Moments are photographed in

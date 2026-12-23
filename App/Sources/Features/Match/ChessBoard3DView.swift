@@ -15,6 +15,8 @@ struct BoardSnapshot: Equatable, Sendable {
     let hints: [MoveHint]
     let selected: Square?
     let pendingTo: Square?
+    /// The stored first step of a Twin Step pair. Its Pawn has not moved yet.
+    let stagedStep: Move?
     let batch: MoveAnimationBatch
     let viewer: PlayerColor
     let boardView: BoardView
@@ -27,6 +29,20 @@ struct BoardSnapshot: Equatable, Sendable {
     var rejectSequence: Int = 0
     /// The losing king once the match ended by king capture: slow final move, dolly, topple.
     var finish: KingFall? = nil
+
+    /// The boards have no per-square elements, so this is what VoiceOver hears about marked squares.
+    var spokenState: String {
+        var parts: [String] = []
+        if let step = stagedStep {
+            parts.append("First pawn, \(step.from.name) to \(step.to.name)")
+        }
+        for hint in hints {
+            if case .move(let move) = hint.action, move.flag == .quickCastle {
+                parts.append("Rook on \(hint.to.name): castles")
+            }
+        }
+        return parts.joined(separator: ". ")
+    }
 }
 
 /// Non-AR RealityKit 3D chess board rendered over the MatchView backdrop.
@@ -95,6 +111,7 @@ struct ChessBoard3DView: View {
             scene.cancelTasks()
         }
         .accessibilityIdentifier("board3D")
+        .accessibilityValue(snapshot.spokenState)
     }
 
     private func configureScene() {
@@ -137,6 +154,8 @@ final class BoardScene {
         static let coordOffset: Float = 0.515
         static let coordSize: Float = 0.044
         static let moveDotDiameter: Float = 0.035
+        /// Marker on an occupied square: wide enough to show around a standing piece.
+        static let occupiedDotDiameter: Float = 0.108
         static let ringBarThickness: Float = 0.010
         static let haloDiameter: Float = 0.095
 
@@ -262,6 +281,7 @@ final class BoardScene {
     @ObservationIgnored private var overlays: [ModelEntity] = []
     @ObservationIgnored private var captureRings: [Entity] = []
     @ObservationIgnored private var moveDots: [ModelEntity] = []
+    @ObservationIgnored private var dotMeshes: (small: MeshResource, wide: MeshResource)?
     @ObservationIgnored private var halos: [ModelEntity] = []
     @ObservationIgnored private var contactShadows: [ModelEntity] = []
     @ObservationIgnored private var fileLabels: [ModelEntity] = []
@@ -635,6 +655,12 @@ final class BoardScene {
             depth: Layout.moveDotDiameter,
             cornerRadius: Layout.moveDotDiameter * 0.5
         )
+        let wideDotMesh = MeshResource.generatePlane(
+            width: Layout.occupiedDotDiameter,
+            depth: Layout.occupiedDotDiameter,
+            cornerRadius: Layout.occupiedDotDiameter * 0.5
+        )
+        dotMeshes = (small: dotMesh, wide: wideDotMesh)
         let haloMesh = MeshResource.generatePlane(
             width: Layout.haloDiameter,
             depth: Layout.haloDiameter,
@@ -807,6 +833,8 @@ final class BoardScene {
                 animationGeneration &+= 1
                 let generation = animationGeneration
                 let batch = snapshot.batch
+                // Before the task starts: another sync must not reconcile (a new Pawn would pop in).
+                isAnimating = true
                 finishing = snapshot.finish
                 if let finish = snapshot.finish { dolly(to: finish.square) }
                 animationTask = Task { [weak self] in
@@ -915,6 +943,8 @@ final class BoardScene {
 
     func reconcile(_ projection: MatchProjection) {
         var liveIDs = Set<PieceID>()
+        // A piece added to a board that already has pieces (Reinforcements) drops in.
+        let hadPieces = !pieces.isEmpty
 
         for sqView in projection.squares {
             let index = sqView.square.index
@@ -948,8 +978,10 @@ final class BoardScene {
                     model.orientation = Self.knightOrientation(for: piece.color, at: sqView.square)
                 }
             } else {
+                let isArrival = hadPieces && pieces[piece.id] == nil
                 pieces[piece.id]?.removeFromParent()
                 let spawned = spawnPiece(piece, at: sqView.square)
+                if isArrival, dealAllowed { drop(spawned) }
                 pieces[piece.id] = spawned
                 pieceMeta[piece.id] = expectedMeta
             }
@@ -1047,17 +1079,16 @@ final class BoardScene {
                 overlays[idx].model?.materials = [overlayMaterials.kingCapturable]
                 overlays[idx].isEnabled = true
                 newPulsing.insert(idx)
-            } else if snapshot.selected == sqView.square {
+            } else if snapshot.selected == sqView.square || snapshot.stagedStep?.from == sqView.square {
                 overlays[idx].model?.materials = [overlayMaterials.selected]
                 overlays[idx].isEnabled = true
-            } else if snapshot.pendingTo == sqView.square {
+            } else if snapshot.pendingTo == sqView.square || snapshot.stagedStep?.to == sqView.square {
                 overlays[idx].model?.materials = [overlayMaterials.pendingTo]
                 overlays[idx].isEnabled = true
             } else if isLegalCapture {
                 captureRings[idx].isEnabled = true
             } else if isLegalMove {
-                moveDots[idx].model?.materials = [isAugmentMove ? overlayMaterials.augmentDot : overlayMaterials.moveDot]
-                moveDots[idx].isEnabled = true
+                showMoveDot(at: idx, augment: isAugmentMove, occupied: sqView.piece != nil)
             } else if isLastMove {
                 overlays[idx].model?.materials = [overlayMaterials.lastMove]
                 overlays[idx].isEnabled = true
@@ -1067,6 +1098,10 @@ final class BoardScene {
             } else if sqView.tile.kind == .ghost {
                 overlays[idx].model?.materials = [overlayMaterials.ghost]
                 overlays[idx].isEnabled = true
+            }
+            // The second Pawn may enter the square the first one is leaving: mark and dot together.
+            if isLegalMove, snapshot.stagedStep?.from == sqView.square {
+                showMoveDot(at: idx, augment: isAugmentMove, occupied: true)
             }
         }
 
@@ -1144,6 +1179,14 @@ final class BoardScene {
     }
 
     // MARK: - Move Animation
+
+    private func showMoveDot(at index: Int, augment: Bool, occupied: Bool) {
+        if let dotMeshes {
+            moveDots[index].model?.mesh = occupied ? dotMeshes.wide : dotMeshes.small
+        }
+        moveDots[index].model?.materials = [augment ? overlayMaterials.augmentDot : overlayMaterials.moveDot]
+        moveDots[index].isEnabled = true
+    }
 
     func animate(_ batch: MoveAnimationBatch, generation: Int) async {
         isAnimating = true

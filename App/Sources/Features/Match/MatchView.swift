@@ -352,16 +352,13 @@ struct MatchView: View {
                     Spacer(minLength: 0)
                 }
 
-                if let pendingMove = controller.pendingConfirmMove,
-                   controller.pendingPromotion == nil,
-                   controller.passAndPlayCurtainFor == nil,
-                   !controller.isFinished {
-                    confirmMoveBar(move: pendingMove, controller: controller)
-                        .padding(.horizontal, 16)
-                        .transition(.move(edge: .bottom).combined(with: .opacity))
-                }
+                moveBar(controller: controller)
 
                 bottomHUD(controller: controller)
+                    .onChange(of: snapshot.spokenState) { _, text in
+                        guard !text.isEmpty else { return }
+                        AccessibilityNotification.Announcement(text).post()
+                    }
                     .padding(.horizontal, 16)
                     .opacity(hudOpacity)
 
@@ -467,6 +464,7 @@ struct MatchView: View {
             hints: controller.moveHints,
             selected: controller.selectedSquare,
             pendingTo: controller.pendingConfirmMove?.to,
+            stagedStep: controller.twinStep?.first,
             batch: controller.animationBatch,
             viewer: controller.viewerColor,
             boardView: controller.settings.boardView,
@@ -721,9 +719,47 @@ struct MatchView: View {
 
     // MARK: - Confirm Move Bar & Promotion Picker
 
+    /// The strip above the player's HUD: the confirm bar, else the Twin Step prompt.
+    @ViewBuilder
+    private func moveBar(controller: MatchController) -> some View {
+        if controller.pendingPromotion == nil,
+           controller.passAndPlayCurtainFor == nil,
+           !controller.isFinished {
+            if let pendingMove = controller.pendingConfirmMove {
+                confirmMoveBar(move: pendingMove, controller: controller)
+                    .padding(.horizontal, 16)
+                    .transition(.move(edge: .bottom).combined(with: .opacity))
+            } else if let input = controller.twinStep {
+                twinStepPrompt(input.first == nil ? "Move the first pawn" : "Move a second pawn")
+            }
+        }
+    }
+
+    private func twinStepPrompt(_ text: String) -> some View {
+        Text(text)
+            .font(.system(size: 14.5, weight: .semibold))
+            .foregroundStyle(Palette.ink)
+            .padding(.horizontal, 14)
+            .padding(.vertical, 10)
+            .background(hudGlassSurface)
+            .accessibilityIdentifier("twinStepPrompt")
+            .transition(.opacity)
+    }
+
+    private func confirmTitle(for move: MoveHint) -> String {
+        switch move.action {
+        case .multiMove:
+            return "Move both pawns?"
+        case .move(let step) where step.flag == .quickCastle:
+            return "Castle?"
+        default:
+            return "Move to \(move.to.name.uppercased())?"
+        }
+    }
+
     private func confirmMoveBar(move: MoveHint, controller: MatchController) -> some View {
         HStack(spacing: 10) {
-            Text("Move to \(move.to.name.uppercased())?")
+            Text(confirmTitle(for: move))
                 .font(.system(size: 14.5, weight: .semibold))
                 .foregroundStyle(Palette.ink)
                 .lineLimit(1)
