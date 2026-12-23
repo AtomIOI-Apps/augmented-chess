@@ -69,6 +69,7 @@ struct PlayHomeView: View {
         .overlay { skipArea }
         .toolbar(.hidden, for: .navigationBar)
         .toolbar(tabBarVisibility, for: .tabBar)
+        .task { await GardenArt.warmUp() }
         .onAppear { visible = true }
         .onDisappear { visible = false }
         .sheet(item: $editing, onDismiss: {
