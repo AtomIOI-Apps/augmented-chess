@@ -1,4 +1,5 @@
 import AppCore
+import QuartzCore
 import SwiftUI
 import os
 
@@ -19,6 +20,8 @@ enum FlowPhase: String, Sendable {
 ///
 /// The report is "<total> appear=<ms> ready=<ms> <phases>": cover on screen, board ready, total = cover
 /// lifted, then the `PhaseTimeline` entries (launch work shows up with a negative start).
+/// After a garden flight, `card=<ms> gap=<ms> frames=<n>` follow `ready`: tap to card, and the worst
+/// gap between frames while the camera moved.
 enum FlowTiming {
     static let enabled = ProcessInfo.processInfo.arguments.contains("-flowTiming")
     private static let timeline = OSAllocatedUnfairLock(initialState: PhaseTimeline())
@@ -27,6 +30,8 @@ enum FlowTiming {
     @MainActor private static var appearMs: Int?
     @MainActor private static var readyMs: Int?
     @MainActor private static var hasReported = false
+    @MainActor private static var flightReport: String?
+    @MainActor private static var frameMeter: FlightFrameMeter?
     @MainActor private(set) static var lastReport: String?
 
     // MARK: - Tap → playable
@@ -38,6 +43,25 @@ enum FlowTiming {
         tappedAt = ContinuousClock.now
         appearMs = nil
         readyMs = nil
+        flightReport = nil
+        frameMeter?.stop()
+        frameMeter = nil
+    }
+
+    /// The camera starts moving (right after `markTap`).
+    @MainActor static func markFlight() {
+        guard enabled else { return }
+        let meter = FlightFrameMeter()
+        meter.start()
+        frameMeter = meter
+    }
+
+    /// The flight is over and the card comes in.
+    @MainActor static func markCard() {
+        guard let meter = frameMeter, let card = sinceTap() else { return }
+        meter.stop()
+        frameMeter = nil
+        flightReport = "card=\(card) gap=\(Int((meter.worst * 1000).rounded())) frames=\(meter.frames)"
     }
 
     @MainActor static func markAppear() { if appearMs == nil { appearMs = sinceTap() } }
@@ -49,7 +73,8 @@ enum FlowTiming {
         let now = ContinuousClock.now
         let phases = timeline.withLock { $0.report(tap: tap, now: now) }
         let total = PhaseTimeline.ms(tap.duration(to: now))
-        lastReport = "\(total) appear=\(appearMs ?? -1) ready=\(readyMs ?? -1) \(phases)"
+        let flight = flightReport.map { "\($0) " } ?? ""
+        lastReport = "\(total) appear=\(appearMs ?? -1) ready=\(readyMs ?? -1) \(flight)\(phases)"
         tappedAt = nil
         hasReported = true
     }
@@ -115,6 +140,41 @@ enum FlowTiming {
         guard let due = heartbeatDue, due.duration(to: now) > .milliseconds(60) else { return }
         timeline.withLock { $0.addStall(from: due, to: now) }
         heartbeatDue = now
+    }
+}
+
+/// Counts display frames on the main thread and remembers the longest wait between two of them.
+@MainActor
+private final class FlightFrameMeter: NSObject {
+    private(set) var worst: CFTimeInterval = 0
+    private(set) var frames = 0
+    private var last: CFTimeInterval = 0
+    private var link: CADisplayLink?
+
+    func start() {
+        last = CACurrentMediaTime()
+        let link = CADisplayLink(target: self, selector: #selector(tick(_:)))
+        link.add(to: .main, forMode: .common)
+        self.link = link
+    }
+
+    /// Also counts a wait that is still going on.
+    func stop() {
+        guard link != nil else { return }
+        noteGap()
+        link?.invalidate()
+        link = nil
+    }
+
+    @objc private func tick(_ link: CADisplayLink) {
+        noteGap()
+        frames += 1
+    }
+
+    private func noteGap() {
+        let now = CACurrentMediaTime()
+        worst = max(worst, now - last)
+        last = now
     }
 }
 

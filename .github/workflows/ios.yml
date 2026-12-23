@@ -203,7 +203,7 @@ jobs:
             IFS=',' read -ra TARGETS <<< "$ONLY_TESTING"
             for t in "${TARGETS[@]}"; do ARGS+=(-only-testing:"$t"); done
           else
-            ARGS+=(-only-testing:AugmentedChessUITests/AugmentedChessUITests -only-testing:AugmentedChessUITests/LiveMatchUITests -only-testing:AugmentedChessUITests/FlowUITests)
+            ARGS+=(-only-testing:AugmentedChessUITests/AugmentedChessUITests -only-testing:AugmentedChessUITests/LiveMatchUITests -only-testing:AugmentedChessUITests/FlowUITests -only-testing:AugmentedChessUITests/GardenFlightUITests)
           fi
           xcodebuild test-without-building \
             -project AugmentedChess.xcodeproj \

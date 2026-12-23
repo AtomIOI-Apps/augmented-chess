@@ -10,24 +10,34 @@ struct GardenSceneView: View {
     /// Freezes the picture while it cannot be seen.
     let paused: Bool
     var showsTable = true
+    /// When the petal clock read zero. Set when the match takes the garden over from the Play tab;
+    /// otherwise the view's own `clock` runs.
+    var idleStart: Date?
+    /// The camera has arrived; only petals move from here.
+    var landed = false
+    /// Pass one in to read the idle time from outside.
+    var clock: GardenClock?
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var clock = GardenClock()
+    @State private var ownClock = GardenClock()
 
     var body: some View {
-        // At rest only petals and a slow sway move: half the frame rate is enough.
-        let interval: TimeInterval = flightStart == nil ? 1.0 / 30 : 1.0 / 60
+        // With the camera still, only petals and a slow sway move: half the frame rate is enough.
+        let interval: TimeInterval = flightStart == nil || landed ? 1.0 / 30 : 1.0 / 60
         TimelineView(.animation(minimumInterval: interval, paused: paused || reduceMotion)) { timeline in
             canvas(at: timeline.date)
         }
-        .onChange(of: paused, initial: true) { _, isPaused in clock.setPaused(isPaused, at: Date()) }
+        .onChange(of: paused, initial: true) { _, isPaused in
+            (clock ?? ownClock).setPaused(isPaused, at: Date())
+        }
         .allowsHitTesting(false)
         .accessibilityHidden(true)
     }
 
     private func canvas(at date: Date) -> some View {
         // Reduce Motion: one still frame, no sway and no falling petals.
-        let idle: TimeInterval = reduceMotion ? 0 : clock.time(at: date)
+        let running: TimeInterval = idleStart.map { date.timeIntervalSince($0) } ?? (clock ?? ownClock).time(at: date)
+        let idle: TimeInterval = reduceMotion ? 0 : running
         let flight: TimeInterval? = reduceMotion ? nil : flightStart.map { date.timeIntervalSince($0) }
         let table = showsTable
         return Canvas(opaque: true) { context, size in
@@ -37,8 +47,29 @@ struct GardenSceneView: View {
     }
 }
 
+/// The last frame of the flight as a still picture. Use it with `.equatable()`: it is then drawn
+/// once, however often the view around it updates.
+struct GardenStill: View, Equatable {
+    let showsTable: Bool
+
+    var body: some View {
+        let table = showsTable
+        Canvas(opaque: true) { context, size in
+            let painter = GardenPainter(size: size, flight: GardenFlight.duration, idle: 0, showsTable: table)
+            painter.paint(context)
+        }
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+    }
+
+    nonisolated static func == (lhs: GardenStill, rhs: GardenStill) -> Bool {
+        lhs.showsTable == rhs.showsTable
+    }
+}
+
 /// Seconds of animation shown so far; time spent paused does not count.
-private struct GardenClock {
+@MainActor
+final class GardenClock {
     private let start = Date()
     private var pausedAt: Date?
     private var resumedAt = Date.distantPast
@@ -49,7 +80,7 @@ private struct GardenClock {
         return max(0, shown.timeIntervalSince(start) - skipped)
     }
 
-    mutating func setPaused(_ paused: Bool, at date: Date) {
+    func setPaused(_ paused: Bool, at date: Date) {
         if paused {
             if pausedAt == nil { pausedAt = date }
         } else if let since = pausedAt {

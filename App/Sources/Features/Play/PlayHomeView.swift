@@ -10,13 +10,21 @@ struct PlayHomeView: View {
     private static let playButtonGap: CGFloat = 11
 
     @State private var editing: GameMode?
-    @State private var pending: MatchSetup?
-    @State private var starting: MatchSetup?
+    /// The match being opened or played: set at the tap on Play, cleared when the match is left.
+    @State private var trip: MatchEntry?
+    /// Play was tapped in the setup sheet, which is still closing.
+    @State private var awaitingSheet = false
+    /// What the full-screen cover shows.
+    @State private var starting: MatchEntry?
+    /// The controls have left (or are leaving) the screen for the flight.
+    @State private var departed = false
+    /// The match draws the garden now.
+    @State private var covered = false
+    @State private var gardenClock = GardenClock()
     /// False while another tab or a pushed screen hides the hub.
     @State private var visible = false
     /// Direction of the last mode change: the new card slides in from this side.
     @State private var slideFromTrailing = true
-    @Namespace private var zoom
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.sound) private var sound
@@ -31,9 +39,11 @@ struct PlayHomeView: View {
                 })
     }
 
-    /// The garden only animates while it can be seen.
+    /// The garden only animates while it can be seen: at rest, and in a flight until the match takes over.
     private var gardenPaused: Bool {
-        !visible || editing != nil || starting != nil || scenePhase != .active
+        if !visible || editing != nil || scenePhase != .active { return true }
+        guard let trip else { return starting != nil }
+        return covered || trip.flight.arrival != .flight
     }
 
     var body: some View {
@@ -41,34 +51,54 @@ struct PlayHomeView: View {
         VStack(spacing: 0) {
             header(profile)
                 .entrance(0)
-            dock(profile)
-            playButton(profile)
-                .entrance(3)
+                .offset(y: departed ? -150 : 0)
+            Group {
+                dock(profile)
+                playButton(profile)
+                    .entrance(3)
+            }
+            .offset(y: departed ? 470 : 0)
         }
-        .background(alignment: .bottom) { calmGround }
+        .background(alignment: .bottom) { calmGround.opacity(departed ? 0 : 1) }
+        .allowsHitTesting(trip == nil)
+        .accessibilityHidden(starting != nil)
         .background {
-            GardenSceneView(flightStart: nil, paused: gardenPaused)
+            GardenSceneView(flightStart: trip?.flight.flightStart, paused: gardenPaused, clock: gardenClock)
                 .ignoresSafeArea()
         }
+        .overlay { skipArea }
         .toolbar(.hidden, for: .navigationBar)
+        .toolbar(tabBarVisibility, for: .tabBar)
         .onAppear { visible = true }
         .onDisappear { visible = false }
         .sheet(item: $editing, onDismiss: {
             // Present the match only once the sheet is fully gone (SwiftUI drops overlapping presentations).
-            if let next = pending { pending = nil; starting = next }
+            if awaitingSheet { awaitingSheet = false; coverWhenClear() }
         }) { m in
             MatchSetupSheet(mode: m) { setup in
-                store.remember(setup)
-                FlowTiming.markTap()
-                sound?.play(.whoosh)
-                pending = setup
+                guard trip == nil else { return }
+                awaitingSheet = true
+                depart(with: setup)
                 editing = nil
             }
         }
-        .fullScreenCover(item: $starting) { setup in
-            // Zooms out of the Play button (the setup-sheet path also lands here once the sheet is gone).
-            MatchView(setup: setup)
-                .navigationTransition(.zoom(sourceID: "match", in: zoom))
+        .fullScreenCover(item: $starting) { entry in
+            MatchCover(entry: entry, onCovered: { covered = true }, onLeaving: { returnToRest() },
+                       onLeft: { withoutAnimation { starting = nil } })
+        }
+    }
+
+    private var tabBarVisibility: Visibility { departed ? .hidden : .automatic }
+
+    /// A tap anywhere skips the flight; the match has its own once it covers the hub.
+    @ViewBuilder
+    private var skipArea: some View {
+        if departed {
+            Color.clear
+                .contentShape(Rectangle())
+                .onTapGesture { skipFlight() }
+                .ignoresSafeArea()
+                .accessibilityHidden(true)
         }
     }
 
@@ -79,7 +109,7 @@ struct PlayHomeView: View {
         Group {
             switch mode {
             case .ranked:
-                RankedHeroCard(profile: profile, streak: store.stats.currentStreak, visible: starting == nil) { seen in
+                RankedHeroCard(profile: profile, streak: store.stats.currentStreak, visible: trip == nil && starting == nil) { seen in
                     store.update { $0.lastSeenStreak = seen }
                 }
             case .casual:
@@ -130,7 +160,6 @@ struct PlayHomeView: View {
     private func playButton(_ profile: PlayerProfile) -> some View {
         Button { play() } label: { playLabel(profile) }
             .buttonStyle(.primary(height: 66))
-            .matchedTransitionSource(id: "match", in: zoom)
             .accessibilityIdentifier("playButton")
             .padding(.horizontal, 14)
             .padding(.bottom, Self.playButtonGap)
@@ -155,12 +184,68 @@ struct PlayHomeView: View {
 
     /// The one-tap path: build the remembered setup for the selected mode and go.
     private func play() {
+        guard trip == nil else { return }
         let setup = QuickStart.setup(for: mode, prefs: store.profile.prefs, profile: store.profile,
                                      augments: AppFeatures.augmentDrafts)
+        depart(with: setup)
+        coverWhenClear()
+    }
+
+    /// The tap on Play: one clock starts here and drives the garden in the hub and in the match.
+    private func depart(with setup: MatchSetup) {
+        let arrival = MatchArrival.choose(arguments: ProcessInfo.processInfo.arguments, reduceMotion: reduceMotion)
         store.remember(setup)
         FlowTiming.markTap()
         sound?.play(.whoosh)
-        starting = setup
+        let now = Date()
+        covered = false
+        trip = MatchEntry(setup: setup, flight: GardenFlightPlan(arrival: arrival, tappedAt: now,
+                                                                 idle: gardenClock.time(at: now)))
+        guard arrival == .flight else { return }
+        FlowTiming.markFlight()
+        withAnimation(.easeInOut(duration: GardenFlightPlan.controlsExit)) { departed = true }
+    }
+
+    /// Opens the match once the controls are off the screen (at once without a flight).
+    private func coverWhenClear() {
+        guard let trip else { return }
+        let wait: TimeInterval = trip.flight.coverWait(at: Date())
+        guard wait > 0 else {
+            openCover()
+            return
+        }
+        Task { @MainActor in
+            try? await Task.sleep(for: .seconds(wait))
+            openCover()
+        }
+    }
+
+    /// Never while the setup sheet is still closing: SwiftUI would drop the cover.
+    private func openCover() {
+        guard let trip, starting == nil, !awaitingSheet else { return }
+        withoutAnimation { starting = trip }
+    }
+
+    private func skipFlight() {
+        guard let trip, starting == nil else { return }
+        let skipped: GardenFlightPlan = trip.flight.skipping(at: Date())
+        guard skipped != trip.flight else { return }
+        self.trip?.flight = skipped
+        openCover()
+    }
+
+    /// Gate closed and all controls back, under the match while it fades out.
+    private func returnToRest() {
+        withoutAnimation {
+            trip = nil
+            departed = false
+        }
+    }
+
+    private func withoutAnimation(_ change: () -> Void) {
+        var transaction = Transaction()
+        transaction.disablesAnimations = true
+        withTransaction(transaction, change)
     }
 
     private func header(_ profile: PlayerProfile) -> some View {
@@ -241,7 +326,7 @@ struct RankedHeroCard: View {
         streakGrew = false
         guard visible, profile.lastSeenStreak != streak else { return }
         let grew = WinStreak.shouldPulse(seen: profile.lastSeenStreak, current: streak)
-        // Let the match zoom away first.
+        // Let the match fade away first.
         try? await Task.sleep(for: .milliseconds(500))
         guard !Task.isCancelled else { return }
         streakGrew = grew
