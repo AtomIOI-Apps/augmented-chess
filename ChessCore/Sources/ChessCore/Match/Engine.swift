@@ -158,6 +158,11 @@ public struct ChessEngine: Sendable {
             }
             for (m, id) in stepMoves(g, s, step: step, used: used, color: color) {
                 if out.count >= limit { return }
+                // Nothing follows the last step, so there is no position to work out.
+                if step == g.steps - 1 {
+                    out.append(prefix + [m])
+                    continue
+                }
                 var c = s
                 resolveStep(m, mover: color, state: &c, runTriggers: true)
                 if c.isOver {

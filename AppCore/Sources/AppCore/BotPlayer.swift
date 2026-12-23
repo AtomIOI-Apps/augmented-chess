@@ -109,10 +109,14 @@ public struct BotPlayer: Sendable {
         rng: inout SplitMix64
     ) -> Action {
         // A few optional multi-step turns join the search on top of the ordinary candidates.
-        let multiCandidates = Array(
-            orderActions(extras.map { .multiMove($0) }, in: state, for: color).prefix(Self.multiMoveCandidates))
+        // There can be hundreds, so each is rated once rather than inside a sort's comparisons.
+        let multiCandidates = extras.enumerated()
+            .map { (index: $0.offset, priority: quickPriority(.multiMove($0.element), in: state)) }
+            .sorted { ($0.priority, $1.index) > ($1.priority, $0.index) }
+            .prefix(Self.multiMoveCandidates)
+            .map { Action.multiMove(extras[$0.index]) }
         // Only Sixfold Check lets a turn that cannot capture the King win outright.
-        let winners = state.owned("sixfoldCheck", by: color) == nil ? multiCandidates : extras.map { .multiMove($0) }
+        let winners = state.owned("sixfoldCheck", by: color) == nil ? [] : extras.map { Action.multiMove($0) }
 
         // Immediate winning action (King capture or Sixfold Check win).
         for action in actions + winners {

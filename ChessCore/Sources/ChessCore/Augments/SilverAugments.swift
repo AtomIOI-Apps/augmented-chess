@@ -238,6 +238,8 @@ public struct TwinStep: AugmentBehavior {
 
     public init() {}
 
+    public var modifiesMoves: Bool { false }
+
     public func onAcquire(owner: PlayerColor, state: inout MatchState, rng: inout DeterministicRNG) {
         state.updateAugment(Self.id, owner: owner) { $0.usesRemaining = 1 }
     }

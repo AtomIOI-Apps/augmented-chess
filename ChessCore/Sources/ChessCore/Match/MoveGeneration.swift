@@ -141,7 +141,7 @@ extension ChessEngine {
     // MARK: Stages 1–3 — pseudo-legal moves (no check legality, no anti-frustration ban)
 
     public func pseudoMoves(_ s: MatchState, for color: PlayerColor, includeCastling: Bool = true) -> [Move] {
-        let owned = s[player: color].augments.compactMap { catalog.behavior($0.id) }
+        let owned = moveModifiers(color, s)
         var all: [Move] = []
         all.reserveCapacity(48)
         var piecesMoves: [Move] = []
@@ -163,11 +163,15 @@ extension ChessEngine {
     /// Pseudo moves of the piece on `sq` only (UI move hints).
     public func pseudoMoves(_ s: MatchState, from sq: Square) -> [Move] {
         guard let piece = s.position[sq] else { return [] }
-        let owned = s[player: piece.color].augments.compactMap { catalog.behavior($0.id) }
+        let owned = moveModifiers(piece.color, s)
         var moves: [Move] = []
         baseMoves(piece: piece, at: sq, state: s, includeCastling: true, into: &moves)
         for b in owned { b.modifyMoves(piece: piece, at: sq, owner: piece.color, state: s, moves: &moves) }
         return stage3Filter(moves, mover: piece.color, state: s, hadModifiers: !owned.isEmpty)
+    }
+
+    private func moveModifiers(_ c: PlayerColor, _ s: MatchState) -> [any AugmentBehavior] {
+        s[player: c].augments.compactMap { catalog.behavior($0.id) }.filter(\.modifiesMoves)
     }
 
     func stage3Filter(_ input: [Move], mover: PlayerColor, state s: MatchState, hadModifiers: Bool) -> [Move] {

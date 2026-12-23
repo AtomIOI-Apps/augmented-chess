@@ -162,6 +162,9 @@ public protocol AugmentBehavior: Sendable {
     /// Check, "King capturable" warnings) then runs the full pipeline for this owner.
     var modifiesGeometry: Bool { get }
 
+    /// False for augments with no `modifyMoves`, so move generation keeps its no-augment fast path.
+    var modifiesMoves: Bool { get }
+
     /// Piece kinds that cannot capture or check the owner's King.
     var kingImmuneTo: Set<PieceKind> { get }
 
@@ -206,6 +209,7 @@ public protocol AugmentBehavior: Sendable {
 extension AugmentBehavior {
     public var id: AugmentID { definition.id }
     public var modifiesGeometry: Bool { false }
+    public var modifiesMoves: Bool { true }
     public var kingImmuneTo: Set<PieceKind> { [] }
     public func onAcquire(owner: PlayerColor, state: inout MatchState, rng: inout DeterministicRNG) {}
     public func modifyMoves(piece: Piece, at square: Square, owner: PlayerColor, state: MatchState, moves: inout [Move]) {}
