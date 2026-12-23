@@ -186,12 +186,9 @@ struct DraftOverlayView: View {
                     .frame(maxWidth: .infinity)
                     .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
 
-                Text(info?.name ?? def.name)
+                AugmentNameText(name: info?.name ?? def.name)
                     .font(.system(size: 15, weight: .semibold, design: .serif))
                     .foregroundStyle(Palette.titleInk)
-                    .multilineTextAlignment(.center)
-                    .lineLimit(2)
-                    .minimumScaleFactor(0.8)
 
                 Text(info?.cardText ?? def.summary)
                     .font(.system(size: 12))
