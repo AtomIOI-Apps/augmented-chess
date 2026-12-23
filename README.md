@@ -1,6 +1,6 @@
 # Augmented Chess
 
-Native iOS chess with roguelike augment drafts. You play 8×8 chess and win by capturing the King. At set points both players draft an augment (Silver, Gold or Prismatic) that bends the rules for the rest of the game. Augment drafts are implemented in ChessCore and gated behind `AppFeatures.augmentDrafts`, which is currently off while plain chess (3D and 2D boards) ships first, so matches are plain King Capture chess for now. Everything runs on the device: a Ranked ladder of named bots with local ratings, Casual games against any bot, and Friend Duel pass-and-play.
+Native iOS chess with roguelike augment drafts. You play 8×8 chess and win by capturing the King. At set points both players draft an augment (Silver, Gold or Prismatic) that bends the rules for the rest of the game. Six of the 18 augments are playable so far; the rest show a "Coming soon" tag. The app opens on a painted garden, and Play flies the camera to the table where the match is played. Everything runs on the device: a Ranked ladder of named bots with local ratings, Casual games against any bot, and Friend Duel pass-and-play.
 
 It's built without a Mac. The rule engine and app logic are pure Swift and tested on Linux; GitHub Actions compiles the app, runs the UI tests and ships to TestFlight.
 
@@ -11,16 +11,19 @@ AppCore/                App logic without UI: live match controller, bots, ratin
                         augment catalog copy, match history and persistence. See AppCore/README.md.
 App/Sources/            SwiftUI app (iOS 26)
   DesignSystem/         Palette, type, buttons, surfaces, badges, ornaments, augment art
-  Features/             Play, Lobby, Match, Augments, History, Profile, Settings
+  Features/             Play, Setup, Garden, Match, Augments, History, Profile, Settings
+                        Garden: the drawn garden and its Metal shaders (GardenFloor.metal)
                         Match: 3D RealityKit board (ChessBoard3DView) and dedicated
                         2D top-down vector board (ChessBoard2DView), toggled in MatchView
 App/Resources/          Fonts (OFL) and the 3D chess pieces (USDZ, CC0)
 App/Assets.xcassets     Augment illustrations, rank badges, icons, app icon
 App/UITests/            AugmentedChessUITests: screenshot tour of every screen (sample data via -demo);
-                        LiveMatchUITests: live 3D match tour; LobbySmokeUITests
+                        LiveMatchUITests: live 3D match tour; plus lobby, flow, draft,
+                        big-moment and garden-flight tests
 project.yml             XcodeGen spec (the .xcodeproj is generated, not committed)
 ci/                     Export options, App Store Connect setup, simulator picker,
-                        preflight.sh (local preflight) and api-map.py (public API signature map)
+                        preflight.sh (local preflight), api-map.py (public API signature map),
+                        make-sounds.py (all sounds) and shader-check/ (garden shader on Linux)
 .github/workflows/      CI: tests → build → TestFlight; UI tests + screenshots
 ```
 
@@ -32,11 +35,13 @@ Dependencies run one way: `App → AppCore → ChessCore`. Game rules live only 
 swift test --package-path ChessCore     # engine: rules, drafts, perft, replay
 swift test --package-path AppCore       # match controller, bots, ratings, store
 ```
-- **Preflight:** `ci/preflight.sh` runs `swiftc -parse` on the App and `ci/*.swift` sources, static guard checks, then the ChessCore and AppCore unit tests (scratch build dir outside the repo). It needs `swift` on PATH or `SWIFT_BIN` set.
+- **Preflight:** `ci/preflight.sh` runs `swiftc -parse` on the App and `ci/*.swift` sources, static guard checks, a C++ compile of the garden shader (skipped without `clang++`), then the ChessCore and AppCore unit tests (scratch build dir outside the repo). It needs `swift` on PATH or `SWIFT_BIN` set.
 - **Toolchain:** Swift 6.4 is tested, on Linux or macOS. Older 6.x releases may crash on `@MainActor` XCTest cases in AppCore.
+- **Shader check:** `python3 ci/shader-check/run.py out.jpg` draws the garden table with the app's own shader and camera. It is not the Metal compiler.
+- **Match camera:** `AppCore/Sources/AppCore/GardenSeat.swift` is the one place for the camera angle. The drawn garden, the 3D board and the UI tests all use it. The UI test target compiles it and `GardenScene.swift` directly, so those two files must not depend on the rest of AppCore.
 - **App target:** compiles only in CI, or on a Mac after `xcodegen generate`.
-- **Launch arguments:** `-demo` loads sample profile and history data; `-startTab <play|augments|history|profile>` opens a tab.
-- **Feature switches:** unfinished features hide behind `App/Sources/AppFeatures.swift`. `augmentDrafts` is currently off, so matches are plain chess (King Capture) and the lobby hides draft options.
+- **Launch arguments:** `-demo` loads sample profile and history data; `-startTab <play|augments|history|profile>` opens a tab. For UI tests: `-uiTestMatch`, `-uiTestDraft`, `-uiTestMate`, `-uiTestFlight` (plays the flight, which automated launches skip) and `-flowTiming` (timing report).
+- **Feature switches:** unfinished features hide behind `App/Sources/AppFeatures.swift`. `augmentDrafts` is on.
 - **Workflow:** develop on a feature branch. Logic goes into ChessCore/AppCore with tests (they run on Linux); views stay thin, because only CI compiles the app. Run the UI-test job on the branch by manual dispatch, review the screenshots, then merge to `main` to ship.
 
 ## CI → TestFlight

@@ -19,6 +19,13 @@ swift test --package-path AppCore      # Swift 6.4 tested
 | `CareerStats.swift` | Win rate, streaks and similar stats from match history. |
 | `AugmentInfo.swift` | `AugmentLibrary`: display name, tier, archetype, card text, rules and art asset for every Set 1 augment. Ids match ChessCore's `AugmentID`s. |
 | `Format.swift` | Clocks, durations, rating deltas, relative dates. |
+| `QuickStart.swift` | Remembered setup per mode and the next-match rules behind the one Play button. |
+| `AugmentSlots.swift` | Owned, upcoming and skipped augment slots for the match HUD. |
+| `GardenSeat.swift` | The one match camera (70 degrees) shared by the drawn garden, the 3D board and the UI tests; the checkmate close-up of the drawn table. |
+| `GardenScene.swift`, `GardenAtlas.swift` | Garden layout, flight camera path, table size, and how the floor textures are packed. |
+| `GardenArrival.swift` | Whether Play flies or cuts, skipping, and how long the "You vs" card stays. |
+| `BigMoments.swift`, `SoundCues.swift` | Check, checkmate and result sequences; which sound plays when. |
+| `PhaseTimeline.swift` | Timing report behind `-flowTiming`. |
 | `DemoData.swift` | Sample profile and history for `-demo` and UI tests. |
 
 ## Live match: how the UI drives it
