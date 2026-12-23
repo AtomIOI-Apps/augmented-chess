@@ -123,13 +123,22 @@ final class GardenFlightUITests: XCTestCase {
         toggle.tap()
         Thread.sleep(forTimeInterval: 0.8)
         shot("55b-play-2d-status-bar")
+        let menuTap = Date()
         app.buttons["matchMenu"].firstMatch.tap()
         let resign = app.buttons["Resign"].firstMatch
         XCTAssertTrue(resign.waitForExistence(timeout: 5), "Resign menu item should exist")
-        shot("55c-play-2d-menu")
-        resign.tap()
+        // About a minute here means the app never came to rest with the menu open (XCUITest waits 60 s).
+        shot("55c-play-2d-menu-after-\(Int(Date().timeIntervalSince(menuTap)))s")
+        // XCUITest can call a row of the system menu not hittable. A touch on the same spot is still a
+        // real one: the confirmation only comes up if it reaches Resign.
+        let hittable = resign.isHittable
+        if hittable {
+            resign.tap()
+        } else {
+            resign.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+        }
         XCTAssertTrue(app.buttons["Resign Match"].firstMatch.waitForExistence(timeout: 5), "Resign confirmation should appear")
-        shot("55d-play-2d-dialog")
+        shot("55d-play-2d-dialog-\(hittable ? "hittable" : "by-position")")
     }
 
     func testTapSkipsTheFlight() {

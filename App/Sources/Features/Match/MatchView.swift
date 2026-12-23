@@ -493,7 +493,6 @@ struct MatchView: View {
         let hud = controller.hud(for: color)
         let isBotSide = !controller.isPassAndPlay && color == controller.setup.opponentColor
         let showThinking = isBotSide && controller.botThinking
-        let clockMs = controller.liveClockMs(for: color)
 
         return HStack(spacing: 10) {
             GlassIconButton(systemImage: "xmark", tint: Palette.ink, size: 42) {
@@ -542,8 +541,8 @@ struct MatchView: View {
 
                 Spacer(minLength: 4)
 
-                if let clockMs {
-                    ClockBadge(ms: clockMs, running: hud.clockRunning, style: .plain)
+                if hud.clockMs != nil {
+                    LiveClock(controller: controller, color: color, style: .plain)
                 }
             }
             .padding(.horizontal, 12)
@@ -588,7 +587,6 @@ struct MatchView: View {
     private func bottomHUD(controller: MatchController) -> some View {
         let color = controller.bottomColor
         let hud = controller.hud(for: color)
-        let clockMs = controller.liveClockMs(for: color)
         let isTurn = controller.projection.sideToMove == color && !controller.isFinished
 
         return HStack(spacing: 12) {
@@ -607,8 +605,8 @@ struct MatchView: View {
                     }
                 }
 
-                if let clockMs {
-                    ClockBadge(ms: clockMs, running: hud.clockRunning, style: .capsule)
+                if hud.clockMs != nil {
+                    LiveClock(controller: controller, color: color, style: .capsule)
                 } else {
                     HStack(spacing: 5) {
                         Circle()
@@ -1213,6 +1211,20 @@ struct MatchView: View {
 }
 
 // MARK: - Clock Badge
+
+/// Reads the running clock on its own. It changes ten times a second; read in `MatchView`, every
+/// change rebuilt the whole screen, the open match menu included.
+private struct LiveClock: View {
+    let controller: MatchController
+    let color: PlayerColor
+    let style: ClockBadge.Style
+
+    var body: some View {
+        if let ms = controller.liveClockMs(for: color) {
+            ClockBadge(ms: ms, running: controller.hud(for: color).clockRunning, style: style)
+        }
+    }
+}
 
 private struct ClockBadge: View {
     enum Style { case plain, capsule }
