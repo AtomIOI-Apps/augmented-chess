@@ -171,7 +171,8 @@ extension ChessEngine {
     public func moveHints(_ s: MatchState, from: Square) -> [MoveHint] {
         legalActions(s, for: s.sideToMove).compactMap { a in
             guard case .move(let m) = a, m.from == from else { return nil }
-            let isCapture = m.flag == .enPassant || s.position[m.to] != nil
+            // A quick castle targets its own Rook: occupied, but not a capture.
+            let isCapture = m.flag == .enPassant || (m.flag != .quickCastle && s.position[m.to] != nil)
             return MoveHint(
                 action: a, to: m.to, origin: m.origin, isCapture: isCapture,
                 capturesKing: capturesKing(m, in: s), promotion: m.promotion)

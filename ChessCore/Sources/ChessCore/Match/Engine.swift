@@ -300,9 +300,21 @@ public struct ChessEngine: Sendable {
             }
             var moved = piece
             if let promo = m.promotion { moved.kind = promo }
-            s.position[m.from] = nil
-            s.position[m.to] = moved
             let home = mover.homeRank
+            if m.flag == .quickCastle {
+                // `m.to` holds our own Rook: both pieces are lifted before either lands.
+                let rook = s.position[m.to]
+                let dest = Self.quickCastleDestinations(king: m.from, rook: m.to)
+                s.position[m.from] = nil
+                s.position[m.to] = nil
+                s.position[dest.king] = moved
+                s.position[dest.rook] = rook
+                s.position.castling.remove(.both(mover))
+                ev.landedOn = dest.king
+            } else {
+                s.position[m.from] = nil
+                s.position[m.to] = moved
+            }
             if m.flag == .castleKingside {
                 let r = s.position[Square(file: 7, rank: home)!]
                 s.position[Square(file: 7, rank: home)!] = nil

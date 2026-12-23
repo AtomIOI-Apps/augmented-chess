@@ -96,7 +96,7 @@ public enum SoundCues {
         if event.shieldAbsorbed { return .shieldBlock }
         if event.captured != nil { return .capture }
         switch event.move.flag {
-        case .castleKingside, .castleQueenside: return .castle
+        case .castleKingside, .castleQueenside, .quickCastle: return .castle
         default: break
         }
         if event.move.promotion != nil { return .promote }

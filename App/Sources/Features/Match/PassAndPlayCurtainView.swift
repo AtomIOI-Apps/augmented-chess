@@ -110,6 +110,8 @@ struct PassAndPlayCurtainView: View {
                 return "\(actor) castled kingside"
             case .castleQueenside:
                 return "\(actor) castled queenside"
+            case .quickCastle:
+                return "\(actor) castled"
             case .normal, .doublePush, .enPassant:
                 if let promo = event.move.promotion {
                     let promoName = pieceName(promo)

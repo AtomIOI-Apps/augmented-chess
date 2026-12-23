@@ -71,8 +71,9 @@ public struct RuleConfig: Hashable, Sendable, Codable {
     /// 2nd-rank square, else bank the charge; counter resets after each resurrection.
     public var necromancerOverflowAndBank: Bool = true
 
-    /// Ruling 9 (Quick Castling, augment): allows castling once with a King that has moved once.
-    public var quickCastlingAllowsMovedKingOnce: Bool = true
+    /// Ruling 9 (Quick Castling, augment): the augment's one extra castling works even if the King
+    /// or Rook has already moved. False disables the extra castling.
+    public var quickCastlingAllowsMovedPieces: Bool = true
 
     /// Ruling 11 (Double Time, augment): drafts happen after full turns 7/14 regardless; a double
     /// turn landing on a draft turn resolves after the draft.

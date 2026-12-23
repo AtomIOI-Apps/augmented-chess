@@ -78,6 +78,13 @@ public struct BotPlayer: Sendable {
         case "knightlyMajesty": return 88
         case "sixfoldCheck": return 84
         case "forwardMarch": return 72
+        case "reinforcements": return 80
+        case "sanctuaryTiles": return 74
+        case "crossover": return 72
+        case "flankGuard": return 70
+        case "sidestep": return 66
+        case "quickCastling": return 60
+        case "bountyHunter": return 55
         case "doubleTime", "twinStep", "ascendedMonarch": return 90
         case "ricochetBishops", "vanguardSwap", "heirApparent": return 80
         default: return 65
@@ -205,7 +212,8 @@ public struct BotPlayer: Sendable {
     private func isTactical(_ action: Action, in state: MatchState) -> Bool {
         switch action {
         case .move(let m):
-            return m.flag == .enPassant || m.promotion != nil || state.position[m.to] != nil
+            // A quick castle targets its own Rook, so an occupied square is not a capture there.
+            return m.flag == .enPassant || m.promotion != nil || (m.flag != .quickCastle && state.position[m.to] != nil)
         case .multiMove, .ability:
             return true
         case .draftPick, .draftReroll:
@@ -223,7 +231,7 @@ public struct BotPlayer: Sendable {
         switch action {
         case .move(let m):
             var p = 0
-            if let victim = state.position[m.to] {
+            if m.flag != .quickCastle, let victim = state.position[m.to] {
                 let attacker = state.position[m.from]?.kind ?? .pawn
                 p += pieceValue(victim.kind) * 10 - pieceValue(attacker)
             } else if m.flag == .enPassant {
@@ -235,7 +243,7 @@ public struct BotPlayer: Sendable {
             return p
         case .multiMove(let mm):
             var p = 250
-            for step in mm.steps {
+            for step in mm.steps where step.flag != .quickCastle {
                 if let victim = state.position[step.to] { p += pieceValue(victim.kind) * 8 }
             }
             return p

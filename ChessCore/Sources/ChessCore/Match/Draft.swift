@@ -3,11 +3,19 @@
 extension ChessEngine {
     /// Augment ids eligible for `tier` that `color` doesn't own yet, in pool order (pre-shuffle).
     public func draftCandidates(_ s: MatchState, tier: AugmentTier, for color: PlayerColor) -> [AugmentID] {
+        draftCandidates(s, tier: tier, for: color, stage: s.draft?.stage ?? s.nextStageIndex)
+    }
+
+    /// `stage` is the draft being offered; `openDraftIfDue` passes it because `nextStageIndex`
+    /// has already moved past it.
+    func draftCandidates(_ s: MatchState, tier: AugmentTier, for color: PlayerColor, stage: Int) -> [AugmentID] {
+        let hasLaterDraft = stage + 1 < s.config.draft.stagesAfterFullTurns.count
         let pool = s.config.augmentPool ?? catalog.ids
         var seen = Set<AugmentID>()
         return pool.filter { id in
             guard seen.insert(id).inserted, let def = catalog.definition(id) else { return false }
             return def.enabled && def.tier == tier && !s[player: color].owns(id)
+                && (hasLaterDraft || !def.requiresLaterDraft)
         }
     }
 
@@ -23,7 +31,7 @@ extension ChessEngine {
         let tier = s.tierPattern.isEmpty ? .silver : s.tierPattern[min(stage, s.tierPattern.count - 1)]
         var players: [PlayerDraft] = []
         for color in PlayerColor.allCases {
-            var candidates = draftCandidates(s, tier: tier, for: color)
+            var candidates = draftCandidates(s, tier: tier, for: color, stage: stage)
             var rng = DeterministicRNG(seed: s.config.seed, purpose: .draftOffers, stage, color.rawValue)
             rng.shuffle(&candidates)
             let n = min(max(0, s.config.draft.offersPerStage), candidates.count)

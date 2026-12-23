@@ -40,6 +40,13 @@ extension ChessEngine {
         rules.enforceCheckLegality || !rules.castlingIgnoresAttackedSquares
     }
 
+    /// Where Quick Castling puts the two pieces: g/f files for a Rook on the King's right,
+    /// c/d files for one on its left.
+    public static func quickCastleDestinations(king: Square, rook: Square) -> (king: Square, rook: Square) {
+        let right = rook.file > king.file
+        return (Square(file: right ? 6 : 2, rank: king.rank)!, Square(file: right ? 5 : 3, rank: king.rank)!)
+    }
+
     // MARK: Stage 1 — base geometry
 
     func baseMoves(piece: Piece, at sq: Square, state s: MatchState, includeCastling: Bool, into moves: inout [Move]) {
@@ -165,10 +172,11 @@ extension ChessEngine {
 
     func stage3Filter(_ input: [Move], mover: PlayerColor, state s: MatchState, hadModifiers: Bool) -> [Move] {
         var moves = input
-        // Tier 2: universal movement overrides — never land on void/ghost or own pieces.
+        // Tier 2: universal movement overrides — never land on void/ghost or own pieces
+        // (Quick Castling targets its own Rook on purpose).
         moves.removeAll { m in
             if s.tiles[m.to.index].blocksMovement { return true }
-            if let p = s.position[m.to], p.color == mover { return true }
+            if let p = s.position[m.to], p.color == mover, m.flag != .quickCastle { return true }
             return false
         }
         if hadModifiers {

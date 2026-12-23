@@ -54,10 +54,12 @@ public struct AugmentDefinition: Hashable, Sendable, Codable {
     public var enabled: Bool
     /// Numeric tuning knobs (e.g. "checksToWin": 6).
     public var params: [String: Int]
+    /// The card only pays off through a later draft; never offered in the last stage.
+    public var requiresLaterDraft: Bool
 
     public init(
         id: AugmentID, name: String, tier: AugmentTier, archetype: AugmentArchetype, summary: String,
-        badgeIcon: String = "", enabled: Bool = true, params: [String: Int] = [:]
+        badgeIcon: String = "", enabled: Bool = true, params: [String: Int] = [:], requiresLaterDraft: Bool = false
     ) {
         self.id = id
         self.name = name
@@ -67,6 +69,7 @@ public struct AugmentDefinition: Hashable, Sendable, Codable {
         self.badgeIcon = badgeIcon
         self.enabled = enabled
         self.params = params
+        self.requiresLaterDraft = requiresLaterDraft
     }
 
     public func param(_ key: String, default value: Int) -> Int { params[key] ?? value }
@@ -261,7 +264,8 @@ public struct AugmentCatalog: Sendable {
 
     /// The shipping set implemented so far.
     public static let standard = AugmentCatalog([
-        ForwardMarch(), FlankGuard(),
+        ForwardMarch(), FlankGuard(), Sidestep(), Crossover(),
+        BountyHunter(), SanctuaryTiles(), QuickCastling(), Reinforcements(),
         KnightlyMajesty(), RicochetBishops(),
         SixfoldCheck(), AscendedMonarch(),
     ])

@@ -1256,7 +1256,7 @@ final class BoardScene {
         if Task.isCancelled { return }
 
         switch event.move.flag {
-        case .castleKingside, .castleQueenside:
+        case .castleKingside, .castleQueenside, .quickCastle:
             await hopCastlingRook(event)
         default:
             break
@@ -1440,8 +1440,10 @@ final class BoardScene {
     /// The rook hops over the king instead of snapping at the end of the batch.
     private func hopCastlingRook(_ event: StepEvent) async {
         let rank = event.move.from.rank
-        let kingside = event.move.flag == .castleKingside
-        let from = Square(index: rank * 8 + (kingside ? 7 : 0))
+        // The King lands on the g-file (kingside) or c-file (queenside). A quick castle targets the
+        // Rook's square, which can be any file.
+        let kingside = event.landedOn.file == 6
+        let from = event.move.flag == .quickCastle ? event.move.to : Square(index: rank * 8 + (kingside ? 7 : 0))
         let to = Square(index: rank * 8 + (kingside ? 5 : 3))
         guard let entry = pieces.first(where: { $0.value.name == "pc-\(from.index)" }),
               pieceMeta[entry.key]?.kind == .rook else { return }

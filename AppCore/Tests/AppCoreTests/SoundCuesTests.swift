@@ -22,6 +22,7 @@ final class SoundCuesTests: XCTestCase {
         XCTAssertEqual(SoundCues.cue(for: event(.knight)), .move)
         XCTAssertEqual(SoundCues.cue(for: event(.king, flag: .castleKingside)), .castle)
         XCTAssertEqual(SoundCues.cue(for: event(.king, flag: .castleQueenside)), .castle)
+        XCTAssertEqual(SoundCues.cue(for: event(.king, flag: .quickCastle)), .castle)
         XCTAssertEqual(SoundCues.cue(for: event(promotion: .queen)), .promote)
         XCTAssertEqual(SoundCues.cue(for: event(promotion: .queen, captured: pawn)), .capture, "capture beats promotion")
         XCTAssertEqual(SoundCues.cue(for: event(flag: .enPassant, captured: pawn)), .capture)
