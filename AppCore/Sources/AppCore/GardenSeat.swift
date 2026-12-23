@@ -47,6 +47,43 @@ public struct GardenSeat: Equatable, Sendable {
         ((y - GardenScene.boardSurface) / Self.boardScale, (GardenScene.tableZ - z) / Self.boardScale)
     }
 
+    /// Middle of a square in the 3D board's space, as the viewer sits.
+    public static func squareCentre(file: Int, rank: Int, flipped: Bool = false) -> (x: Double, z: Double) {
+        let side = flipped ? -1.0 : 1.0
+        return (side * (Double(file) - 3.5) * 0.12, side * (3.5 - Double(rank)) * 0.12)
+    }
+
+    /// How the drawn table changes while the 3D camera goes `fraction` of the way to a point on the
+    /// squares. Exact for everything level with the squares.
+    public static func closeUp(boardX: Double, boardZ: Double, by fraction: Double, size: CGSize) -> CloseUp {
+        guard let p = screenPoint(boardX: boardX, boardZ: boardZ, size: size) else { return .none }
+        let height = Double(size.height)
+        let lens = 0.5 / tan(fieldOfViewDegrees * .pi / 360) * height
+        let pitch = pitchDegrees * .pi / 180
+        let x = p.x * Double(size.width), y = p.y * height
+        // The board's plane as the camera sees it; the camera only moves, it does not turn.
+        let slope = -cos(pitch) / lens
+        let level = cos(pitch) * height / 2 / lens - sin(pitch)
+        let share = fraction / (slope * y + level)
+        return CloseUp(x: x, y: y, slope: slope * share, level: level * share)
+    }
+
+    /// A perspective change of the picture, in points of the view.
+    public struct CloseUp: Equatable, Sendable {
+        public static let none = CloseUp(x: 0, y: 0, slope: 0, level: 0)
+        /// The point that keeps its place.
+        public let x: Double
+        public let y: Double
+        /// A point (px, py) is pulled away from (x, y) by the amount slope * py + level.
+        public let slope: Double
+        public let level: Double
+
+        public func apply(x px: Double, y py: Double) -> (x: Double, y: Double) {
+            let pull = slope * py + level
+            return ((px - x * pull) / (1 - pull), (py - y * pull) / (1 - pull))
+        }
+    }
+
     /// Where a point on the squares (in the 3D board's space) appears, as fractions of the view.
     public static func screenPoint(boardX: Double, boardZ: Double, size: CGSize) -> (x: Double, y: Double)? {
         let camera = GardenFlight.camera(at: GardenFlight.duration, idle: 0, size: size)

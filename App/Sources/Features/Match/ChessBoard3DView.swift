@@ -38,6 +38,8 @@ struct ChessBoard3DView: View {
     /// False while something covers the board. If the board is built while unrevealed, the pieces
     /// deal in once it is revealed; built while revealed (or with Reduce Motion), they appear in place.
     var revealed: Bool = true
+    /// False after the garden flight: the painted pieces on the table turn into these, in place.
+    var dealsIn: Bool = true
     /// Deal-in finished (or skipped): the board is live.
     var onSettled: (() -> Void)? = nil
     /// Step `i` of `batch` just landed (sounds and haptics fire here).
@@ -48,9 +50,16 @@ struct ChessBoard3DView: View {
     @State private var scene = BoardScene()
 
     var body: some View {
+        GeometryReader { proxy in
+            board(size: proxy.size)
+        }
+    }
+
+    private func board(size: CGSize) -> some View {
         RealityView { content in
             content.camera = .virtual
             configureScene()
+            scene.fit(size)
             scene.build(into: &content, snapshot: snapshot, hapticsEnabled: hapticsOn)
         } update: { _ in
             // Reveal first: a rematch arrives together with the intro cover, so the new board must see it.
@@ -67,6 +76,9 @@ struct ChessBoard3DView: View {
         }
         .onChange(of: revealed) { _, value in
             scene.reveal(value)
+        }
+        .onChange(of: size) { _, value in
+            scene.fit(value)
         }
         .background(.clear)
         .gesture(
@@ -90,7 +102,7 @@ struct ChessBoard3DView: View {
         scene.onSettled = onSettled
         scene.onLanded = onLanded
         scene.dealAllowed = !reduceMotion
-        scene.configureDealIn(armed: !revealed && !reduceMotion)
+        scene.configureDealIn(armed: dealsIn && !revealed && !reduceMotion)
         scene.reveal(revealed)
     }
 }
@@ -109,7 +121,8 @@ final class BoardScene {
         static let boardSize: Float = 0.96
         static let tileHeight: Float = 0.012
         static let frameSize: Float = 1.08
-        static let frameHeight: Float = 0.05
+        /// Lies flush in the drawn table top (`GardenScene.boardSurface`).
+        static let frameHeight: Float = 0.01
         static let frameTopY: Float = -0.004
         static let trimWidth: Float = 0.01
         static let trimHeight: Float = 0.004
@@ -148,17 +161,14 @@ final class BoardScene {
         static let settleDuration: TimeInterval = 0.10
         static let captureDuration: TimeInterval = 0.18
         static let shieldFlashDuration: TimeInterval = 0.40
-        static let cameraDuration: TimeInterval = 0.60
         static let viewerFlipDuration: TimeInterval = 0.35
         static let pulseHalfPeriod: TimeInterval = 0.55
-        // Deal-in (Phase 7a1): pieces drop onto the board, back ranks first, while the camera settles.
+        // Deal-in (Phase 7a1): pieces drop onto the board, back ranks first, on a still camera.
         static let dealHeight: Float = 0.35
         static let dealStartScale: Float = 0.85
         static let dealDrop: TimeInterval = 0.22
         static let dealSquash: TimeInterval = 0.08
         static let dealStagger: TimeInterval = 0.016
-        static let dealDolly: TimeInterval = 0.8
-        static let dealDollyFactor: Float = 1.12
         // Phase 7c piece motion.
         static let arcApex: Float = 0.10
         static let knightApex: Float = 0.16
@@ -182,7 +192,6 @@ final class BoardScene {
         // Phase 7d: check nudge and checkmate.
         static let nudgeFraction: Float = 0.015
         static let nudgeDuration: TimeInterval = 0.25
-        static let dollyFraction: Float = 0.2
         static let kingPulseScale: Float = 0.9
         static let kingRimScale: Float = 1.08
         static let toppleSlide: Float = 0.55 * 0.12
@@ -282,7 +291,7 @@ final class BoardScene {
     @ObservationIgnored private var templatesLoaded = false
     @ObservationIgnored private var isReady = false
     @ObservationIgnored private var lastSequence: Int = -1
-    @ObservationIgnored private var lastBoardView: BoardView?
+    @ObservationIgnored private var viewSize = CGSize(width: 393, height: 852)
     @ObservationIgnored private var lastViewer: PlayerColor?
     @ObservationIgnored private var lastThemeKey: ThemeKey?
     @ObservationIgnored private var lastSnapshot: BoardSnapshot?
@@ -340,7 +349,7 @@ final class BoardScene {
         FlowTiming.measure(.frame) { buildFrame(style: boardStyle) }
         FlowTiming.measure(.squares) { buildSquaresAndOverlays(style: boardStyle) }
         FlowTiming.measure(.labels) { buildCoordinateLabels(style: boardStyle) }
-        configureCamera(initialView: snapshot.boardView)
+        configureCamera()
         applyViewer(snapshot.viewer, animated: false)
         layoutCoordinates(viewer: snapshot.viewer, show: snapshot.showCoordinates)
 
@@ -422,7 +431,6 @@ final class BoardScene {
         applyTheme(board: current.boardTheme, piece: current.pieceTheme)
         applyViewer(current.viewer, animated: false)
         layoutCoordinates(viewer: current.viewer, show: current.showCoordinates)
-        setCamera(current.boardView, animated: false)
         if dealInArmed {
             isAnimating = true
             for entity in pieces.values { entity.isEnabled = false }
@@ -482,12 +490,6 @@ final class BoardScene {
         }
         let order = keyed.sorted { $0.key < $1.key }.map(\.entity)
 
-        let rest = Self.cameraTransform(for: lastBoardView ?? .threeD)
-        var start = rest
-        start.translation = rest.translation * Anim.dealDollyFactor
-        camera.transform = start
-        camera.move(to: rest, relativeTo: cameraAnchor, duration: Anim.dealDolly, timingFunction: .easeOut)
-
         dealTask = Task { @MainActor [weak self] in
             guard let self else { return }
             defer {
@@ -499,8 +501,7 @@ final class BoardScene {
                 self.drop(entity)
                 try? await Task.sleep(for: .seconds(Anim.dealStagger))
             }
-            let remaining = max(Anim.dealDrop + Anim.dealSquash, Anim.dealDolly - Double(order.count) * Anim.dealStagger)
-            try? await Task.sleep(for: .seconds(remaining + 0.02))
+            try? await Task.sleep(for: .seconds(Anim.dealDrop + Anim.dealSquash + 0.02))
         }
     }
 
@@ -599,7 +600,7 @@ final class BoardScene {
         let frameMat = Self.frameMaterial(style: style)
         let frameMesh = MeshResource.generateBox(
             size: [Layout.frameSize, Layout.frameHeight, Layout.frameSize],
-            cornerRadius: 0.008
+            cornerRadius: 0.004
         )
         let frame = ModelEntity(mesh: frameMesh, materials: [frameMat])
         frame.position = [0, Layout.frameTopY - Layout.frameHeight * 0.5, 0]
@@ -735,11 +736,33 @@ final class BoardScene {
         }
     }
 
-    private func configureCamera(initialView: BoardView) {
-        camera.camera.fieldOfViewInDegrees = 40
+    private func configureCamera() {
+        camera.camera.fieldOfViewInDegrees = Float(GardenSeat.fieldOfViewDegrees)
         camera.camera.fieldOfViewOrientation = .vertical
         cameraAnchor.addChild(camera)
-        setCamera(initialView, animated: false)
+        camera.transform = restingCamera
+    }
+
+    /// The player's seat at the garden table, so the board stands on the drawn table.
+    private var restingCamera: Transform {
+        let seat = GardenSeat(size: viewSize)
+        let at = seat.boardCamera
+        return Transform(
+            scale: [1, 1, 1],
+            rotation: simd_quatf(angle: -Float(seat.pitch), axis: [1, 0, 0]),
+            translation: [0, Float(at.y), Float(at.z)]
+        )
+    }
+
+    /// The seat depends on the shape of the view.
+    func fit(_ size: CGSize) {
+        guard size.width > 0, size.height > 0, size != viewSize else { return }
+        viewSize = size
+        guard finishing == nil else { return }
+        shakeTask?.cancel()
+        shakeTask = nil
+        camera.stopAllAnimations()
+        camera.transform = restingCamera
     }
 
     // MARK: - Sync & State Application
@@ -755,7 +778,6 @@ final class BoardScene {
         applyTheme(board: snapshot.boardTheme, piece: snapshot.pieceTheme)
         applyViewer(snapshot.viewer, animated: true)
         layoutCoordinates(viewer: snapshot.viewer, show: snapshot.showCoordinates)
-        setCamera(snapshot.boardView, animated: true)
 
         if snapshot.batch.sequence < lastSequence || (previousSnapshot.map { $0.matchID != snapshot.matchID } ?? false) {
             // Fresh match or rematch on a reused scene.
@@ -799,17 +821,6 @@ final class BoardScene {
             reconcile(snapshot.projection)
         }
         applyOverlays(snapshot)
-    }
-
-    func setCamera(_ view: BoardView, animated: Bool) {
-        guard lastBoardView != view else { return }
-        lastBoardView = view
-        let target = Self.cameraTransform(for: view)
-        if animated {
-            camera.move(to: target, relativeTo: cameraAnchor, duration: Anim.cameraDuration, timingFunction: .easeInOut)
-        } else {
-            camera.transform = target
-        }
     }
 
     private func applyTheme(board: BoardTheme, piece: PieceTheme) {
@@ -1316,8 +1327,8 @@ final class BoardScene {
     /// Camera micro-shake (±3 mm, three steps over 0.12 s). Shaking the camera, not `boardRoot`,
     /// keeps a pass-and-play viewer flip that runs at the same time intact.
     private func shakeCamera() {
-        guard finishing == nil, let view = lastBoardView else { return }
-        let base = Self.cameraTransform(for: view)
+        guard finishing == nil else { return }
+        let base = restingCamera
         let a = Anim.shakeAmplitude
         let offsets: [SIMD3<Float>] = [[a, -a * 0.5, 0], [-a, a * 0.5, 0], [0, 0, 0]]
         shakeTask?.cancel()
@@ -1333,9 +1344,8 @@ final class BoardScene {
     }
 
     /// The resting camera moved `fraction` of the way towards a square; the square keeps its place on screen.
-    private func approach(_ square: Square, by fraction: Float) -> Transform? {
-        guard let view = lastBoardView else { return nil }
-        var transform = Self.cameraTransform(for: view)
+    private func approach(_ square: Square, by fraction: Float) -> Transform {
+        var transform = restingCamera
         var target = Self.squarePosition(square)
         if lastViewer == .black { target = [-target.x, target.y, -target.z] }
         transform.translation += (target - transform.translation) * fraction
@@ -1345,21 +1355,23 @@ final class BoardScene {
     /// Check: lean towards the threatened king and back.
     private func nudgeCamera() {
         let threatened = latestSnapshot?.projection.squares.first { $0.overlays.contains(.kingCapturable) }
-        guard let square = threatened?.square, let near = approach(square, by: Anim.nudgeFraction) else { return }
+        guard let square = threatened?.square else { return }
+        let near = approach(square, by: Anim.nudgeFraction)
         shakeTask?.cancel()
         shakeTask = Task { [weak self] in
             guard let self else { return }
             self.camera.move(to: near, relativeTo: self.cameraAnchor, duration: Anim.nudgeDuration, timingFunction: .easeInOut)
             try? await Task.sleep(for: .seconds(Anim.nudgeDuration))
-            guard !Task.isCancelled, let view = self.lastBoardView else { return }
-            self.camera.move(to: Self.cameraTransform(for: view), relativeTo: self.cameraAnchor,
+            guard !Task.isCancelled else { return }
+            self.camera.move(to: self.restingCamera, relativeTo: self.cameraAnchor,
                              duration: Anim.nudgeDuration, timingFunction: .easeInOut)
         }
     }
 
     /// Checkmate: close in on the losing king while the final move plays.
     private func dolly(to square: Square) {
-        guard dealAllowed, let near = approach(square, by: Anim.dollyFraction) else { return }
+        guard dealAllowed else { return }
+        let near = approach(square, by: Float(FinishSequence.dollyFraction))
         shakeTask?.cancel()
         shakeTask = nil
         camera.move(to: near, relativeTo: cameraAnchor, duration: FinishSequence.dollyDuration, timingFunction: .easeInOut)
@@ -1401,7 +1413,7 @@ final class BoardScene {
         guard finishing != nil else { return }
         finishing = nil
         camera.stopAllAnimations()
-        if let view = lastBoardView { camera.transform = Self.cameraTransform(for: view) }
+        camera.transform = restingCamera
     }
 
     /// A soft ring that spreads from under the landing piece and fades.
@@ -1609,27 +1621,6 @@ final class BoardScene {
         let forwardDZ: Float = (color == .white ? -1.5 : 1.5) * Layout.squareSize
         let yaw = atan2(-pos.x, forwardDZ)
         return simd_quatf(angle: yaw, axis: [0, 1, 0])
-    }
-
-    private static func cameraTransform(for view: BoardView) -> Transform {
-        let pitchDeg: Float
-        let distance: Float
-        let lookAtZ: Float
-        switch view {
-        case .threeD:
-            pitchDeg = 57
-            distance = 3.68
-            lookAtZ = 0.04
-        case .topDown:
-            pitchDeg = 86
-            distance = 3.40
-            lookAtZ = 0.04
-        }
-        let pitch = pitchDeg * .pi / 180
-        let from = SIMD3<Float>(0, distance * sin(pitch), lookAtZ + distance * cos(pitch))
-        let scratch = Entity()
-        scratch.look(at: [0, 0, lookAtZ], from: from, relativeTo: nil)
-        return scratch.transform
     }
 
     private static func resourceName(for kind: PieceKind) -> String {

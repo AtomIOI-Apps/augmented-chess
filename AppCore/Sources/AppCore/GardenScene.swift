@@ -195,6 +195,11 @@ public enum GardenScene {
     public static let tableHalfWidth: Double = 1.77
     public static let tableFront: Double = tableZ - tableHalfWidth
     public static let tableBack: Double = tableZ + tableHalfWidth
+    /// Half the side of the dark joint around the 3D board (its frame is 1.08 board units wide).
+    public static let boardShadeHalfWidth: Double = 1.64
+    /// The pedestal's widest step and its height, as drawn by `gardenPedestal` in GardenFloor.metal.
+    static let pedestalRadius: Double = 1.86
+    static let pedestalHeight: Double = 1.105
 
     /// `nil` when the point is behind the camera or too close to it.
     public static func project(x: Double, y: Double, z: Double,
@@ -321,6 +326,25 @@ extension GardenScene {
     /// The table is skipped behind the closed gate and fades in while the gate opens.
     public static func tableOpacity(camera: GardenCamera) -> Double {
         GardenMath.smoothstep(0, 0.25, camera.gate)
+    }
+
+    /// The part of the level picture the pedestal can be seen in: below the near edge of the table top,
+    /// which hides the rest.
+    public static func pedestalArea(camera: GardenCamera, size: CGSize) -> CGRect? {
+        guard let edge = project(x: 0, y: tableTop, z: tableFront, camera: camera, size: size) else { return nil }
+        var left = Double.infinity, right = -Double.infinity, bottom = -Double.infinity
+        for x in [-pedestalRadius, pedestalRadius] {
+            for y in [0, pedestalHeight] {
+                for z in [-pedestalRadius, pedestalRadius] {
+                    guard let p = project(x: x, y: y, z: tableZ + z, camera: camera, size: size) else { return nil }
+                    left = min(left, p.x)
+                    right = max(right, p.x)
+                    bottom = max(bottom, p.y)
+                }
+            }
+        }
+        guard bottom > edge.y else { return nil }
+        return CGRect(x: left - 1, y: edge.y, width: right - left + 2, height: bottom - edge.y + 1)
     }
 
     /// The set-up board, back rank to front rank. Standing at `tableTop`; `h` includes the empty

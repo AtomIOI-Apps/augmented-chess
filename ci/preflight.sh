@@ -54,6 +54,12 @@ if grep -rnE --exclude=preflight.sh '/mnt/vault/|/root/\.secrets/' App/ AppCore/
 fi
 echo "[ok] static checks passed"
 
+# Shader syntax and types, compiled as C++ (clang ships with the Swift toolchain)
+if PATH="$(dirname "$SWIFT"):$PATH" command -v clang++ >/dev/null; then
+  PATH="$(dirname "$SWIFT"):$PATH" python3 ci/shader-check/run.py
+  echo "[ok] GardenFloor.metal compiles as C++"
+fi
+
 if [[ $NO_TESTS -eq 1 ]]; then
   exit 0
 fi

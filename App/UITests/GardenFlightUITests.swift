@@ -94,7 +94,7 @@ final class GardenFlightUITests: XCTestCase {
 
     func testFlightLandsOnTheCardThenTheMatch() {
         let start = tapPlay()
-        for (index, moment) in [0.5, 1.2, 2.0].enumerated() {
+        for (index, moment) in [0.4, 0.8, 1.2].enumerated() {
             let wait = moment - Date().timeIntervalSince(start)
             if wait > 0 { Thread.sleep(forTimeInterval: wait) }
             let ms = Int(Date().timeIntervalSince(start) * 1000)
@@ -114,8 +114,22 @@ final class GardenFlightUITests: XCTestCase {
         XCTAssertNotNil(value("gap", in: report), "report has the worst frame gap: \(report)")
         shotTiming("54-flight-timing", report)
         clearDraft()
-        Thread.sleep(forTimeInterval: 2)   // the pieces deal in
+        Thread.sleep(forTimeInterval: 2)
         shot("55-flight-match-garden")
+
+        // 2D from the real Play button: light status bar, then what the system draws over it.
+        let toggle = app.buttons["cameraToggle"].firstMatch
+        XCTAssertTrue(toggle.waitForExistence(timeout: 5), "cameraToggle should exist")
+        toggle.tap()
+        Thread.sleep(forTimeInterval: 0.8)
+        shot("55b-play-2d-status-bar")
+        app.buttons["matchMenu"].firstMatch.tap()
+        let resign = app.buttons["Resign"].firstMatch
+        XCTAssertTrue(resign.waitForExistence(timeout: 5), "Resign menu item should exist")
+        shot("55c-play-2d-menu")
+        resign.tap()
+        XCTAssertTrue(app.buttons["Resign Match"].firstMatch.waitForExistence(timeout: 5), "Resign confirmation should appear")
+        shot("55d-play-2d-dialog")
     }
 
     func testTapSkipsTheFlight() {
@@ -126,9 +140,9 @@ final class GardenFlightUITests: XCTestCase {
         let report = flowReport()
         shotTiming("56-skip-tapped-at-\(Int(tapped * 1000))ms", report)
         // On a slow runner the tap can come after the landing; then there was nothing to skip.
-        if tapped < 1.8 {
+        if tapped < 0.9 {
             let card = value("card", in: report) ?? Int.max
-            XCTAssertLessThan(card, 2_300, "the tap brings the card in early: \(report)")
+            XCTAssertLessThan(card, 1_350, "the tap brings the card in early: \(report)")
         }
     }
 

@@ -56,7 +56,7 @@ struct AugmentSlotsRow: View {
                 withAnimation(Motion.settle) { _ = pulsing.remove(index) }
             }
         }
-        .sheet(item: $detail) { AugmentDetailSheet(info: $0) }
+        .sheet(item: $detail) { AugmentDetailSheet(info: $0).preferredColorScheme(.light) }
     }
 
     @ViewBuilder

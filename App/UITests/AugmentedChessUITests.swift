@@ -178,15 +178,15 @@ final class LiveMatchUITests: XCTestCase {
         shot("21-board-3d")
 
         // Verify skewed 3D touch sync across corners, rank 1/2/3 occlusion cases, and live 1. e4 via real taps.
-        assertBoardTap(board, lastTapLabel: lastTap, file: 0, rank: 7, expected: "a8", pitchDeg: 57, distance: 3.68)
-        assertBoardTap(board, lastTapLabel: lastTap, file: 7, rank: 7, expected: "h8", pitchDeg: 57, distance: 3.68)
-        assertBoardTap(board, lastTapLabel: lastTap, file: 0, rank: 0, expected: "a1", pitchDeg: 57, distance: 3.68)
-        assertBoardTap(board, lastTapLabel: lastTap, file: 7, rank: 0, expected: "h1", pitchDeg: 57, distance: 3.68)
-        assertBoardTap(board, lastTapLabel: lastTap, file: 4, rank: 0, expected: "e1", pitchDeg: 57, distance: 3.68)
-        assertBoardTap(board, lastTapLabel: lastTap, file: 4, rank: 2, expected: "e3", pitchDeg: 57, distance: 3.68)
+        assertBoardTap(board, lastTapLabel: lastTap, file: 0, rank: 7, expected: "a8")
+        assertBoardTap(board, lastTapLabel: lastTap, file: 7, rank: 7, expected: "h8")
+        assertBoardTap(board, lastTapLabel: lastTap, file: 0, rank: 0, expected: "a1")
+        assertBoardTap(board, lastTapLabel: lastTap, file: 7, rank: 0, expected: "h1")
+        assertBoardTap(board, lastTapLabel: lastTap, file: 4, rank: 0, expected: "e1")
+        assertBoardTap(board, lastTapLabel: lastTap, file: 4, rank: 2, expected: "e3")
         // Play 1. e4 directly by tapping e2 (behind e1 King) then e4 on the 3D board.
-        assertBoardTap(board, lastTapLabel: lastTap, file: 4, rank: 1, expected: "e2", pitchDeg: 57, distance: 3.68)
-        assertBoardTap(board, lastTapLabel: lastTap, file: 4, rank: 3, expected: "e4", pitchDeg: 57, distance: 3.68)
+        assertBoardTap(board, lastTapLabel: lastTap, file: 4, rank: 1, expected: "e2")
+        assertBoardTap(board, lastTapLabel: lastTap, file: 4, rank: 3, expected: "e4")
         settle(0.55)
         shot("22-after-move")
 
@@ -480,20 +480,18 @@ final class BigMomentsUITests: XCTestCase {
         waitForBoard("scripted match is playable")
         let lastTap = app.staticTexts["uiTestLastTap"].firstMatch
         let frame = board.frame
-        let aspect = Double(frame.width / max(frame.height, 1))
         func point(_ file: Int, _ rank: Int) -> XCUICoordinate {
-            board.coordinate(withNormalizedOffset: normalizedBoardPoint(file: file, rank: rank, pitchDeg: 57,
-                                                                       distance: 3.68, aspect: aspect))
+            board.coordinate(withNormalizedOffset: normalizedBoardPoint(file: file, rank: rank, in: frame))
         }
         let f7 = point(5, 6)
         let e8 = point(4, 7)
 
-        assertBoardTap(board, lastTapLabel: lastTap, file: 7, rank: 4, expected: "h5", pitchDeg: 57, distance: 3.68)
+        assertBoardTap(board, lastTapLabel: lastTap, file: 7, rank: 4, expected: "h5")
         f7.tap()
         burst("40-check")
         waitForReply()
 
-        assertBoardTap(board, lastTapLabel: lastTap, file: 5, rank: 6, expected: "f7", pitchDeg: 57, distance: 3.68)
+        assertBoardTap(board, lastTapLabel: lastTap, file: 5, rank: 6, expected: "f7")
         e8.tap()
         // Runs on into the ceremony: confetti and the staged entrance.
         burst("41-topple", count: 8)
@@ -561,34 +559,14 @@ extension XCTestCase {
 
     // MARK: - Board taps
 
-    func normalizedBoardPoint(
-        file: Int,
-        rank: Int,
-        pitchDeg: Double,
-        distance: Double,
-        aspect: Double
-    ) -> CGVector {
-        let lookAtZ = 0.04
-        let pitch = pitchDeg * .pi / 180.0
-        let camY = distance * sin(pitch)
-        let camZ = lookAtZ + distance * cos(pitch)
-        let fwdY = -sin(pitch)
-        let fwdZ = -cos(pitch)
-        let upY = cos(pitch)
-        let upZ = -sin(pitch)
-        let tanHalfY = tan(20.0 * .pi / 180.0)
-        let tanHalfX = tanHalfY * aspect
-
-        let x = (Double(file) - 3.5) * 0.12
-        let z = (3.5 - Double(rank)) * 0.12
-        let dy = -camY
-        let dz = z - camZ
-        let cx = x
-        let cy = dy * upY + dz * upZ
-        let cz = dy * fwdY + dz * fwdZ
-        let ndcX = (cx / cz) / tanHalfX
-        let ndcY = (cy / cz) / tanHalfY
-        return CGVector(dx: (ndcX + 1.0) * 0.5, dy: (1.0 - ndcY) * 0.5)
+    /// Middle of a square on the 3D board, as a fraction of the board view (White at the bottom).
+    func normalizedBoardPoint(file: Int, rank: Int, in frame: CGRect) -> CGVector {
+        let at = GardenSeat.squareCentre(file: file, rank: rank)
+        guard let p = GardenSeat.screenPoint(boardX: at.x, boardZ: at.z, size: frame.size) else {
+            XCTFail("no screen point for file \(file) rank \(rank) in \(frame)")
+            return CGVector(dx: 0.5, dy: 0.5)
+        }
+        return CGVector(dx: p.x, dy: p.y)
     }
 
     func assertBoardTap(
@@ -596,19 +574,10 @@ extension XCTestCase {
         lastTapLabel: XCUIElement,
         file: Int,
         rank: Int,
-        expected: String,
-        pitchDeg: Double,
-        distance: Double
+        expected: String
     ) {
         let frame = board.frame
-        let aspect = Double(frame.width / max(frame.height, 1))
-        let norm = normalizedBoardPoint(
-            file: file,
-            rank: rank,
-            pitchDeg: pitchDeg,
-            distance: distance,
-            aspect: aspect
-        )
+        let norm = normalizedBoardPoint(file: file, rank: rank, in: frame)
         board.coordinate(withNormalizedOffset: norm).tap()
         let deadline = Date().addingTimeInterval(1.5)
         while Date() < deadline && lastTapLabel.label != expected {
@@ -617,7 +586,7 @@ extension XCTestCase {
         XCTAssertEqual(
             lastTapLabel.label,
             expected,
-            "Tap at \(expected) (pitch=\(pitchDeg), norm=\(norm), frame=\(frame)) hit \(lastTapLabel.label)"
+            "Tap at \(expected) (norm=\(norm), frame=\(frame)) hit \(lastTapLabel.label)"
         )
     }
 

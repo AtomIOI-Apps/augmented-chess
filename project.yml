@@ -65,6 +65,11 @@ targets:
     platform: iOS
     sources:
       - path: App/UITests
+      # Where the squares are on screen, from the same code the app uses.
+      - path: AppCore/Sources/AppCore/GardenSeat.swift
+        group: App/UITests
+      - path: AppCore/Sources/AppCore/GardenScene.swift
+        group: App/UITests
     dependencies:
       - target: AugmentedChess
     settings:

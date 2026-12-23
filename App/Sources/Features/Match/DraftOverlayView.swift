@@ -56,6 +56,7 @@ struct DraftOverlayView: View {
         .sensoryFeedback(.selection, trigger: pickTick) { _, _ in hapticsOn }
         .sheet(item: $detail) { info in
             AugmentDetailSheet(info: info)
+                .preferredColorScheme(.light)
         }
     }
 

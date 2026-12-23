@@ -80,6 +80,9 @@ public enum MatchIntroTiming {
     /// How long the card stays up at least.
     public static let readableFloor: TimeInterval = 1.8
 
+    /// The cover fades to the board in this time.
+    public static let coverLift: TimeInterval = 0.35
+
     /// Gives up on the board. After a flight the board starts later, and the garden holds the screen.
     public static func backstop(heldBoard: Bool) -> TimeInterval { heldBoard ? 8 : 2.5 }
 

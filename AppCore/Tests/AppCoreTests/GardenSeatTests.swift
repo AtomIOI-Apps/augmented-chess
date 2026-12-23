@@ -73,4 +73,60 @@ final class GardenSeatTests: XCTestCase {
             XCTAssertEqual(passed.count, 2)
         }
     }
+
+    func testSquareCentresRunFromA1AtTheFrontLeft() {
+        let a1 = GardenSeat.squareCentre(file: 0, rank: 0)
+        XCTAssertEqual(a1.x, -0.42, accuracy: 1e-9)
+        XCTAssertEqual(a1.z, 0.42, accuracy: 1e-9)
+        let black = GardenSeat.squareCentre(file: 0, rank: 0, flipped: true)
+        XCTAssertEqual(black.x, 0.42, accuracy: 1e-9)
+        XCTAssertEqual(black.z, -0.42, accuracy: 1e-9)
+    }
+
+    /// The drawn table must follow the 3D camera: compared with a camera that really moves.
+    func testCloseUpMatchesTheMovedCamera() {
+        for (width, height) in [(375.0, 667.0), (393.0, 852.0), (440.0, 956.0)] {
+            let size = CGSize(width: width, height: height)
+            let seat = GardenSeat(size: size)
+            let lens = 0.5 / tan(GardenSeat.fieldOfViewDegrees * .pi / 360) * height
+            func see(_ x: Double, _ z: Double, from c: (x: Double, y: Double, z: Double)) -> (x: Double, y: Double) {
+                let ahead = c.z - z
+                let depth = c.y * sin(seat.pitch) + ahead * cos(seat.pitch)
+                let up = ahead * sin(seat.pitch) - c.y * cos(seat.pitch)
+                return (width / 2 + (x - c.x) / depth * lens, height / 2 - up / depth * lens)
+            }
+            let rest = (x: 0.0, y: seat.boardCamera.y, z: seat.boardCamera.z)
+            for (file, rank) in [(4, 7), (0, 0), (7, 3)] {
+                let king = GardenSeat.squareCentre(file: file, rank: rank)
+                for fraction in [0.0, 0.07, 0.2] {
+                    let near = (x: king.x * fraction, y: rest.y * (1 - fraction),
+                                z: rest.z + (king.z - rest.z) * fraction)
+                    let move = GardenSeat.closeUp(boardX: king.x, boardZ: king.z, by: fraction, size: size)
+                    for (x, z) in [(-0.54, -0.54), (0.54, -0.54), (0.54, 0.54), (-0.54, 0.54), (king.x, king.z)] {
+                        let before = see(x, z, from: rest), after = see(x, z, from: near)
+                        let drawn = move.apply(x: before.x, y: before.y)
+                        XCTAssertEqual(drawn.x, after.x, accuracy: 1e-6)
+                        XCTAssertEqual(drawn.y, after.y, accuracy: 1e-6)
+                    }
+                    // The picture still covers the whole view.
+                    let topLeft = move.apply(x: 0, y: 0), bottomRight = move.apply(x: width, y: height)
+                    XCTAssertLessThanOrEqual(max(topLeft.x, topLeft.y), 1e-9)
+                    XCTAssertGreaterThanOrEqual(bottomRight.x, width - 1e-9)
+                    XCTAssertGreaterThanOrEqual(bottomRight.y, height - 1e-9)
+                }
+            }
+        }
+    }
+
+    func testPedestalAreaStartsAtTheNearTableEdge() throws {
+        let size = CGSize(width: 393, height: 852)
+        for time in [0.9, 1.1, GardenFlight.duration] {
+            let camera = GardenFlight.camera(at: time, idle: 0, size: size)
+            let edge = try XCTUnwrap(GardenScene.project(x: 0, y: GardenScene.tableTop, z: GardenScene.tableFront,
+                                                         camera: camera, size: size))
+            guard let area = GardenScene.pedestalArea(camera: camera, size: size) else { continue }
+            XCTAssertEqual(area.minY, edge.y, accuracy: 1e-6)
+            XCTAssertGreaterThan(area.width, 0)
+        }
+    }
 }

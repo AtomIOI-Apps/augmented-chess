@@ -65,6 +65,11 @@ struct MatchView: View {
     private var showsCard: Bool { landed || trip?.arrival != .flight }
     private var boardAllowed: Bool { boardMounted || trip == nil }
 
+    /// The 2D board is up.
+    private var isFlat: Bool {
+        (controller?.settings ?? store.profile.settings).boardView == .topDown
+    }
+
     private var boardTheme: BoardTheme {
         BoardTheme(rawValue: store.profile.boardTheme) ?? .courtyard
     }
@@ -94,6 +99,9 @@ struct MatchView: View {
             }
             .sensoryFeedback(.selection, trigger: cameraHaptic) { _, _ in hapticsOn }
             .statusBarHidden(false)
+            // Only the status bar goes light over the green ground; the controls keep their light look.
+            .environment(\.colorScheme, .light)
+            .preferredColorScheme(isFlat && introLifted ? .dark : .light)
     }
 
     /// Board, HUD and intro cover plus the match/intro loops (split from `body` for the type checker).
@@ -118,11 +126,12 @@ struct MatchView: View {
             // Covers the backdrop-only frames, the HUD pop-in and the board load (Phase 6 Fast Flow).
             if !introLifted {
                 introCover(setup: controller?.setup ?? setup, style: themeStyle)
-                    .transition(reduceMotion ? .opacity : .opacity.combined(with: .scale(scale: 1.08)))
+                    // No scaling: the table under the cover is the same table.
+                    .transition(.opacity)
                     .zIndex(10)
             }
         }
-        .animation(.easeOut(duration: 0.25), value: introLifted)
+        .animation(.easeInOut(duration: MatchIntroTiming.coverLift), value: introLifted)
         .onAppear {
             FlowTiming.markAppear()
             if controller == nil {
@@ -141,17 +150,22 @@ struct MatchView: View {
 
     // MARK: - Backdrop
 
-    /// The garden at the end of the flight, without its table, under a veil in the theme's colours
-    /// that keeps the HUD readable.
+    /// The garden table at the end of the flight, under a veil in the theme's colours that keeps the
+    /// HUD readable. The 2D board lies on plain green instead.
     private func matchBackdrop(style: BoardThemeStyle) -> some View {
         ZStack {
             themeGradient(style: style)
-            GardenStill(showsTable: false)
+            GardenStill(forMatch: true)
                 .equatable()
+                .modifier(TableCloseUp(fall: isFlat || reduceMotion ? nil : controller?.kingFall,
+                                       viewer: controller?.viewerColor ?? .white))
                 .ignoresSafeArea()
                 .modifier(ResultBackdrop(active: showResult))
             themeGradient(style: style)
                 .opacity(0.4)
+            FlatGround()
+                .opacity(isFlat ? 1 : 0)
+                .animation(.easeInOut(duration: 0.22), value: isFlat)
         }
     }
 
@@ -207,7 +221,7 @@ struct MatchView: View {
                     .accessibilityIdentifier("skipFlight")
                 }
             } else {
-                GardenStill(showsTable: true)
+                GardenStill(forMatch: false)
                     .equatable()
                     .ignoresSafeArea()
             }
@@ -299,6 +313,7 @@ struct MatchView: View {
                     },
                     onReady: { boardReady = true },
                     revealed: introLifted,
+                    dealsIn: trip == nil,
                     onSettled: { boardSettled = true },
                     onLanded: { batch, step in land(batch, step: step) }
                 )
@@ -435,6 +450,7 @@ struct MatchView: View {
             MatchBoardSettingsSheet(controller: controller)
                 .presentationDetents([.medium, .large])
                 .presentationDragIndicator(.visible)
+                .preferredColorScheme(.light)
         }
     }
 

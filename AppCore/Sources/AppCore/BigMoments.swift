@@ -108,6 +108,8 @@ public struct FinishSequence: Equatable, Sendable {
     public static let slowMotion: Double = 2
     /// Camera dolly towards the losing king; starts with the final move.
     public static let dollyDuration: Double = 0.9
+    /// How much of the way to the losing king the 3D camera goes.
+    public static let dollyFraction: Double = 0.2
 
     /// The checkmate sound and rumble play.
     public let kingFalls: Bool
