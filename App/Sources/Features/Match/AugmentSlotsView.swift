@@ -28,11 +28,6 @@ struct AugmentSlotsRow: View {
         let abilities = controller.hud(for: color).abilities
 
         HStack(spacing: 6) {
-            // Availability stays true while the mode is on; the label follows `twinStep`.
-            if color == controller.projection.sideToMove,
-               controller.twinStep != nil || controller.twinStepAvailable {
-                twinStepPill
-            }
             if !abilities.isEmpty {
                 abilityPill(abilities)
             }
@@ -167,27 +162,6 @@ struct AugmentSlotsRow: View {
         }
     }
 
-    private var twinStepPill: some View {
-        let active = controller.twinStep != nil
-        return Button {
-            if active { controller.cancelTwinStep() } else { controller.beginTwinStep() }
-        } label: {
-            HStack(spacing: 4) {
-                Image(systemName: active ? "xmark" : "bolt.fill").font(.system(size: 10, weight: .bold))
-                Text(active ? "Cancel" : "Twin Step")
-                    .font(.system(size: 11, weight: .semibold))
-                    .lineLimit(1)
-            }
-            .foregroundStyle(Color.white)
-            .padding(.horizontal, 10)
-            .frame(height: 28)
-            .background(Capsule().fill(Palette.sage600))
-        }
-        .buttonStyle(.plain)
-        .accessibilityIdentifier("twinStepPill")
-        .accessibilityLabel(active ? "Cancel Twin Step" : "Twin Step, move two pawns")
-    }
-
     private enum SlotMetrics {
         static let width: CGFloat = 54
         static let height: CGFloat = 50
@@ -240,5 +214,33 @@ struct MatchToast: View {
                 guard !Task.isCancelled else { return }
                 onDismiss()
             }
+    }
+}
+
+// MARK: - Twin Step
+
+/// Turns the two-Pawn mode on and off. It sits above the HUD: the slot row has no room for it.
+struct TwinStepPill: View {
+    let controller: MatchController
+
+    var body: some View {
+        let active = controller.twinStep != nil
+        return Button {
+            if active { controller.cancelTwinStep() } else { controller.beginTwinStep() }
+        } label: {
+            HStack(spacing: 4) {
+                Image(systemName: active ? "xmark" : "bolt.fill").font(.system(size: 10, weight: .bold))
+                Text(active ? "Cancel" : "Twin Step")
+                    .font(.system(size: 11, weight: .semibold))
+                    .lineLimit(1)
+            }
+            .foregroundStyle(Color.white)
+            .padding(.horizontal, 10)
+            .frame(height: 28)
+            .background(Capsule().fill(Palette.sage600))
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier("twinStepPill")
+        .accessibilityLabel(active ? "Cancel Twin Step" : "Twin Step, move two pawns")
     }
 }

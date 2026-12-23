@@ -719,7 +719,7 @@ struct MatchView: View {
 
     // MARK: - Confirm Move Bar & Promotion Picker
 
-    /// The strip above the player's HUD: the confirm bar, else the Twin Step prompt.
+    /// The strip above the player's HUD: the confirm bar, else the Twin Step prompt and pill.
     @ViewBuilder
     private func moveBar(controller: MatchController) -> some View {
         if controller.pendingPromotion == nil,
@@ -730,7 +730,12 @@ struct MatchView: View {
                     .padding(.horizontal, 16)
                     .transition(.move(edge: .bottom).combined(with: .opacity))
             } else if let input = controller.twinStep {
-                twinStepPrompt(input.first == nil ? "Move the first pawn" : "Move a second pawn")
+                HStack(spacing: 8) {
+                    twinStepPrompt(input.first == nil ? "Move the first pawn" : "Move a second pawn")
+                    TwinStepPill(controller: controller)
+                }
+            } else if controller.twinStepAvailable {
+                TwinStepPill(controller: controller)
             }
         }
     }
