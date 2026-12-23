@@ -5,45 +5,47 @@ final class GardenSceneTests: XCTestCase {
     private let phones = [CGSize(width: 393, height: 852), CGSize(width: 440, height: 956)]
 
     private var flightTimes: [TimeInterval] {
-        (0...230).map { Double($0) / 100 }
+        (0...135).map { Double($0) / 100 }
     }
 
     func testRestCameraStandsBeforeTheClosedGate() {
         for idle in [0.0, 3, 12.5] {
-            let camera = GardenFlight.camera(at: nil, idle: idle)
+            let camera = GardenFlight.camera(at: nil, idle: idle, size: phones[0])
             XCTAssertEqual(camera.gate, 0)
             XCTAssertEqual(camera.z, -1.6)
             XCTAssertEqual(camera.roll, 0)
             XCTAssertLessThanOrEqual(abs(camera.x), 0.1)
             XCTAssertEqual(camera.y, 1.75, accuracy: 0.031)
         }
-        let still = GardenFlight.camera(at: nil, idle: 0)
-        XCTAssertEqual(still, GardenCamera(x: 0, y: 1.75, z: -1.6, horizon: 0.335, roll: 0, gate: 0))
+        let still = GardenFlight.camera(at: nil, idle: 0, size: phones[0])
+        XCTAssertEqual(still, GardenCamera(x: 0, y: 1.75, z: -1.6, centre: 0.335, roll: 0, gate: 0))
     }
 
     func testFlightEndsThroughTheOpenGate() {
-        let end = GardenFlight.camera(at: GardenFlight.duration, idle: 0)
+        let end = GardenFlight.camera(at: GardenFlight.duration, idle: 0, size: phones[0])
         XCTAssertEqual(end.gate, 1, accuracy: 1e-9)
-        XCTAssertEqual(end.z, 19.3, accuracy: 0.05)
-        XCTAssertEqual(end.y, 4.6, accuracy: 1e-9)
-        XCTAssertEqual(end.horizon, 0.13, accuracy: 1e-9)
+        let seat = GardenSeat(size: phones[0])
+        XCTAssertEqual(end.z, seat.z, accuracy: 1e-9)
+        XCTAssertEqual(end.y, seat.y, accuracy: 1e-9)
+        XCTAssertEqual(end.pitch, seat.pitch, accuracy: 1e-9)
+        XCTAssertEqual(end.centre, 0.5, accuracy: 1e-9)
         XCTAssertEqual(end.roll, 0, accuracy: 1e-9)
         XCTAssertEqual(end.x, 0, accuracy: 1e-9)
         // Time past the end holds the last frame.
-        XCTAssertEqual(GardenFlight.camera(at: 10, idle: 0), end)
+        XCTAssertEqual(GardenFlight.camera(at: 10, idle: 0, size: phones[0]), end)
     }
 
     func testCameraNeverMovesBackwards() {
         var last = -1.6
         for t in flightTimes {
-            let z = GardenFlight.camera(at: t, idle: 0).z
+            let z = GardenFlight.camera(at: t, idle: 0, size: phones[0]).z
             XCTAssertGreaterThanOrEqual(z, last, "t = \(t)")
             last = z
         }
     }
 
     func testNearerObjectsProjectLarger() throws {
-        let camera = GardenFlight.camera(at: nil, idle: 0)
+        let camera = GardenFlight.camera(at: nil, idle: 0, size: phones[0])
         let size = phones[0]
         func width(atZ z: Double) throws -> Double {
             let a = try XCTUnwrap(GardenScene.project(x: -0.5, y: 0, z: z, camera: camera, size: size))
@@ -55,7 +57,7 @@ final class GardenSceneTests: XCTestCase {
     }
 
     func testObjectsBehindTheCameraAreNotProjected() {
-        let camera = GardenCamera(x: 0, y: 1.75, z: 10, horizon: 0.335, roll: 0, gate: 1)
+        let camera = GardenCamera(x: 0, y: 1.75, z: 10, centre: 0.335, roll: 0, gate: 1)
         let size = phones[0]
         XCTAssertNil(GardenScene.project(x: 0, y: 0, z: 9, camera: camera, size: size))
         XCTAssertNil(GardenScene.project(x: 0, y: 0, z: 10.34, camera: camera, size: size))
@@ -63,15 +65,14 @@ final class GardenSceneTests: XCTestCase {
     }
 
     func testWholeChessTableIsOnScreenAtTheEnd() throws {
-        let camera = GardenFlight.camera(at: GardenFlight.duration, idle: 0)
+        let camera = GardenFlight.camera(at: GardenFlight.duration, idle: 0, size: phones[0])
         let half = 4 * GardenScene.tableSquare
-        let far = GardenScene.tableZ + 8 * GardenScene.tableSquare
-        XCTAssertEqual(GardenScene.tableTop, 0.94)
+        let near = GardenScene.tableZ - half, far = GardenScene.tableZ + half
+        XCTAssertEqual(GardenScene.tableTop, 1.3)
         XCTAssertEqual(half, 1.44, accuracy: 1e-9)
-        XCTAssertEqual(far, 26.88, accuracy: 1e-9)
         for size in phones {
             for x in [-half, half] {
-                for z in [GardenScene.tableZ, far] {
+                for z in [near, far] {
                     let p = try XCTUnwrap(GardenScene.project(x: x, y: GardenScene.tableTop, z: z,
                                                               camera: camera, size: size))
                     let width = Double(size.width), height = Double(size.height)
@@ -95,15 +96,15 @@ final class GardenSceneTests: XCTestCase {
     func testVisiblePropsKeepTheOrderAndSkipWhatCannotBeSeen() throws {
         for size in phones {
             for t in flightTimes {
-                let camera = GardenFlight.camera(at: t, idle: 0)
+                let camera = GardenFlight.camera(at: t, idle: 0, size: phones[0])
                 let visible = GardenScene.visibleProps(camera: camera, size: size)
                 let depths = visible.map(\.prop.z)
                 XCTAssertEqual(depths, depths.sorted(by: >), "t = \(t)")
-                XCTAssertTrue(visible.allSatisfy { $0.prop.z - camera.z >= GardenScene.minimumDepth })
+                XCTAssertTrue(visible.allSatisfy { $0.rect.width > 0 && $0.rect.height > 0 })
                 XCTAssertTrue(visible.allSatisfy { $0.opacity > 0 && $0.opacity <= 1 })
             }
         }
-        let rest = GardenScene.visibleProps(camera: GardenFlight.camera(at: nil, idle: 0), size: phones[0])
+        let rest = GardenScene.visibleProps(camera: GardenFlight.camera(at: nil, idle: 0, size: phones[0]), size: phones[0])
         let arch = try XCTUnwrap(rest.first { $0.prop.sprite == "garden-arch" })
         XCTAssertEqual(arch.opacity, 1)
         XCTAssertEqual(Double(arch.rect.midX), 196.5, accuracy: 1e-9)
@@ -113,11 +114,11 @@ final class GardenSceneTests: XCTestCase {
     }
 
     func testTableIsSkippedBehindTheClosedGate() {
-        XCTAssertEqual(GardenScene.tableOpacity(camera: GardenFlight.camera(at: nil, idle: 3)), 0)
-        XCTAssertEqual(GardenScene.tableOpacity(camera: GardenFlight.camera(at: GardenFlight.duration, idle: 0)), 1)
+        XCTAssertEqual(GardenScene.tableOpacity(camera: GardenFlight.camera(at: nil, idle: 3, size: phones[0])), 0)
+        XCTAssertEqual(GardenScene.tableOpacity(camera: GardenFlight.camera(at: GardenFlight.duration, idle: 0, size: phones[0])), 1)
         var last = 0.0
         for t in flightTimes {
-            let opacity = GardenScene.tableOpacity(camera: GardenFlight.camera(at: t, idle: 0))
+            let opacity = GardenScene.tableOpacity(camera: GardenFlight.camera(at: t, idle: 0, size: phones[0]))
             XCTAssertGreaterThanOrEqual(opacity, last)
             last = opacity
         }
@@ -150,7 +151,7 @@ final class GardenSceneTests: XCTestCase {
 
     func testSurfacePointInvertsTheProjection() throws {
         for t in [0, 1.0, GardenFlight.duration] {
-            let camera = GardenFlight.camera(at: t, idle: 0)
+            let camera = GardenFlight.camera(at: t, idle: 0, size: phones[0])
             for y in [0, GardenScene.tableTop] {
                 let z = camera.z + 4
                 let p = try XCTUnwrap(GardenScene.project(x: 0.7, y: y, z: z, camera: camera, size: phones[0]))
@@ -159,7 +160,9 @@ final class GardenSceneTests: XCTestCase {
                 XCTAssertEqual(back.x, 0.7, accuracy: 1e-9)
                 XCTAssertEqual(back.z, z, accuracy: 1e-9)
             }
-            XCTAssertNil(GardenScene.surfacePoint(screenX: 100, screenY: 1, y: 0, camera: camera, size: phones[0]))
+            // Nothing above the horizon is ground, wherever the horizon is.
+            let sky = camera.horizon * Double(phones[0].height) - 1
+            XCTAssertNil(GardenScene.surfacePoint(screenX: 100, screenY: sky, y: 0, camera: camera, size: phones[0]))
         }
     }
 

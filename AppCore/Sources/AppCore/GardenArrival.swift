@@ -77,8 +77,8 @@ public enum MatchIntroTiming {
     public static let cardEntrance: TimeInterval = 0.32
     /// Building the board blocks the main thread, so it waits until the card stands still.
     public static let boardDelay: TimeInterval = 0.4
-    /// Shortest readable time.
-    public static let readableFloor: TimeInterval = 0.6
+    /// How long the card stays up at least.
+    public static let readableFloor: TimeInterval = 1.8
 
     /// Gives up on the board. After a flight the board starts later, and the garden holds the screen.
     public static func backstop(heldBoard: Bool) -> TimeInterval { heldBoard ? 8 : 2.5 }

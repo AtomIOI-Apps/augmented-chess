@@ -1,0 +1,76 @@
+import XCTest
+@testable import AppCore
+
+final class GardenSeatTests: XCTestCase {
+    private let phone = CGSize(width: 393, height: 852)
+    /// Usual, large and short phones, and a tablet.
+    private let screens = [CGSize(width: 393, height: 852), CGSize(width: 440, height: 956),
+                           CGSize(width: 375, height: 667), CGSize(width: 834, height: 1194)]
+
+    /// Printed by the approved web mock-up (design-refs/match-sim): time, x, y, z, centre, pitch,
+    /// focal, roll, gate, then where the point (1, 1.3, 25) lands on a 393 x 852 screen.
+    private let mockUp: [[Double]] = [
+        [0, 0, 1.75, -1.6, 0.335, 0, 560, 0, 0, 217.552632, 294.893684],
+        [0.3, 0.245108, 1.974976, 1.586671, 0.373403, 0.008695, 560, 0.034468, 0.693323, 214.551672, 329.411556],
+        [0.6, 0.060804, 2.094683, 10.279296, 0.46787, 0.035912, 560, 0.011971, 1, 232.182436, 408.717397],
+        [0.8, -0.07164, 2.085296, 15.895178, 0.499911, 0.056024, 560, -0.019233, 1, 262.197914, 442.737064],
+        [1, -0.082823, 9.397288, 19.703179, 0.5, 0.948541, 960.996622, -0.034941, 1, 304.144136, 467.319253],
+        [1.2, -0.022855, 12.064052, 21.290487, 0.5, 1.210704, 1112.96355, -0.022498, 1, 296.528304, 457.413363],
+        [1.35, 0, 11.976189, 21.455151, 0.5, 1.22173, 1114.690839, 0, 1, 295.629928, 457.761533]
+    ]
+
+    func testFlightMatchesTheApprovedMockUp() throws {
+        for row in mockUp {
+            let camera = GardenFlight.camera(at: row[0], idle: 0, size: phone)
+            let p = try XCTUnwrap(GardenScene.project(x: 1, y: 1.3, z: 25, camera: camera, size: phone))
+            let values = [camera.x, camera.y, camera.z, camera.centre, camera.pitch, camera.focal,
+                          camera.roll, camera.gate, p.x, p.y]
+            for (index, value) in values.enumerated() {
+                XCTAssertEqual(value, row[index + 1], accuracy: 1e-4, "t = \(row[0]), value \(index)")
+            }
+        }
+    }
+
+    func testTheBoardLiesOnTheTableOnEveryScreen() throws {
+        for size in screens {
+            let near = try XCTUnwrap(GardenSeat.screenPoint(boardX: 0.54, boardZ: 0.54, size: size))
+            let far = try XCTUnwrap(GardenSeat.screenPoint(boardX: -0.54, boardZ: -0.54, size: size))
+            let middle = try XCTUnwrap(GardenSeat.screenPoint(boardX: 0, boardZ: 0, size: size))
+            XCTAssertEqual(middle.x, 0.5, accuracy: 1e-9)
+            XCTAssertEqual(middle.y, 415.0 / 852, accuracy: 1e-9)
+            XCTAssertTrue(near.x < 1 && far.x > 0, "\(size)")
+            XCTAssertTrue(far.y > 0.2 && near.y < 0.8, "the board clears the HUD on \(size)")
+        }
+    }
+
+    /// The 3D board draws with its own camera: 40 degrees wide, at `boardCamera`, looking 70 degrees down.
+    func testBoardCameraAgreesWithTheGarden() throws {
+        for size in screens {
+            let seat = GardenSeat(size: size), camera = seat.boardCamera
+            let lens = Double(size.height) / 2 / tan(20 * .pi / 180)
+            for (x, z) in [(0.42, 0.42), (-0.42, -0.42), (0.1, -0.3), (0, 0)] {
+                let dy = -camera.y, dz = camera.z - z
+                let depth = dz * cos(seat.pitch) - dy * sin(seat.pitch)
+                let up = dy * cos(seat.pitch) + dz * sin(seat.pitch)
+                let p = try XCTUnwrap(GardenSeat.screenPoint(boardX: x, boardZ: z, size: size))
+                XCTAssertEqual(p.x * Double(size.width), Double(size.width) / 2 + lens * x / depth, accuracy: 1e-6)
+                XCTAssertEqual(p.y * Double(size.height), Double(size.height) / 2 - lens * up / depth, accuracy: 1e-6)
+            }
+        }
+    }
+
+    func testCameraStaysUnderBothArchesAndTheyNeverComeBack() {
+        for size in screens {
+            var passed: Set<Double> = []
+            for t in (0...135).map({ Double($0) / 100 }) {
+                let camera = GardenFlight.camera(at: t, idle: 0, size: size)
+                if camera.z < 17.4 { XCTAssertLessThan(camera.y, 3.2, "t = \(t) on \(size)") }
+                let arches = GardenScene.visibleProps(camera: camera, size: size)
+                    .filter { $0.prop.sprite.hasPrefix("garden-arch") }.map(\.prop.z)
+                XCTAssertTrue(passed.isDisjoint(with: arches), "t = \(t) on \(size)")
+                for z in [7, 17.4] where z - camera.z < GardenScene.minimumDepth { passed.insert(z) }
+            }
+            XCTAssertEqual(passed.count, 2)
+        }
+    }
+}
