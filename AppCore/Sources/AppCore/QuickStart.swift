@@ -10,8 +10,13 @@ public enum SidePreference: String, Codable, CaseIterable, Sendable {
 public struct CasualPrefs: Codable, Equatable, Sendable {
     public var botID: String = "elena"
     public var timeControl: TimeControl = .blitz5
-    public var draftStyle: DraftStyle = .classic
+    public var draftStyle: DraftStyle = .silverRush
     public var side: SidePreference = .random
+    /// Saved with the settings, so one-time steps run once. A save without it is older than version 1.
+    public private(set) var version = CasualPrefs.currentVersion
+
+    /// 1: Silver Rush becomes the selected draft style, once.
+    private static let currentVersion = 1
 
     public init() {}
 
@@ -20,7 +25,9 @@ public struct CasualPrefs: Codable, Equatable, Sendable {
         let d = CasualPrefs.blank
         botID = try c.decodeIfPresent(String.self, forKey: .botID) ?? d.botID
         timeControl = try c.decodeIfPresent(TimeControl.self, forKey: .timeControl) ?? d.timeControl
-        draftStyle = (try? c.decodeIfPresent(DraftStyle.self, forKey: .draftStyle)) ?? d.draftStyle
+        let saved = (try? c.decodeIfPresent(Int.self, forKey: .version)) ?? 0
+        draftStyle = saved < 1 ? .silverRush
+            : (try? c.decodeIfPresent(DraftStyle.self, forKey: .draftStyle)) ?? d.draftStyle
         side = (try? c.decodeIfPresent(SidePreference.self, forKey: .side)) ?? d.side
     }
 
@@ -57,8 +64,7 @@ public struct DuelPrefs: Codable, Equatable, Sendable {
 
 /// Everything the Play hub needs to start any mode with one tap.
 public struct QuickStartPrefs: Codable, Equatable, Sendable {
-    /// Mode a brand-new player starts in (D9). Casual vs Elena during testing;
-    /// **switch to `.ranked` before deploying to real users.**
+    /// Mode a brand-new player starts in (D9): Casual vs Elena.
     public static let defaultMode: GameMode = .casual
 
     public var lastMode: GameMode = QuickStartPrefs.defaultMode

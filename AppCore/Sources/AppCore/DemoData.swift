@@ -71,7 +71,7 @@ public enum DemoData {
             let tiers: [AugmentTier]
             switch row.mode {
             case .ranked: tiers = i == 1 ? [.gold, .gold, .gold] : [.silver, .gold, .prismatic]
-            case .casual: tiers = i == 3 ? [.prismatic, .prismatic, .prismatic] : DraftStyle.allCases[rng.next(3)].tiers
+            case .casual: tiers = i == 3 ? [.prismatic, .prismatic, .prismatic] : [DraftStyle.classic, .goldRush, .prismaticChaos][rng.next(3)].tiers
             case .duel: tiers = [.silver, .gold, .prismatic]
             }
             var mine = pick(tiers), theirs = pick(tiers)

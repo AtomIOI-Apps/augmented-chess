@@ -85,10 +85,12 @@ public struct TimeControl: Codable, Hashable, Sendable, Identifiable {
 
 /// Tier ladder for the three draft stages.
 public enum DraftStyle: String, Codable, Sendable, CaseIterable, Identifiable {
-    case classic, goldRush, prismaticChaos
+    /// Declaration order is the order of the Casual setup list.
+    case silverRush, classic, goldRush, prismaticChaos
     public var id: String { rawValue }
     public var title: String {
         switch self {
+        case .silverRush: "Silver Rush"
         case .classic: "Classic Ladder"
         case .goldRush: "Gold Rush"
         case .prismaticChaos: "Prismatic Chaos"
@@ -96,6 +98,7 @@ public enum DraftStyle: String, Codable, Sendable, CaseIterable, Identifiable {
     }
     public var tiers: [AugmentTier] {
         switch self {
+        case .silverRush: [.silver, .silver, .silver]
         case .classic: [.silver, .gold, .prismatic]
         case .goldRush: [.gold, .gold, .gold]
         case .prismaticChaos: [.prismatic, .prismatic, .prismatic]

@@ -47,6 +47,7 @@ extension AugmentLibrary {
 extension DraftStyle {
     public var isAvailable: Bool {
         if self == .classic { return true }
+        if self == .silverRush { return canFillEveryRound }
         var neededByTier: [AugmentTier: Int] = [:]
         for tier in tiers {
             neededByTier[tier, default: 0] += 1
@@ -58,6 +59,20 @@ extension DraftStyle {
                     .map(\.id)
             ).count
             return available >= needed
+        }
+    }
+
+    /// Every round can still offer a full hand after the earlier picks of the same tier. The last
+    /// round leaves out augments that need a later draft.
+    private var canFillEveryRound: Bool {
+        let offers = DraftConfig().offersPerStage
+        return tiers.indices.allSatisfy { stage in
+            let isLast = stage == tiers.count - 1
+            let pool = AugmentCatalog.standard.definitions.filter {
+                $0.enabled && $0.tier == tiers[stage] && !(isLast && $0.requiresLaterDraft)
+            }
+            let owned = tiers[..<stage].filter { $0 == tiers[stage] }.count
+            return pool.count - owned >= offers
         }
     }
 }
