@@ -39,6 +39,17 @@ public struct MoveHint: Hashable, Sendable, Codable {
     public var isCapture: Bool
     public var capturesKing: Bool
     public var promotion: PieceKind?
+
+    public init(
+        action: Action, to: Square, origin: MoveOrigin, isCapture: Bool, capturesKing: Bool, promotion: PieceKind? = nil
+    ) {
+        self.action = action
+        self.to = to
+        self.origin = origin
+        self.isCapture = isCapture
+        self.capturesKing = capturesKing
+        self.promotion = promotion
+    }
 }
 
 public struct AugmentPill: Hashable, Sendable, Codable {
@@ -169,7 +180,7 @@ extension ChessEngine {
     /// Legal single-step destinations for the piece on `from` (tap-to-select), classified
     /// classic vs augment-enabled. Multi-step turns and abilities come from `legalActions`.
     public func moveHints(_ s: MatchState, from: Square) -> [MoveHint] {
-        legalActions(s, for: s.sideToMove).compactMap { a in
+        legalActions(s, for: s.sideToMove, includingOptionalMultiMoves: false).compactMap { a in
             guard case .move(let m) = a, m.from == from else { return nil }
             // A quick castle targets its own Rook: occupied, but not a capture.
             let isCapture = m.flag == .enPassant || (m.flag != .quickCastle && s.position[m.to] != nil)

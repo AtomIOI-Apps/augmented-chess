@@ -67,6 +67,12 @@ public struct ChessEngine: Sendable {
     }
 
     public func legalActions(_ s: MatchState, for color: PlayerColor) -> [Action] {
+        legalActions(s, for: color, includingOptionalMultiMoves: true)
+    }
+
+    /// As `legalActions`, but can leave out the multi-step turns the player is free to skip, which
+    /// are costly to list. Mandatory ones are always included.
+    public func legalActions(_ s: MatchState, for color: PlayerColor, includingOptionalMultiMoves: Bool) -> [Action] {
         switch s.phase {
         case .over:
             return []
@@ -78,7 +84,7 @@ public struct ChessEngine: Sendable {
             let grants = multiMoveGrants(s, color)
             let mandatory = grants.filter(\.mandatory)
             var multi: [Action] = []
-            for g in (mandatory.isEmpty ? grants : mandatory) {
+            for g in (mandatory.isEmpty ? (includingOptionalMultiMoves ? grants : []) : mandatory) {
                 multi += enumerateMultiMoves(g, state: s, color: color).map { .multiMove(MultiMove(source: g.source, steps: $0)) }
             }
             if mandatory.isEmpty || multi.isEmpty {
@@ -102,6 +108,23 @@ public struct ChessEngine: Sendable {
         }
     }
 
+    /// The multi-step turns `color` may take but does not have to (none while a mandatory grant
+    /// exists). `source` narrows the list to one augment; `limit` stops the search early.
+    public func optionalMultiMoves(
+        _ s: MatchState, for color: PlayerColor, source: AugmentID? = nil, limit: Int = .max
+    ) -> [MultiMove] {
+        guard s.phase == .play, color == s.sideToMove else { return [] }
+        let grants = multiMoveGrants(s, color)
+        guard !grants.contains(where: \.mandatory) else { return [] }
+        var out: [MultiMove] = []
+        for g in grants where source == nil || g.source == source {
+            guard out.count < limit else { break }
+            out += enumerateMultiMoves(g, state: s, color: color, limit: limit - out.count)
+                .map { MultiMove(source: g.source, steps: $0) }
+        }
+        return out
+    }
+
     func multiMoveGrants(_ s: MatchState, _ c: PlayerColor) -> [MultiMoveGrant] {
         s[player: c].augments.flatMap { catalog.behavior($0.id)?.multiMoveGrants(owner: c, state: s) ?? [] }
     }
@@ -113,29 +136,77 @@ public struct ChessEngine: Sendable {
         }
     }
 
-    func enumerateMultiMoves(_ g: MultiMoveGrant, state: MatchState, color: PlayerColor) -> [[Move]] {
+    /// The moves (with the moving piece) allowed as step number `step` of a grant's turn.
+    private func stepMoves(
+        _ g: MultiMoveGrant, _ s: MatchState, step: Int, used: [PieceID], color: PlayerColor
+    ) -> [(move: Move, piece: PieceID)] {
+        let allowKC = g.kingCaptureAllowed[min(step, g.kingCaptureAllowed.count - 1)] && s.kingCaptureBanTurns == 0
+        return legalMoves(s, for: color, kingCaptureAllowed: allowKC).compactMap { m in
+            guard let p = s.position[m.from] else { return nil }
+            if let kinds = g.pieceKinds, !kinds.contains(p.kind) { return nil }
+            if g.distinctPieces, used.contains(p.id) { return nil }
+            return (m, p.id)
+        }
+    }
+
+    func enumerateMultiMoves(_ g: MultiMoveGrant, state: MatchState, color: PlayerColor, limit: Int = .max) -> [[Move]] {
         var out: [[Move]] = []
         func rec(_ s: MatchState, _ step: Int, _ used: [PieceID], _ prefix: [Move]) {
             if step == g.steps {
                 out.append(prefix)
                 return
             }
-            let allowKC = g.kingCaptureAllowed[min(step, g.kingCaptureAllowed.count - 1)] && s.kingCaptureBanTurns == 0
-            for m in legalMoves(s, for: color, kingCaptureAllowed: allowKC) {
-                guard let p = s.position[m.from] else { continue }
-                if let kinds = g.pieceKinds, !kinds.contains(p.kind) { continue }
-                if g.distinctPieces, used.contains(p.id) { continue }
+            for (m, id) in stepMoves(g, s, step: step, used: used, color: color) {
+                if out.count >= limit { return }
                 var c = s
                 resolveStep(m, mover: color, state: &c, runTriggers: true)
                 if c.isOver {
                     out.append(prefix + [m])
                 } else {
-                    rec(c, step + 1, used + [p.id], prefix + [m])
+                    rec(c, step + 1, used + [id], prefix + [m])
                 }
             }
         }
         rec(state, 0, [], [])
         return out
+    }
+
+    /// `enumerateMultiMoves(g, ...).contains(steps)`, by walking only those steps.
+    private func isSequence(_ steps: [Move], of g: MultiMoveGrant, state: MatchState, color: PlayerColor) -> Bool {
+        var s = state
+        var used: [PieceID] = []
+        for (i, m) in steps.enumerated() {
+            guard i < g.steps,
+                let id = stepMoves(g, s, step: i, used: used, color: color).first(where: { $0.move == m })?.piece
+            else { return false }
+            resolveStep(m, mover: color, state: &s, runTriggers: true)
+            // A step that ends the match ends the sequence too.
+            if s.isOver { return i == steps.count - 1 }
+            used.append(id)
+        }
+        return steps.count == g.steps
+    }
+
+    /// Same verdict as `legalActions(s, for: color).contains(action)` in the play phase, without
+    /// listing every multi-step turn. Any change to `legalActions` must be mirrored here.
+    private func isLegalPlayAction(_ action: Action, by color: PlayerColor, in s: MatchState) -> Bool {
+        switch action {
+        case .move(let m):
+            let blocked = multiMoveGrants(s, color).contains {
+                $0.mandatory && !enumerateMultiMoves($0, state: s, color: color, limit: 1).isEmpty
+            }
+            return !blocked && legalMoves(s, for: color).contains(m)
+        case .multiMove(let mm):
+            let grants = multiMoveGrants(s, color)
+            let mandatory = grants.filter(\.mandatory)
+            return (mandatory.isEmpty ? grants : mandatory).contains {
+                $0.source == mm.source && isSequence(mm.steps, of: $0, state: s, color: color)
+            }
+        case .ability(let a):
+            return abilityActions(s, color).contains(a)
+        case .draftPick, .draftReroll:
+            return false
+        }
     }
 
     // MARK: Applying actions
@@ -154,7 +225,7 @@ public struct ChessEngine: Sendable {
         case .play:
             guard !action.isDraftAction else { throw ActionError.wrongPhase }
             guard color == s.sideToMove else { throw ActionError.notYourTurn }
-            guard legalActions(s, for: color).contains(action) else { throw ActionError.illegal(action) }
+            guard isLegalPlayAction(action, by: color, in: s) else { throw ActionError.illegal(action) }
             s.log.append(.action(color, action, elapsedMs: elapsedMs))
             applyPlayAction(action, by: color, elapsedMs: max(0, elapsedMs), state: &s)
         }
@@ -192,7 +263,7 @@ public struct ChessEngine: Sendable {
 
     /// Finds the legal action that moves `from`→`to` (UI tap-tap / drag). Prefers classic moves.
     public func resolveMove(_ s: MatchState, from: Square, to: Square, promotion: PieceKind? = nil) -> Action? {
-        let candidates = legalActions(s, for: s.sideToMove).filter {
+        let candidates = legalActions(s, for: s.sideToMove, includingOptionalMultiMoves: false).filter {
             if case .move(let m) = $0 { return m.from == from && m.to == to && m.promotion == promotion }
             return false
         }

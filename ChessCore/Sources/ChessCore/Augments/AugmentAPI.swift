@@ -266,6 +266,7 @@ public struct AugmentCatalog: Sendable {
     public static let standard = AugmentCatalog([
         ForwardMarch(), FlankGuard(), Sidestep(), Crossover(),
         BountyHunter(), SanctuaryTiles(), QuickCastling(), Reinforcements(),
+        TwinStep(),
         KnightlyMajesty(), RicochetBishops(),
         SixfoldCheck(), AscendedMonarch(),
     ])

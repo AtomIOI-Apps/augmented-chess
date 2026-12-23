@@ -20,6 +20,30 @@ public struct PendingPromotion: Equatable, Sendable {
 }
 
 /// A result that did not come from the rules engine (resignation, agreed draw).
+/// The two-Pawn input mode (Twin Step). Nothing moves on the board until the second step commits.
+public struct TwinStepInput: Equatable, Sendable {
+    /// The chosen first step, or nil while the player is still picking it.
+    public internal(set) var first: Move?
+    /// Every legal pair on the board the mode was opened on.
+    let pairs: [MultiMove]
+
+    /// Moves of the Pawn on `square` that can be the next step.
+    func steps(from square: Square) -> [Move] {
+        var out: [Move] = []
+        for pair in pairs where pair.steps.count == 2 {
+            let move: Move
+            if let first {
+                guard pair.steps[0] == first else { continue }
+                move = pair.steps[1]
+            } else {
+                move = pair.steps[0]
+            }
+            if move.from == square, !out.contains(move) { out.append(move) }
+        }
+        return out
+    }
+}
+
 public struct ManualOutcome: Equatable, Sendable {
     public let winner: PlayerColor?
     public let reason: EndReason
@@ -72,7 +96,8 @@ public final class MatchController {
 
     // MARK: Engine state
 
-    public private(set) var state: MatchState
+    /// Settable inside the module so tests can hand a match its augments.
+    public internal(set) var state: MatchState
     public private(set) var projection: MatchProjection
 
     // MARK: Input state
@@ -81,6 +106,8 @@ public final class MatchController {
     public private(set) var moveHints: [MoveHint] = []
     public private(set) var pendingPromotion: PendingPromotion?
     public private(set) var pendingConfirmMove: MoveHint?
+    /// Non-nil while the two-Pawn mode is on.
+    public private(set) var twinStep: TwinStepInput?
 
     // MARK: Animation
 
@@ -274,6 +301,44 @@ public final class MatchController {
         refreshProjection()
     }
 
+    // MARK: - Twin Step
+
+    /// The human to move holds an unspent Twin Step and has at least one legal pair.
+    public var twinStepAvailable: Bool {
+        isHumanTurn
+            && !engine.optionalMultiMoves(state, for: state.sideToMove, source: TwinStep.id, limit: 1).isEmpty
+    }
+
+    public func beginTwinStep() {
+        guard isHumanTurn, twinStep == nil else { return }
+        let pairs = engine.optionalMultiMoves(state, for: state.sideToMove, source: TwinStep.id)
+        guard !pairs.isEmpty else { return }
+        deselect()
+        twinStep = TwinStepInput(pairs: pairs)
+    }
+
+    public func cancelTwinStep() {
+        guard twinStep != nil else { return }
+        clearSelection()
+    }
+
+    private func twinStepHints(from square: Square) -> [MoveHint] {
+        guard let input = twinStep else { return [] }
+        let mover = state.sideToMove
+        return input.steps(from: square).map { move in
+            // The first tap's action is only a carrier for the step; `stage` never commits it.
+            let action: Action = input.first.map {
+                .multiMove(MultiMove(source: TwinStep.id, steps: [$0, move]))
+            } ?? .move(move)
+            // The second step may enter the square the first Pawn is still drawn on.
+            let isCapture = move.flag == .enPassant
+                || state.position[move.to].map { $0.color != mover } ?? false
+            return MoveHint(
+                action: action, to: move.to, origin: move.origin, isCapture: isCapture,
+                capturesKing: engine.capturesKing(move, in: state), promotion: move.promotion)
+        }
+    }
+
     // MARK: - Board input
 
     public func tapSquare(_ square: Square) {
@@ -294,18 +359,28 @@ public final class MatchController {
                 return
             }
             if square == from {
-                clearSelection()
+                deselect()
                 return
             }
         }
 
-        if let piece = state.position[square], piece.color == state.sideToMove {
-            selectedSquare = square
-            moveHints = engine.moveHints(state, from: square)
-        } else {
-            if selectedSquare != nil { rejectedTaps += 1 }
-            clearSelection()
+        // Tapping the first Pawn again takes its step back (a highlighted target wins above).
+        if let first = twinStep?.first, first.from == square {
+            deselect()
+            twinStep?.first = nil
+            return
         }
+
+        if let piece = state.position[square], piece.color == state.sideToMove {
+            let hints = twinStep == nil ? engine.moveHints(state, from: square) : twinStepHints(from: square)
+            if twinStep == nil || !hints.isEmpty {
+                selectedSquare = square
+                moveHints = hints
+                return
+            }
+        }
+        if selectedSquare != nil { rejectedTaps += 1 }
+        deselect()
     }
 
     public func choosePromotion(_ kind: PieceKind) {
@@ -459,7 +534,8 @@ public final class MatchController {
     /// Runs the bot search. Pure and `Sendable`, so callers can run it off the main actor.
     public nonisolated static func searchBotAction(_ request: BotSearchRequest) -> Action? {
         if let scenario = request.scenario,
-           let reply = scenario.reply(in: request.engine.legalActions(request.state, for: request.color)) {
+           let reply = scenario.reply(in: request.engine.legalActions(
+               request.state, for: request.color, includingOptionalMultiMoves: false)) {
             return reply
         }
         return BotPlayer(strength: request.strength, engine: request.engine)
@@ -561,7 +637,10 @@ public final class MatchController {
 
     /// Either plays the move or parks it until the player confirms.
     private func stage(_ hint: MoveHint) {
-        if settings.confirmMoves {
+        if twinStep != nil, case .move(let first) = hint.action {
+            deselect()
+            twinStep?.first = first
+        } else if settings.confirmMoves {
             pendingConfirmMove = hint
         } else {
             commitHuman(hint.action)
@@ -603,7 +682,13 @@ public final class MatchController {
         return true
     }
 
+    /// Drops all pending input, the two-Pawn mode included.
     private func clearSelection() {
+        twinStep = nil
+        deselect()
+    }
+
+    private func deselect() {
         selectedSquare = nil
         moveHints = []
         pendingPromotion = nil

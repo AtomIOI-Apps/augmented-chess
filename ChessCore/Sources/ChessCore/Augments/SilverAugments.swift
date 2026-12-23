@@ -1,4 +1,5 @@
-// Silver augments: Sidestep, Crossover, Bounty Hunter, Sanctuary Tiles, Quick Castling, Reinforcements.
+// Silver augments: Sidestep, Crossover, Bounty Hunter, Sanctuary Tiles, Quick Castling, Reinforcements,
+// Twin Step.
 
 /// Adds non-capturing 1-square steps onto empty, non-blocked squares.
 private func appendQuietSteps(
@@ -224,5 +225,39 @@ public struct Reinforcements: AugmentBehavior {
         state.position[target] = Piece(.pawn, owner, id: state.position.nextPieceID)
         state.position.nextPieceID += 1
         state.updateAugment(Self.id, owner: owner) { $0.counters[Self.waitingKey] = nil }
+    }
+}
+
+/// Silver — Once per match, move two different Pawns in one turn. Neither may capture the King.
+public struct TwinStep: AugmentBehavior {
+    public static let id: AugmentID = "twinStep"
+    public var definition = AugmentDefinition(
+        id: TwinStep.id, name: "Twin Step", tier: .silver, archetype: .tempoEconomy,
+        summary: "Once per match, move two different Pawns in one turn.",
+        badgeIcon: "shoeprints.fill")
+
+    public init() {}
+
+    public func onAcquire(owner: PlayerColor, state: inout MatchState, rng: inout DeterministicRNG) {
+        state.updateAugment(Self.id, owner: owner) { $0.usesRemaining = 1 }
+    }
+
+    public func multiMoveGrants(owner: PlayerColor, state: MatchState) -> [MultiMoveGrant] {
+        guard (state.owned(Self.id, by: owner)?.usesRemaining ?? 0) > 0 else { return [] }
+        let kingCapture = !state.rules.twinStepCannotCaptureKing
+        return [
+            MultiMoveGrant(
+                source: Self.id, steps: 2, pieceKinds: [.pawn], distinctPieces: true,
+                kingCaptureAllowed: [kingCapture, kingCapture])
+        ]
+    }
+
+    public func afterAction(_ action: Action, mover: PlayerColor, owner: PlayerColor, state: inout MatchState) {
+        guard mover == owner, case .multiMove(let mm) = action, mm.source == Self.id else { return }
+        state.updateAugment(Self.id, owner: owner) { $0.usesRemaining = 0 }
+    }
+
+    public func hudCounter(owner: PlayerColor, state: MatchState) -> String? {
+        (state.owned(Self.id, by: owner)?.usesRemaining ?? 0) > 0 ? "Ready" : "Used"
     }
 }
