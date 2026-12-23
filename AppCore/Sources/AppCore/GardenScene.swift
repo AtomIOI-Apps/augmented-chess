@@ -1,4 +1,7 @@
 import Foundation
+#if canImport(CoreGraphics)
+import CoreGraphics
+#endif
 
 // The chess garden behind the Play tab: camera path, projection and object placement.
 // Pure math in world units (x right, y up, z into the garden); the app only draws it.
@@ -253,7 +256,7 @@ public enum GardenScene {
 // MARK: - What one frame needs
 
 /// A prop as it appears on screen in one frame.
-public struct GardenSprite: Equatable, Sendable {
+public struct GardenSprite: Sendable {
     public let prop: GardenProp
     public let rect: CGRect
     /// Fades out just before the camera passes it.

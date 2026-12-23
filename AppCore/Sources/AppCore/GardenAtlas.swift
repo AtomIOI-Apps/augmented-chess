@@ -1,4 +1,7 @@
 import Foundation
+#if canImport(CoreGraphics)
+import CoreGraphics
+#endif
 
 /// How the path and the lawn are packed into the one image the floor shader can read
 /// (`garden-floor`), and how endless ground wraps onto it. `GardenFloor.metal` repeats
