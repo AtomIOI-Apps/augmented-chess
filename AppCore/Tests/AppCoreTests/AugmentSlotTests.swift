@@ -95,4 +95,18 @@ final class AugmentSlotTests: XCTestCase {
         c2.pickDraft(slot: 0)
         XCTAssertNil(c2.lastAutoPickedAugment)
     }
+
+    func testSlotNamesAreShortFormsOfFullNames() {
+        let all = AugmentLibrary.all
+        XCTAssertEqual(Set(all.map(\.slotName)).count, all.count, "slot names must stay unique")
+        for info in all {
+            XCTAssertFalse(info.slotName.isEmpty, info.id)
+            XCTAssertLessThanOrEqual(info.slotName.count, info.name.count, info.id)
+            if info.shortName == nil { XCTAssertEqual(info.slotName, info.name) }
+        }
+        XCTAssertEqual(AugmentLibrary.info("reinforcements")?.slotName, "Reinforce")
+        XCTAssertEqual(AugmentLibrary.info("necromancersToll")?.slotName, "Necro Toll")
+        XCTAssertEqual(AugmentLibrary.info("recombobulator")?.slotName, "Recombob")
+        XCTAssertEqual(AugmentLibrary.info("twinStep")?.slotName, "Twin Step")
+    }
 }

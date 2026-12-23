@@ -14,6 +14,10 @@ public struct AugmentInfo: Identifiable, Hashable, Sendable {
     public let rules: String
     /// "How it plays" explanation next to the diagram.
     public let howItPlays: String
+    /// Set only where a word of `name` is too wide for the in-match HUD slot.
+    public internal(set) var shortName: String? = nil
+    /// The name printed in the HUD slot. Everywhere else, and for VoiceOver, use `name`.
+    public var slotName: String { shortName ?? name }
     /// Draft stages (1-based) where this tier can be offered.
     public var stages: [Int] {
         switch tier {
@@ -101,7 +105,8 @@ public enum AugmentLibrary {
         AugmentInfo(id: "reinforcements", name: "Reinforcements", tier: .silver, archetype: .tempoEconomy,
                     cardText: "Gain 1 extra pawn on your 2nd rank.",
                     rules: "Gain 1 extra pawn on an empty square of your 2nd rank. If the rank is full, it arrives after your first turn that leaves a square free.",
-                    howItPlays: "Move a pawn forward and a fresh one fills the gap."),
+                    howItPlays: "Move a pawn forward and a fresh one fills the gap.",
+                    shortName: "Reinforce"),
         // Gold
         AugmentInfo(id: "knightlyMajesty", name: "Knightly Majesty", tier: .gold, archetype: .pieceEvolution,
                     cardText: "Queen permanently gains Knight movement.",
@@ -122,7 +127,8 @@ public enum AugmentLibrary {
         AugmentInfo(id: "necromancersToll", name: "Necromancer's Toll", tier: .gold, archetype: .captureTrigger,
                     cardText: "After 4 captures, raise a fallen piece.",
                     rules: "After capturing 4 enemy pieces, your most valuable fallen non-Queen piece returns to an empty square on your back rank.",
-                    howItPlays: "Trade actively: the fourth capture brings a Rook home."),
+                    howItPlays: "Trade actively: the fourth capture brings a Rook home.",
+                    shortName: "Necro Toll"),
         AugmentInfo(id: "vanguardSwap", name: "Vanguard Swap", tier: .gold, archetype: .tempoEconomy,
                     cardText: "Every 4 turns, swap two adjacent pieces.",
                     rules: "Every 4 turns you may spend your turn swapping two orthogonally adjacent friendly pieces.",
@@ -139,7 +145,8 @@ public enum AugmentLibrary {
         AugmentInfo(id: "recombobulator", name: "Recombobulator", tier: .prismatic, archetype: .riskReward,
                     cardText: "Minor pieces transform into stronger ones.",
                     rules: "Your Knights and Bishops immediately transform into random stronger pieces, and you gain a bonus Pawn.",
-                    howItPlays: "Roll the dice on your minors: Rooks are likely."),
+                    howItPlays: "Roll the dice on your minors: Rooks are likely.",
+                    shortName: "Recombob"),
         AugmentInfo(id: "doubleTime", name: "Double Time", tier: .prismatic, archetype: .tempoEconomy,
                     cardText: "Every 5th turn, move twice.",
                     rules: "Every 5th full turn you take two moves in a row. The first move can't capture the King.",

@@ -69,7 +69,7 @@ struct AugmentSlotsRow: View {
                 // A counter needs a third row: tighten so it fits the slot's height.
                 VStack(spacing: pill.counterText == nil ? 2 : 1) {
                     TierGem(tier: pill.tier, size: pill.counterText == nil ? 14 : 12)
-                    AugmentNameText(name: pill.name)
+                    AugmentNameText(name: AugmentLibrary.info(pill.id)?.slotName ?? pill.name)
                         .font(.system(size: 9, weight: .semibold))
                         .foregroundStyle(Palette.ink)
                         .padding(.horizontal, 2)
