@@ -48,7 +48,7 @@ public enum GardenFlight {
         return GardenCamera(
             x: sway,
             y: M.lerp(1.75, 4.6, M.smoothstep(0.55, 1, e)) + bob,
-            z: M.lerp(0, 19.3, go),
+            z: M.lerp(-1.6, 19.3, go),
             horizon: M.lerp(climbing, 0.13, M.smoothstep(0.6, 1, e)),
             roll: resting ? 0 : sin(e * .pi * 2) * 0.035,
             gate: M.smoothstep(0.02, 0.34, e))
@@ -148,12 +148,16 @@ public enum GardenScene {
     /// The gate's arch stands just behind the doors and is drawn over them.
     public static let archZ: Double = 7
     /// Each gate door is hinged at x = plus or minus this.
-    public static let gateHalfWidth: Double = 1.98
-    public static let gateHeight: Double = 4.2
+    public static let gateHalfWidth: Double = 1.68
+    public static let gateHeight: Double = 3.64
     public static let tableZ: Double = 24
     /// Height of the chess table's playing surface.
-    public static let tableTop: Double = 1.02
+    public static let tableTop: Double = 0.94
     public static let tableSquare: Double = 0.36
+    /// The slab around the board: centred on x = 0, from the front edge to the back edge.
+    public static let tableHalfWidth: Double = 1.96
+    public static let tableFront: Double = tableZ - 0.45
+    public static let tableBack: Double = tableZ + 3.4
 
     /// `nil` when the point is behind the camera or too close to it.
     public static func project(x: Double, y: Double, z: Double,
@@ -203,40 +207,128 @@ public enum GardenScene {
             list.append(GardenProp(sprite: "garden-" + sprite, x: x, z: z, w: w, h: h))
         }
 
-        add("trees", 0, 37, 46, 15)
+        add("trees", 0, 37, 64, 10.6)
 
         // The two topiary rows down the path, with hedges behind them.
-        let left = ["pawn", "knight", "rook", "bishop", "king", "pawn", "knight"]
+        let left = ["pawn", "knight", "rook", "queen", "king", "pawn", "knight"]
         let right = ["pawn", "bishop", "king", "knight", "rook", "bishop", "pawn"]
         for i in 0..<left.count {
             let z = 9.5 + Double(i) * 2.6
             let far = z > 15 ? "2" : ""  // hazier copy
             add(left[i] + far, -2.75, z, 1.7, 2.9)
             add(right[i] + far, 2.75, z + 0.6, 1.7, 2.9)
-            add("hedge" + far, -6.1, z + 1, 5.4, 2.5)
-            add("hedge" + far, 6.1, z + 1.2, 5.4, 2.5)
+            add("hedge" + far, -7.4, z + 1, 8, 2.2)
+            add("hedge" + far, 7.4, z + 1.2, 8, 2.2)
         }
 
-        add("hedge", -6.3, 7.2, 5.8, 2.9)
-        add("hedge", 6.3, 7.2, 5.8, 2.9)
-        add("arch", 0, archZ, 6.2, 6.2)
-        add("arch2", 0, 17.4, 6.2, 6.2)
-        add("hedge2", 0, 31.5, 9.5, 3.3)
-        add("hedge2", -8.8, 31.4, 9.5, 3.3)
-        add("hedge2", 8.8, 31.4, 9.5, 3.3)
+        add("hedge", -7.1, 7.2, 9, 2.45)
+        add("hedge", 7.1, 7.2, 9, 2.45)
+        add("arch", 0, archZ, 5.5, 6.17)
+        add("arch2", 0, 17.4, 5.5, 6.17)
+        add("hedge2", 0, 31.5, 11, 3)
+        add("hedge2", -10.6, 31.4, 11, 3)
+        add("hedge2", 10.6, 31.4, 11, 3)
         add("knight2", -1.5, 30.6, 1.7, 2.9)
-        add("knight2", 1.5, 30.6, 1.7, 2.9)
-        add("knight", -1.27, 4.7, 1.0, 1.7)
-        add("king", 1.27, 4.7, 1.0, 1.7)
+        add("queen2", 1.5, 30.6, 1.7, 2.9)
+        add("knight", -1.74, 5.2, 1.2, 2.04)
+        add("king", 1.74, 5.2, 1.2, 2.04)
 
-        for z in stride(from: 5.6, to: 30, by: 1.55) {
-            add("border", -2.25, z, 1.0, 0.62)
-            add("border", 2.25, z, 1.0, 0.62)
+        // Flower borders: along the hedges, then along the path.
+        for z in stride(from: 1.4, to: 30, by: 1.9) {
+            add("border", -3.15, z, 1.5, 0.6)
+            add("border", 3.15, z, 1.5, 0.6)
+        }
+        for z in stride(from: 1.9, to: 30, by: 1.55) {
+            add("border", -2.05, z, 1.26, 0.5)
+            add("border", 2.05, z, 1.26, 0.5)
         }
 
         // Ties keep the order above.
         return list.enumerated()
             .sorted { $0.element.z != $1.element.z ? $0.element.z > $1.element.z : $0.offset < $1.offset }
             .map(\.element)
+    }
+}
+
+// MARK: - What one frame needs
+
+/// A prop as it appears on screen in one frame.
+public struct GardenSprite: Equatable, Sendable {
+    public let prop: GardenProp
+    public let rect: CGRect
+    /// Fades out just before the camera passes it.
+    public let opacity: Double
+}
+
+extension GardenScene {
+    /// The props that touch the screen in this frame, far to near.
+    public static func visibleProps(camera: GardenCamera, size: CGSize) -> [GardenSprite] {
+        let width = Double(size.width), height = Double(size.height)
+        let f = focalLength * height / referenceHeight
+        return props.compactMap { prop in
+            guard let top = project(x: prop.x, y: prop.h, z: prop.z, camera: camera, size: size) else { return nil }
+            let opacity = GardenMath.clamp((top.depth - minimumDepth) / 0.7)
+            let k = f / top.depth
+            let w = prop.w * k, h = prop.h * k
+            let x = top.x - w / 2
+            // The margin covers the camera roll.
+            guard opacity > 0, x < width + 60, x + w > -60, top.y < height + 60, top.y + h > -60 else { return nil }
+            return GardenSprite(prop: prop, rect: CGRect(x: x, y: top.y, width: w, height: h), opacity: opacity)
+        }
+    }
+
+    /// The table is skipped behind the closed gate and fades in while the gate opens.
+    public static func tableOpacity(camera: GardenCamera) -> Double {
+        guard tableZ - camera.z >= 0.4 else { return 0 }
+        return GardenMath.smoothstep(0, 0.25, camera.gate)
+    }
+
+    /// The set-up board, back rank to front rank. Standing at `tableTop`; `h` includes the empty
+    /// space above the shorter pieces, because every piece image has the same shape.
+    public static let tablePieces: [GardenProp] = {
+        let backRank = ["rook", "knight", "bishop", "queen", "king", "bishop", "knight", "rook"]
+        var list: [GardenProp] = []
+        for row in [7, 6, 1, 0] {
+            let side = row > 3 ? "dark" : "light"
+            for column in 0..<8 {
+                let isPawn = row == 1 || row == 6
+                let kind = isPawn ? "pawn" : backRank[column]
+                let w = isPawn ? 0.29 : 0.36
+                list.append(GardenProp(sprite: "garden-board-\(kind)-\(side)",
+                                       x: (Double(column) - 3.5) * tableSquare,
+                                       z: tableZ + (Double(row) + 0.4) * tableSquare,
+                                       w: w, h: w * 1.7))
+            }
+        }
+        return list
+    }()
+
+    // MARK: Camera roll
+
+    /// Where a point of the level picture lands on screen once the camera roll and the
+    /// overscan are applied.
+    public static func rolled(x: Double, y: Double, roll: Double, size: CGSize) -> (x: Double, y: Double) {
+        let cx = Double(size.width) / 2, cy = Double(size.height) / 2
+        let dx = (x - cx) * overscan, dy = (y - cy) * overscan
+        return (cx + dx * cos(roll) - dy * sin(roll), cy + dx * sin(roll) + dy * cos(roll))
+    }
+
+    /// The inverse of `rolled`. The floor and table shaders do the same for every pixel.
+    public static func unrolled(x: Double, y: Double, roll: Double, size: CGSize) -> (x: Double, y: Double) {
+        let cx = Double(size.width) / 2, cy = Double(size.height) / 2
+        let dx = (x - cx) / overscan, dy = (y - cy) / overscan
+        return (cx + dx * cos(roll) + dy * sin(roll), cy - dx * sin(roll) + dy * cos(roll))
+    }
+
+    /// The point at height `y` in the garden seen at a point of the level picture below the
+    /// horizon. The inverse of `project`.
+    public static func surfacePoint(screenX: Double, screenY: Double, y: Double,
+                                    camera: GardenCamera, size: CGSize) -> (x: Double, z: Double)? {
+        let width = Double(size.width), height = Double(size.height)
+        let f = focalLength * height / referenceHeight
+        let below = screenY - camera.horizon * height
+        guard below > 0, camera.y > y else { return nil }
+        let depth = f * (camera.y - y) / below
+        return (camera.x + (screenX - width / 2) * depth / f, camera.z + depth)
     }
 }

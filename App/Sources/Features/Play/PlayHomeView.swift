@@ -6,6 +6,9 @@ import ChessCore
 /// The chess garden fills the screen; the controls dock above the tab bar.
 struct PlayHomeView: View {
     @Environment(AppStore.self) private var store
+    /// Space between the Play button and the tab bar.
+    private static let playButtonGap: CGFloat = 11
+
     @State private var editing: GameMode?
     @State private var pending: MatchSetup?
     @State private var starting: MatchSetup?
@@ -42,6 +45,7 @@ struct PlayHomeView: View {
             playButton(profile)
                 .entrance(3)
         }
+        .background(alignment: .bottom) { calmGround }
         .background {
             GardenSceneView(flightStart: nil, paused: gardenPaused)
                 .ignoresSafeArea()
@@ -129,7 +133,24 @@ struct PlayHomeView: View {
             .matchedTransitionSource(id: "match", in: zoom)
             .accessibilityIdentifier("playButton")
             .padding(.horizontal, 14)
-            .padding(.bottom, 11)
+            .padding(.bottom, Self.playButtonGap)
+    }
+
+    /// Quiets the garden from just below the Play button to the screen edge, so the tiles do not
+    /// show through the glass tab bar. Lies over the garden, behind the controls.
+    private var calmGround: some View {
+        let tone = Color(hex: 0xECEEDF)
+        let fade = Gradient(stops: [
+            .init(color: tone.opacity(0), location: 0),
+            .init(color: tone.opacity(0.7), location: 0.12),
+            .init(color: tone.opacity(0.95), location: 0.28),
+            .init(color: tone, location: 1),
+        ])
+        return LinearGradient(gradient: fade, startPoint: .top, endPoint: .bottom)
+            .ignoresSafeArea(edges: .bottom)
+            .frame(height: Self.playButtonGap)
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
     }
 
     /// The one-tap path: build the remembered setup for the selected mode and go.

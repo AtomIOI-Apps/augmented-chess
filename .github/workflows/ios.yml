@@ -61,6 +61,8 @@ jobs:
         run: |
           command -v xcodegen || brew install xcodegen
           command -v xcbeautify || brew install xcbeautify
+          # Xcode 26 ships the Metal compiler as a separate component; some runners lack it.
+          xcrun metal --version >/dev/null 2>&1 || xcodebuild -downloadComponent MetalToolchain
           xcodebuild -version
 
       - name: ChessCore unit tests
@@ -164,6 +166,8 @@ jobs:
         run: |
           command -v xcodegen || brew install xcodegen
           command -v xcbeautify || brew install xcbeautify
+          # Xcode 26 ships the Metal compiler as a separate component; some runners lack it.
+          xcrun metal --version >/dev/null 2>&1 || xcodebuild -downloadComponent MetalToolchain
 
       - name: Generate Xcode project
         run: xcodegen generate

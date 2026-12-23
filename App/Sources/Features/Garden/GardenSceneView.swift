@@ -3,7 +3,7 @@ import AppCore
 
 /// The chess garden behind the Play tab: a closed gate at rest, drifting petals and a slight sway.
 /// The math lives in `GardenScene` (AppCore); this view only draws it. Sprites are the
-/// `garden-` images in the asset catalog.
+/// `garden-` images in the asset catalog; ground and table top are Metal fills (`GardenFloor.metal`).
 struct GardenSceneView: View {
     /// When the flight through the gate began, or `nil` at rest.
     let flightStart: Date?
@@ -15,7 +15,9 @@ struct GardenSceneView: View {
     @State private var clock = GardenClock()
 
     var body: some View {
-        TimelineView(.animation(minimumInterval: 1.0 / 60, paused: paused || reduceMotion)) { timeline in
+        // At rest only petals and a slow sway move: half the frame rate is enough.
+        let interval: TimeInterval = flightStart == nil ? 1.0 / 30 : 1.0 / 60
+        TimelineView(.animation(minimumInterval: interval, paused: paused || reduceMotion)) { timeline in
             canvas(at: timeline.date)
         }
         .onChange(of: paused, initial: true) { _, isPaused in clock.setPaused(isPaused, at: Date()) }
@@ -58,26 +60,31 @@ private struct GardenClock {
     }
 }
 
-/// A point in the garden.
-private struct Spot {
-    let x: Double
-    let y: Double
-    let z: Double
-
-    init(_ x: Double, _ y: Double, _ z: Double) {
-        self.x = x
-        self.y = y
-        self.z = z
-    }
-}
-
 /// Draws one frame. Contexts are passed by value, so opacity, clips and transforms never leak.
 private struct GardenPainter {
     typealias Sprites = [String: GraphicsContext.ResolvedImage]
 
     private static let doorSprite = "garden-door"
-    private static let spriteNames = Set(GardenScene.props.map(\.sprite)).union([doorSprite])
-    private static let haze = (r: 238.0, g: 226.0, b: 192.0)
+    private static let apronSprite = "garden-apron"
+    private static let leftLegSprite = "garden-legL"
+    private static let rightLegSprite = "garden-legR"
+    private static let tableSprites: Set<String> =
+        Set(GardenScene.tablePieces.map(\.sprite)).union([apronSprite, leftLegSprite, rightLegSprite])
+
+    private static let dappleShade = softShade(0x34482C, 0.05)
+    private static let tableShade = softShade(0x28341E, 0.5)
+    private static let tableCoreShade = softShade(0x22281A, 0.62)
+    private static let legShade = softShade(0x222C1A, 0.6)
+    private static let pieceShade = softShade(0x322E1C, 0.6)
+
+    /// Strongest in the middle, gone at the edge.
+    private static func softShade(_ hex: UInt32, _ strength: Double) -> Gradient {
+        Gradient(stops: [
+            .init(color: Color(hex: hex, opacity: strength), location: 0),
+            .init(color: Color(hex: hex, opacity: strength * 0.5), location: 0.5),
+            .init(color: Color(hex: hex, opacity: 0), location: 1),
+        ])
+    }
 
     let size: CGSize
     let flight: TimeInterval?
@@ -105,8 +112,16 @@ private struct GardenPainter {
     }
 
     func paint(_ screen: GraphicsContext) {
+        let props: [GardenSprite] = GardenScene.visibleProps(camera: camera, size: size)
+        let tableOpacity: Double = showsTable ? GardenScene.tableOpacity(camera: camera) : 0
+        let doorsVisible: Bool = GardenScene.gateZ - camera.z >= 0.2
+
+        // Each image once per frame, and only those this frame draws.
+        var names = Set(props.map(\.prop.sprite))
+        if doorsVisible { names.insert(Self.doorSprite) }
+        if tableOpacity > 0 { names.formUnion(Self.tableSprites) }
         var sprites = Sprites()
-        for name in Self.spriteNames {
+        for name in names {
             sprites[name] = screen.resolve(Image(name))
         }
 
@@ -117,7 +132,29 @@ private struct GardenPainter {
         scene.translateBy(x: -width / 2, y: -height / 2)
 
         sky(scene)
-        standing(scene, sprites)
+        ground(screen)
+        shade(scene)
+
+        // Standing objects, far to near.
+        var tableDrawn = tableOpacity <= 0
+        var doorsDrawn = !doorsVisible
+        for item in props {
+            if !tableDrawn && item.prop.z < GardenScene.tableZ {
+                table(screen: screen, scene: scene, sprites, opacity: tableOpacity)
+                tableDrawn = true
+            }
+            if !doorsDrawn && item.prop.z <= GardenScene.archZ {
+                doors(scene, sprites)
+                doorsDrawn = true
+            }
+            guard let image = sprites[item.prop.sprite] else { continue }
+            var faded = scene
+            faded.opacity = item.opacity
+            faded.draw(image, in: item.rect)
+        }
+        if !tableDrawn { table(screen: screen, scene: scene, sprites, opacity: tableOpacity) }
+        if !doorsDrawn { doors(scene, sprites) }
+
         petals(scene)
 
         statusScrim(screen)
@@ -146,96 +183,87 @@ private struct GardenPainter {
                                                 startRadius: 5 * unit, endRadius: 300 * unit))
     }
 
-    private func ground(_ context: GraphicsContext) {
-        let lawn = Gradient(stops: [
-            .init(color: Color(hex: 0xDCD7AB), location: 0),
-            .init(color: Color(hex: 0xB2BD84), location: 0.12),
-            .init(color: Color(hex: 0x8BA468), location: 0.45),
-            .init(color: Color(hex: 0x6A8A54), location: 1),
+    /// Path and lawn in one fill. The shader wants the canvas' own space, so this takes the
+    /// context without the camera roll; the filled area is rolled instead.
+    private func ground(_ screen: GraphicsContext) {
+        let area: Path = rolledArea([
+            CGPoint(x: -60, y: horizon), CGPoint(x: width + 60, y: horizon),
+            CGPoint(x: width + 60, y: height + 60), CGPoint(x: -60, y: height + 60),
         ])
-        context.fill(Path(CGRect(x: -60, y: horizon, width: width + 120, height: height * 1.6)),
-                     with: .linearGradient(lawn, startPoint: CGPoint(x: 0, y: horizon),
-                                           endPoint: CGPoint(x: 0, y: horizon + height * 0.75)))
-        // The tiled path, far to near.
-        let near = camera.z + GardenScene.minimumDepth + 0.001
-        for row in stride(from: 31, through: 0, by: -1) {
-            let b = Double(row + 1)
-            if b <= near { continue }
-            let a = max(Double(row), near)
-            let k = GardenMath.clamp((Double(row) - camera.z) / 30) * 0.75
-            quad(context, Spot(-1.95, 0, b), Spot(1.95, 0, b), Spot(1.95, 0, a), Spot(-1.95, 0, a),
-                 hazed(190, 170, 130, k))
-            for i in 0..<4 {
-                let x = -1.8 + Double(i) * 0.9
-                let color = (i + row) % 2 == 1 ? hazed(244, 232, 204, k) : hazed(126, 152, 124, k)
-                quad(context, Spot(x + 0.02, 0, b), Spot(x + 0.88, 0, b),
-                     Spot(x + 0.88, 0, a), Spot(x + 0.02, 0, a), color)
-            }
+        let floor: Shader = ShaderLibrary.gardenFloor(
+            .image(Image("garden-floor")),
+            cameraArgument, viewArgument(screen), lensArgument,
+            tileArgument(GardenAtlas.path), tileArgument(GardenAtlas.lawn),
+            .float2(GardenAtlas.width, GardenAtlas.height))
+        screen.fill(area, with: .shader(floor))
+    }
+
+    private var cameraArgument: Shader.Argument {
+        .float4(camera.x, camera.y, camera.z, focal)
+    }
+
+    private func viewArgument(_ screen: GraphicsContext) -> Shader.Argument {
+        let pixels: Double = GardenScene.overscan * max(1, Double(screen.environment.displayScale))
+        return .float4(width, height, horizon, 1 / pixels)
+    }
+
+    private var lensArgument: Shader.Argument {
+        let roll: Double = camera.roll
+        let unused: Double = 0
+        return .float4(cos(roll), sin(roll), GardenScene.overscan, unused)
+    }
+
+    private func tileArgument(_ tile: GardenAtlas.Tile) -> Shader.Argument {
+        .float4(tile.x, tile.y, tile.width, tile.height)
+    }
+
+    /// Corners given in the level picture, as a shape in the canvas' own space.
+    private func rolledArea(_ corners: [CGPoint]) -> Path {
+        let points: [CGPoint] = corners.map { corner in
+            let at = GardenScene.rolled(x: Double(corner.x), y: Double(corner.y), roll: camera.roll, size: size)
+            return CGPoint(x: at.x, y: at.y)
         }
+        var path = Path()
+        path.addLines(points)
+        path.closeSubpath()
+        return path
     }
 
     /// Tree dapples on the ground, then a contact shadow under everything that stands on it.
     private func shade(_ context: GraphicsContext) {
-        let dapple = Color(hex: 0x34482C, opacity: 0.07)
         for patch in GardenScene.dapples {
             guard let p = project(patch.x, 0, patch.z), p.depth >= 0.6 else { continue }
-            let rx = patch.radius * focal / p.depth
-            ellipse(context, p.x, p.y, rx, rx * camera.y / p.depth * 0.9, dapple)
+            let rx: Double = patch.radius * focal / p.depth * 1.7
+            soft(context, p.x, p.y, rx, rx * camera.y / p.depth * 0.9, Self.dappleShade)
         }
         let contact = Color(hex: 0x283824, opacity: 0.15)
         for prop in GardenScene.props where prop.z <= 40 {
             guard let p = project(prop.x, 0, prop.z), p.depth >= 0.6 else { continue }
-            let k = focal / p.depth
-            let flat = camera.y / p.depth * 0.6
-            if prop.w > 6 {
-                // Arches and the far hedge touch the ground at their two ends.
+            let k: Double = focal / p.depth
+            let flat: Double = camera.y / p.depth * 0.6
+            if prop.sprite.hasPrefix("garden-arch") {
+                // An arch touches the ground at its two pillars.
                 for side in [-1.0, 1.0] {
-                    guard let foot = project(prop.x + side * 2.1, 0, prop.z) else { continue }
+                    guard let foot = project(prop.x + side * 2.2, 0, prop.z) else { continue }
                     ellipse(context, foot.x, foot.y, 0.62 * k, 0.62 * k * flat, contact)
                 }
             } else {
-                ellipse(context, p.x + 0.08 * k, p.y, prop.w * 0.5 * k, prop.w * 0.5 * k * flat, contact)
+                let rx: Double = prop.w * 0.5 * k
+                guard p.x + rx > -60, p.x - rx < width + 60 else { continue }
+                ellipse(context, p.x + 0.08 * k, p.y, rx, rx * flat, contact)
             }
         }
     }
 
-    // MARK: - Standing objects
-
-    private func standing(_ context: GraphicsContext, _ sprites: Sprites) {
-        var groundDrawn = false
-        var tableDrawn = !showsTable
-        var doorsDrawn = false
-        for prop in GardenScene.props {
-            if !groundDrawn && prop.z < 50 {
-                ground(context)
-                shade(context)
-                groundDrawn = true
-            }
-            if !tableDrawn && prop.z < GardenScene.tableZ {
-                table(context)
-                tableDrawn = true
-            }
-            if !doorsDrawn && prop.z <= GardenScene.archZ {
-                if let door = sprites[Self.doorSprite] { doors(context, door) }
-                doorsDrawn = true
-            }
-            guard let top = project(prop.x, prop.h, prop.z), let image = sprites[prop.sprite] else { continue }
-            let k = focal / top.depth
-            let rect = CGRect(x: top.x - prop.w * k / 2, y: top.y, width: prop.w * k, height: prop.h * k)
-            guard rect.maxX > -60, rect.minX < size.width + 60 else { continue }
-            var faded = context
-            faded.opacity = GardenMath.clamp((top.depth - GardenScene.minimumDepth) / 0.7)
-            faded.draw(image, in: rect)
-        }
-    }
+    // MARK: - Gate
 
     /// Both doors swing away from the viewer, drawn in vertical strips. The right door is the
     /// left one mirrored strip by strip, which keeps the scrollwork smooth.
-    private func doors(_ context: GraphicsContext, _ door: GraphicsContext.ResolvedImage) {
-        guard GardenScene.gateZ - camera.z >= 0.2 else { return }
+    private func doors(_ context: GraphicsContext, _ sprites: Sprites) {
+        guard let door = sprites[Self.doorSprite] else { return }
         let half = GardenScene.gateHalfWidth
         let angle = camera.gate * 1.75
-        let strips = 36
+        let strips = camera.gate > 0 ? 36 : 1  // a closed door is flat
         for side in [-1.0, 1.0] {
             for i in 0..<strips {
                 let u = Double(i) / Double(strips)
@@ -263,58 +291,68 @@ private struct GardenPainter {
 
     // MARK: - Chess table
 
-    private func table(_ context: GraphicsContext) {
-        let z0 = GardenScene.tableZ
-        let s = GardenScene.tableSquare
-        let y = GardenScene.tableTop
-        let left = -4 * s
-        guard z0 - camera.z >= 0.4 else { return }
+    private func table(screen: GraphicsContext, scene: GraphicsContext, _ sprites: Sprites, opacity: Double) {
+        var context = scene
+        context.opacity = opacity
+        let front: Double = GardenScene.tableFront
+        let back: Double = GardenScene.tableBack
+        let top: Double = GardenScene.tableTop
 
-        quad(context, Spot(-1.9, 0.9, z0 + 3.4), Spot(1.9, 0.9, z0 + 3.4),
-             Spot(1.9, 0.9, z0 - 0.45), Spot(-1.9, 0.9, z0 - 0.45), Color(hex: 0xCDB88E))
-        quad(context, Spot(-1.9, 0.9, z0 - 0.45), Spot(1.9, 0.9, z0 - 0.45),
-             Spot(1.9, 0.72, z0 - 0.45), Spot(-1.9, 0.72, z0 - 0.45), Color(hex: 0xA8926A))
-        for side in [-1.0, 1.0] {
-            let x: Double = side * 1.55
-            quad(context, Spot(x - 0.28, 0.72, z0 - 0.4), Spot(x + 0.28, 0.72, z0 - 0.4),
-                 Spot(x + 0.34, 0, z0 - 0.4), Spot(x - 0.34, 0, z0 - 0.4), Color(hex: 0xC2AD84))
-        }
-        let back: Double = z0 + 8 * s + 0.12
-        quad(context, Spot(left - 0.12, y, back), Spot(-left + 0.12, y, back),
-             Spot(-left + 0.12, y, z0 - 0.12), Spot(left - 0.12, y, z0 - 0.12), Color(hex: 0xC49A47))
+        groundShade(context, 0, 0.25, GardenScene.tableZ + 1, 2.7, 0.75, Self.tableShade)
+        groundShade(context, 0, 0, GardenScene.tableZ + 1.4, 2.3, 0.8, Self.tableCoreShade)
 
-        for row in stride(from: 7, through: 0, by: -1) {
-            for column in 0..<8 {
-                let x: Double = left + Double(column) * s
-                let z: Double = z0 + Double(row) * s
-                let color = (row + column) % 2 == 1 ? Color(hex: 0xF5EAD0) : Color(hex: 0x7E9C80)
-                quad(context, Spot(x, y, z + s), Spot(x + s, y, z + s),
-                     Spot(x + s, y, z), Spot(x, y, z), color)
-            }
+        // Legs, back to front.
+        leg(context, sprites, side: -1, z: back - 0.3, shaded: true)
+        leg(context, sprites, side: 1, z: back - 0.3, shaded: true)
+        leg(context, sprites, side: 0, z: GardenScene.tableZ + 1.3, shaded: true)
+        leg(context, sprites, side: -1, z: front + 0.12, shaded: false)
+        leg(context, sprites, side: 1, z: front + 0.12, shaded: false)
+
+        let halfWidth: Double = GardenScene.tableHalfWidth
+        guard let left = project(-halfWidth, top, front), let right = project(halfWidth, top, front),
+              let farLeft = project(-halfWidth, top, back), let farRight = project(halfWidth, top, back)
+        else { return }
+        if let apron = sprites[Self.apronSprite] {
+            let k: Double = focal / left.depth
+            context.draw(apron, in: CGRect(x: left.x, y: left.y, width: right.x - left.x, height: 0.2 * k))
         }
-        pieces(context)
+
+        var flat = screen
+        flat.opacity = opacity
+        let area: Path = rolledArea([
+            CGPoint(x: farLeft.x, y: farLeft.y), CGPoint(x: farRight.x, y: farRight.y),
+            CGPoint(x: right.x, y: right.y), CGPoint(x: left.x, y: left.y),
+        ])
+        let surface: Shader = ShaderLibrary.gardenTableTop(
+            .image(Image("garden-table")),
+            cameraArgument, viewArgument(screen), lensArgument,
+            .float4(halfWidth, top, front, back))
+        flat.fill(area, with: .shader(surface))
+
+        for piece in GardenScene.tablePieces {
+            guard let p = project(piece.x, top, piece.z), let image = sprites[piece.sprite] else { continue }
+            let k: Double = focal / p.depth
+            let w: Double = piece.w * k
+            let h: Double = piece.h * k
+            soft(context, p.x + w * 0.14, p.y, w * 0.55, w * 0.3, Self.pieceShade)
+            context.draw(image, in: CGRect(x: p.x - w / 2, y: p.y - h + w * 0.1, width: w, height: h))
+        }
     }
 
-    private func pieces(_ context: GraphicsContext) {
-        let s = GardenScene.tableSquare
-        for row in [7, 6, 1, 0] {
-            for column in 0..<8 {
-                let kind: GardenPiece = row == 1 || row == 6 ? .pawn : GardenPiece.backRank[column]
-                let x: Double = (Double(column) + 0.5 - 4) * s
-                let z: Double = GardenScene.tableZ + (Double(row) + 0.4) * s
-                guard let p = project(x, GardenScene.tableTop, z) else { continue }
-                let w = (kind == .pawn ? 0.3 : 0.38) * focal / p.depth
-                var piece = context
-                piece.translateBy(x: p.x - w / 2, y: p.y - w * 1.31)
-                piece.scaleBy(x: w / 200, y: w / 200)
-                let dark = row > 3
-                let outline = Color(hex: dark ? 0x22362A : 0xB79C66)
-                let body = Color(hex: dark ? 0x3D5A47 : 0xFFF6E2)
-                let parts = kind.parts
-                for part in parts { piece.stroke(part, with: .color(outline), lineWidth: 7) }
-                for part in parts { piece.fill(part, with: .color(body)) }
-            }
+    /// `side` is -1 or 1 for a corner leg and 0 for the middle one.
+    private func leg(_ context: GraphicsContext, _ sprites: Sprites, side: Double, z: Double, shaded: Bool) {
+        let x: Double = side * 1.42
+        guard let image = sprites[side < 0 ? Self.leftLegSprite : Self.rightLegSprite],
+              let top = project(x, 0.8, z) else { return }
+        groundShade(context, x, 0.1, z, 0.75, 0.7, Self.legShade)
+        let k: Double = focal / top.depth
+        let w: Double = 0.95 * k
+        var drawing = context
+        if shaded {
+            // Under the slab.
+            drawing.addFilter(.colorMultiply(Color(.sRGB, red: 0.85, green: 0.84, blue: 0.82)))
         }
+        drawing.draw(image, in: CGRect(x: top.x - w / 2, y: top.y, width: w, height: 0.8 * k))
     }
 
     // MARK: - Air and light
@@ -362,29 +400,29 @@ private struct GardenPainter {
 
     // MARK: - Shapes
 
-    /// A flat four-cornered face; skipped if any corner is behind the camera.
-    private func quad(_ context: GraphicsContext, _ a: Spot, _ b: Spot, _ c: Spot, _ d: Spot, _ color: Color) {
-        var path = Path()
-        for (index, spot) in [a, b, c, d].enumerated() {
-            guard let p = project(spot.x, spot.y, spot.z) else { return }
-            let point = CGPoint(x: p.x, y: p.y)
-            if index == 0 { path.move(to: point) } else { path.addLine(to: point) }
-        }
-        path.closeSubpath()
-        context.fill(path, with: .color(color))
+    /// A soft round shadow lying on the ground, `radius` in world units, moved right by `shift`.
+    private func groundShade(_ context: GraphicsContext, _ x: Double, _ shift: Double, _ z: Double,
+                             _ radius: Double, _ flatness: Double, _ shade: Gradient) {
+        guard let p = project(x, 0, z), p.depth >= 0.6 else { return }
+        let rx: Double = radius * focal / p.depth
+        let dx: Double = shift * focal / p.depth
+        soft(context, p.x + dx, p.y, rx, rx * camera.y / p.depth * flatness, shade)
+    }
+
+    private func soft(_ context: GraphicsContext, _ x: Double, _ y: Double,
+                      _ rx: Double, _ ry: Double, _ shade: Gradient) {
+        guard rx > 0, ry > 0, x + rx > -60, x - rx < width + 60, y - ry < height + 60 else { return }
+        let radius: Double = 32
+        var blob = context
+        blob.translateBy(x: x, y: y)
+        blob.scaleBy(x: rx / radius, y: ry / radius)
+        blob.fill(Path(CGRect(x: -radius, y: -radius, width: 2 * radius, height: 2 * radius)),
+                  with: .radialGradient(shade, center: .zero, startRadius: 0, endRadius: radius))
     }
 
     private func ellipse(_ context: GraphicsContext, _ x: Double, _ y: Double,
                          _ rx: Double, _ ry: Double, _ color: Color) {
         context.fill(Path(ellipseIn: CGRect(x: x - rx, y: y - ry, width: rx * 2, height: ry * 2)),
                      with: .color(color))
-    }
-
-    /// A ground colour that fades into the horizon haze with distance.
-    private func hazed(_ r: Double, _ g: Double, _ b: Double, _ k: Double) -> Color {
-        Color(.sRGB,
-              red: GardenMath.lerp(r, Self.haze.r, k) / 255,
-              green: GardenMath.lerp(g, Self.haze.g, k) / 255,
-              blue: GardenMath.lerp(b, Self.haze.b, k) / 255)
     }
 }
