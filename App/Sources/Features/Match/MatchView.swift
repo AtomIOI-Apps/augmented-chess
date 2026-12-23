@@ -126,7 +126,9 @@ struct MatchView: View {
         .onAppear {
             FlowTiming.markAppear()
             if controller == nil {
-                controller = MatchController(setup: setup, settings: store.profile.settings)
+                controller = FlowTiming.measure(.matchInit) {
+                    MatchController(setup: setup, settings: store.profile.settings)
+                }
             }
         }
         .task(id: controller?.setup.id) {

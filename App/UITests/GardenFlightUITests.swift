@@ -85,6 +85,11 @@ final class GardenFlightUITests: XCTestCase {
         let gap = value("gap", in: report).map(String.init) ?? "none"
         let frames = value("frames", in: report).map(String.init) ?? "none"
         shot("\(name)-playable=\(playable)_card=\(card)_gap=\(gap)_frames=\(frames)")
+        // Everything else in the report (phases and main-thread stalls), in names of a safe length.
+        for (index, start) in stride(from: 0, to: report.count, by: 5).enumerated() {
+            let part = report[start..<min(start + 5, report.count)].joined(separator: "_")
+            shot("\(name)-report-\(index + 1)-\(part)")
+        }
     }
 
     func testFlightLandsOnTheCardThenTheMatch() {

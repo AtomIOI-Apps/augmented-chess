@@ -42,7 +42,7 @@ struct GardenSceneView: View {
         let table = showsTable
         return Canvas(opaque: true) { context, size in
             let painter = GardenPainter(size: size, flight: flight, idle: idle, showsTable: table)
-            painter.paint(context)
+            FlowTiming.measure(.gardenPaint) { painter.paint(context) }
         }
     }
 }
@@ -152,8 +152,10 @@ private struct GardenPainter {
         if doorsVisible { names.insert(Self.doorSprite) }
         if tableOpacity > 0 { names.formUnion(Self.tableSprites) }
         var sprites = Sprites()
-        for name in names {
-            sprites[name] = screen.resolve(Image(name))
+        FlowTiming.measure(.gardenResolve) {
+            for name in names {
+                sprites[name] = screen.resolve(Image(name))
+            }
         }
 
         var scene = screen

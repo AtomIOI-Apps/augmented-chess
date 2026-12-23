@@ -13,6 +13,8 @@ enum FlowPhase: String, Sendable {
     case sceneInit, build, material, lights, frame, squares, labels
     // First sync: `spawn` nests inside `sync`; `clone` and `tint` are per-piece sums inside `spawn`.
     case sync, spawn, clone, tint
+    // Garden flight: `gardenResolve` nests inside `gardenPaint`; both add up over all frames.
+    case gardenPaint, gardenResolve, matchInit
 }
 
 /// Measures tap → playable (intro cover lifted) inside the app, so UI tests can check the
