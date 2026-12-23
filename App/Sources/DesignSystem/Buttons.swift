@@ -108,6 +108,7 @@ struct PressableStyle: ButtonStyle {
 
 extension ButtonStyle where Self == PrimaryButtonStyle {
     static var primary: PrimaryButtonStyle { PrimaryButtonStyle() }
+    static func primary(height: CGFloat) -> PrimaryButtonStyle { PrimaryButtonStyle(height: height) }
 }
 
 extension ButtonStyle where Self == SecondaryButtonStyle {

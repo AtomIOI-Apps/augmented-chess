@@ -6,6 +6,8 @@ import ChessCore
 /// turn indicator, camera/menu controls, bot/clock loop, and modal overlays.
 struct MatchView: View {
     let setup: MatchSetup
+    /// How the player gets here from the Play tab. `nil` opens with the card up at once.
+    var flight: GardenFlightPlan? = nil
     var onExit: (() -> Void)? = nil
 
     @Environment(AppStore.self) private var store
@@ -35,6 +37,14 @@ struct MatchView: View {
     @State private var toast: String?
     /// The intro cover is down: the board is ready and the player has seen who they're playing.
     @State private var introLifted = false
+    /// When a tap cut the flight short in this view.
+    @State private var skippedAt: Date?
+    /// The camera has reached the table and the card comes in.
+    @State private var landed = false
+    /// Board and HUD may load. They block the main thread, so they wait for the flight and the card.
+    @State private var boardMounted = false
+    /// A rematch follows: it opens without the trip through the garden.
+    @State private var arrivalOver = false
     @State private var flowReport: String?
     @State private var moments = MatchMoments()
     /// Runs from the end of the game to the result screen.
@@ -42,7 +52,18 @@ struct MatchView: View {
 
     private let isUITestLaunch = ProcessInfo.processInfo.arguments.contains("-uiTestMatch")
     /// Any UI-test launch (`-uiTestMatch`, `-uiTestDraft`): the intro has no minimum time.
+    /// The flight test keeps it, to see what players see.
     private let skipsIntroFloor = ProcessInfo.processInfo.arguments.contains { $0.hasPrefix("-uiTest") }
+        && !ProcessInfo.processInfo.arguments.contains("-uiTestFlight")
+
+    /// The trip that is opening this match, `nil` once it is over or when there is none.
+    private var trip: GardenFlightPlan? {
+        guard let flight, flight.arrival != .instant, !arrivalOver else { return nil }
+        return skippedAt.map { flight.skipping(at: $0) } ?? flight
+    }
+
+    private var showsCard: Bool { landed || trip?.arrival != .flight }
+    private var boardAllowed: Bool { boardMounted || trip == nil }
 
     private var boardTheme: BoardTheme {
         BoardTheme(rawValue: store.profile.boardTheme) ?? .courtyard
@@ -80,10 +101,13 @@ struct MatchView: View {
         let themeStyle = BoardThemeStyle.forTheme(boardTheme)
 
         return ZStack {
-            matchBackdrop(style: themeStyle)
+            themeGradient(style: themeStyle)
 
-            if let controller {
-                matchContent(controller: controller)
+            if boardAllowed {
+                matchBackdrop(style: themeStyle)
+                if let controller {
+                    matchContent(controller: controller)
+                }
             }
 
             CheckStamp(trigger: moments.checks)
@@ -102,7 +126,9 @@ struct MatchView: View {
         .onAppear {
             FlowTiming.markAppear()
             if controller == nil {
-                controller = MatchController(setup: setup, settings: store.profile.settings)
+                controller = FlowTiming.measure(.matchInit) {
+                    MatchController(setup: setup, settings: store.profile.settings)
+                }
             }
         }
         .task(id: controller?.setup.id) {
@@ -115,7 +141,21 @@ struct MatchView: View {
 
     // MARK: - Backdrop
 
+    /// The garden at the end of the flight, without its table, under a veil in the theme's colours
+    /// that keeps the HUD readable.
     private func matchBackdrop(style: BoardThemeStyle) -> some View {
+        ZStack {
+            themeGradient(style: style)
+            GardenStill(showsTable: false)
+                .equatable()
+                .ignoresSafeArea()
+                .modifier(ResultBackdrop(active: showResult))
+            themeGradient(style: style)
+                .opacity(0.4)
+        }
+    }
+
+    private func themeGradient(style: BoardThemeStyle) -> some View {
         ZStack {
             LinearGradient(
                 colors: [style.backgroundTop, style.backgroundMid, style.backgroundBottom],
@@ -134,9 +174,51 @@ struct MatchView: View {
 
     // MARK: - Intro Cover
 
-    /// "You vs opponent" card over the theme backdrop, shown from the first frame until the
-    /// board is ready. Ranked shows the matchmaking radar behind the opponent.
+    /// Hides the board until it is ready: the garden (still flying after a tap on Play), then the
+    /// "You vs opponent" card over it.
     private func introCover(setup: MatchSetup, style: BoardThemeStyle) -> some View {
+        ZStack {
+            introBackdrop(style: style)
+            if showsCard {
+                introCard(setup: setup)
+                    .transition(.opacity.combined(with: .scale(scale: 0.86)))
+            }
+        }
+        .onAppear { introShown = true }
+        .onDisappear { introShown = false }
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("matchIntro")
+    }
+
+    @ViewBuilder
+    private func introBackdrop(style: BoardThemeStyle) -> some View {
+        if let trip {
+            if trip.arrival == .flight {
+                GardenSceneView(flightStart: trip.flightStart, paused: scenePhase != .active,
+                                idleStart: trip.idleStart, landed: landed)
+                    .ignoresSafeArea()
+                if !landed {
+                    Button { skipFlight() } label: {
+                        Color.clear.contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .ignoresSafeArea()
+                    .accessibilityLabel("Skip Flight")
+                    .accessibilityIdentifier("skipFlight")
+                }
+            } else {
+                GardenStill(showsTable: true)
+                    .equatable()
+                    .ignoresSafeArea()
+            }
+        } else {
+            matchBackdrop(style: style)
+        }
+    }
+
+    /// Ranked shows the matchmaking radar behind the opponent. After a flight the parts are already
+    /// in place and the card comes in as a whole.
+    private func introCard(setup: MatchSetup) -> some View {
         let profile = store.profile
         let duel = setup.mode == .duel
         // Avatars slide in from the sides, VS stamps in, ranked opponent flips over (all within the 0.6 s floor).
@@ -146,63 +228,56 @@ struct MatchView: View {
         case .casual: "Casual · \(setup.timeControl.longLabel)"
         case .duel: "Friend Duel · \(setup.timeControl.longLabel)"
         }
-        return ZStack {
-            matchBackdrop(style: style)
-            VStack(spacing: 18) {
-                Text(caption).capsStyle()
-                ZStack {
-                    if setup.mode == .ranked {
-                        MatchRadar().frame(width: 260, height: 260).opacity(0.55)
-                    }
-                    VStack(spacing: 8) {
-                        Group {
-                            if let bot = setup.opponent {
-                                Avatar(bot: bot, size: 92, ring: 4, showLevel: true)
-                            } else {
-                                Avatar(content: .monogram(String(setup.opponentName.prefix(1)), hue: 0.08), size: 92, ring: 4)
-                            }
-                        }
-                        .rotation3DEffect(.degrees(still || setup.mode != .ranked ? 0 : 90), axis: (x: 0, y: 1, z: 0))
-                        Text(setup.opponentName)
-                            .font(.system(size: 24, weight: .bold))
-                            .foregroundStyle(Palette.ink)
-                            .lineLimit(1)
+        return VStack(spacing: 18) {
+            Text(caption).capsStyle()
+            ZStack {
+                if setup.mode == .ranked {
+                    MatchRadar().frame(width: 260, height: 260).opacity(0.55)
+                }
+                VStack(spacing: 8) {
+                    Group {
                         if let bot = setup.opponent {
-                            Text(Format.grouped(bot.rating)).font(.subheadline).monospacedDigit().foregroundStyle(Palette.ink2)
+                            Avatar(bot: bot, size: 92, ring: 4, showLevel: true)
+                        } else {
+                            Avatar(content: .monogram(String(setup.opponentName.prefix(1)), hue: 0.08), size: 92, ring: 4)
                         }
                     }
-                }
-                .frame(height: 230)
-                .offset(x: still ? 0 : 240)
-                Text("VS").font(Typo.ceremony(40)).foregroundStyle(Gradients.goldText)
-                    .scaleEffect(still ? 1 : 2.4)
-                    .opacity(introShown ? 1 : 0)
-                    .animation(reduceMotion ? Motion.fade : Motion.pop.delay(0.14), value: introShown)
-                HStack(spacing: 12) {
-                    if duel {
-                        Avatar(content: .monogram(String(setup.playerName.prefix(1)), hue: 0.38), size: 54, ring: 2.5)
-                    } else {
-                        Avatar(profile: profile, size: 54, ring: 2.5)
-                    }
-                    VStack(alignment: .leading, spacing: 1) {
-                        Text(duel ? setup.playerName : profile.name)
-                            .font(.system(size: 18, weight: .semibold)).foregroundStyle(Palette.ink)
-                        Text(setup.humanColor == .white ? "Playing White" : "Playing Black")
-                            .font(.subheadline).foregroundStyle(Palette.ink2)
+                    .rotation3DEffect(.degrees(still || setup.mode != .ranked ? 0 : 90), axis: (x: 0, y: 1, z: 0))
+                    Text(setup.opponentName)
+                        .font(.system(size: 24, weight: .bold))
+                        .foregroundStyle(Palette.ink)
+                        .lineLimit(1)
+                    if let bot = setup.opponent {
+                        Text(Format.grouped(bot.rating)).font(.subheadline).monospacedDigit().foregroundStyle(Palette.ink2)
                     }
                 }
-                .offset(x: still ? 0 : -240)
             }
-            .animation(reduceMotion ? Motion.fade : Motion.hero, value: introShown)
-            .padding(.vertical, 26)
-            .padding(.horizontal, 30)
-            .cardSurface(radius: 30)
-            .padding(.horizontal, 24)
+            .frame(height: 230)
+            .offset(x: still ? 0 : 240)
+            Text("VS").font(Typo.ceremony(40)).foregroundStyle(Gradients.goldText)
+                .scaleEffect(still ? 1 : 2.4)
+                .opacity(introShown ? 1 : 0)
+                .animation(reduceMotion ? Motion.fade : Motion.pop.delay(0.14), value: introShown)
+            HStack(spacing: 12) {
+                if duel {
+                    Avatar(content: .monogram(String(setup.playerName.prefix(1)), hue: 0.38), size: 54, ring: 2.5)
+                } else {
+                    Avatar(profile: profile, size: 54, ring: 2.5)
+                }
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(duel ? setup.playerName : profile.name)
+                        .font(.system(size: 18, weight: .semibold)).foregroundStyle(Palette.ink)
+                    Text(setup.humanColor == .white ? "Playing White" : "Playing Black")
+                        .font(.subheadline).foregroundStyle(Palette.ink2)
+                }
+            }
+            .offset(x: still ? 0 : -240)
         }
-        .onAppear { introShown = true }
-        .onDisappear { introShown = false }
-        .accessibilityElement(children: .contain)
-        .accessibilityIdentifier("matchIntro")
+        .animation(reduceMotion ? Motion.fade : Motion.hero, value: introShown)
+        .padding(.vertical, 26)
+        .padding(.horizontal, 30)
+        .cardSurface(radius: 30)
+        .padding(.horizontal, 24)
     }
 
     // MARK: - Main Layer Stack
@@ -977,28 +1052,50 @@ struct MatchView: View {
         lingeringDraft = nil
         curtainShown = false
         boardSettled = false
+        arrivalOver = true
         introLifted = false
         controller = MatchController(setup: nextSetup, settings: store.profile.settings)
     }
 
-    /// Lifts the intro cover once the board is ready and a short readable floor has passed
-    /// (0.6 s, none in UI tests). Never waits longer than 2.5 s.
+    /// Waits for the flight, brings the card in and lets the board load under it, then lifts the
+    /// cover once the board is ready and a short readable floor has passed (0.6 s, none in UI tests).
+    /// `MatchIntroTiming` holds the rules, with a backstop for a board that never reports.
     @MainActor
     private func runIntro() async {
         guard controller != nil else { return }
-        sound?.schedule([TimedCue(cue: .matchFound, delay: 0.25)], gain: 0.8)
         let clock = ContinuousClock()
+        if trip?.arrival == .flight, !landed {
+            while let trip, !trip.hasLanded(at: Date()) {
+                try? await clock.sleep(for: .milliseconds(16))
+                if Task.isCancelled { return }
+            }
+            FlowTiming.markCard()
+            withAnimation(.easeOut(duration: MatchIntroTiming.cardEntrance)) { landed = true }
+        }
         let start = clock.now
-        let floor: Duration = skipsIntroFloor ? .zero : .milliseconds(600)
+        sound?.schedule([TimedCue(cue: .matchFound, delay: 0.25)], gain: 0.8)
+        let heldBoard = !boardAllowed
+        if heldBoard {
+            try? await clock.sleep(for: .seconds(MatchIntroTiming.boardDelay))
+            if Task.isCancelled { return }
+            boardMounted = true
+        }
+        let floor: TimeInterval = skipsIntroFloor ? 0 : MatchIntroTiming.readableFloor
         while !Task.isCancelled {
-            let elapsed = start.duration(to: clock.now)
-            if (boardReady && elapsed >= floor) || elapsed >= .milliseconds(2500) { break }
+            let elapsed = Double(PhaseTimeline.ms(start.duration(to: clock.now))) / 1000
+            if MatchIntroTiming.canLift(elapsed: elapsed, boardReady: boardReady, floor: floor,
+                                        heldBoard: heldBoard) { break }
             try? await clock.sleep(for: .milliseconds(50))
         }
         guard !Task.isCancelled else { return }
         introLifted = true
         FlowTiming.markPlayable()
         flowReport = FlowTiming.lastReport
+    }
+
+    private func skipFlight() {
+        guard let trip, !trip.hasLanded(at: Date()) else { return }
+        skippedAt = Date()
     }
 
     /// Shows a toast after a draft stage resolves: skipped stage or an auto-pick on timeout.

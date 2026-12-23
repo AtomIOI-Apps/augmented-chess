@@ -3,17 +3,30 @@ import AppCore
 import ChessCore
 
 /// Play tab hub: pick a mode once, then one tap on Play starts a match with the remembered setup.
+/// The chess garden fills the screen; the controls dock above the tab bar.
 struct PlayHomeView: View {
-    @Binding var tab: AppTab
     @Environment(AppStore.self) private var store
-    @State private var detail: AugmentInfo?
+    /// Space between the Play button and the tab bar.
+    private static let playButtonGap: CGFloat = 11
+
     @State private var editing: GameMode?
-    @State private var pending: MatchSetup?
-    @State private var starting: MatchSetup?
+    /// The match being opened or played: set at the tap on Play, cleared when the match is left.
+    @State private var trip: MatchEntry?
+    /// Play was tapped in the setup sheet, which is still closing.
+    @State private var awaitingSheet = false
+    /// What the full-screen cover shows.
+    @State private var starting: MatchEntry?
+    /// The controls have left (or are leaving) the screen for the flight.
+    @State private var departed = false
+    /// The match draws the garden now.
+    @State private var covered = false
+    @State private var gardenClock = GardenClock()
+    /// False while another tab or a pushed screen hides the hub.
+    @State private var visible = false
     /// Direction of the last mode change: the new card slides in from this side.
     @State private var slideFromTrailing = true
-    @Namespace private var zoom
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.scenePhase) private var scenePhase
     @Environment(\.sound) private var sound
 
     private var mode: GameMode { store.profile.prefs.lastMode }
@@ -26,67 +39,66 @@ struct PlayHomeView: View {
                 })
     }
 
+    /// The garden only animates while it can be seen: at rest, and in a flight until the match takes over.
+    private var gardenPaused: Bool {
+        if !visible || editing != nil || scenePhase != .active { return true }
+        guard let trip else { return starting != nil }
+        return covered || trip.flight.arrival != .flight
+    }
+
     var body: some View {
         let profile = store.profile
-        ScrollView {
-            VStack(spacing: 14) {
-                header(profile)
-                    .entrance(0)
-                PillSegmented(options: GameMode.allCases, selection: modeBinding) { $0.hubTitle }
-                    .entrance(1)
-                modeCard(profile)
-                    .entrance(2)
-
-                LadderCard(profile: profile)
+        VStack(spacing: 0) {
+            header(profile)
+                .entrance(0)
+                .offset(y: departed ? -150 : 0)
+            Group {
+                dock(profile)
+                playButton(profile)
                     .entrance(3)
-
-                SectionHeader(title: "Augment Spotlight") {
-                    Button { tab = .augments } label: {
-                        Text("All \(AugmentLibrary.all.count)")
-                            .frame(minHeight: 44)
-                            .padding(.leading, 12)
-                            .contentShape(Rectangle())
-                    }
-                    .font(.system(size: 16, weight: .medium))
-                    .foregroundStyle(Palette.sage600)
-                }
-                .padding(.top, 8)
-                .entrance(4)
-
-                let spotlight = store.isDemo ? AugmentLibrary.info("ricochetBishops")!
-                    : AugmentLibrary.spotlight(dayIndex: Int(Date().timeIntervalSince1970 / 86_400))
-                Button { detail = spotlight } label: { SpotlightCard(info: spotlight) }
-                    .buttonStyle(.pressable)
-                    .entrance(5)
             }
-            .padding(.horizontal, 18)
-            .padding(.top, 4)
-            .padding(.bottom, 16)
+            .offset(y: departed ? 470 : 0)
         }
-        .scrollIndicators(.hidden)
-        .safeAreaInset(edge: .bottom) {
-            PinnedAction { play() } label: { playLabel(profile) }
-                .matchedTransitionSource(id: "match", in: zoom)
-                .accessibilityIdentifier("playButton")
+        .background(alignment: .bottom) { calmGround.opacity(departed ? 0 : 1) }
+        .allowsHitTesting(trip == nil)
+        .accessibilityHidden(starting != nil)
+        .background {
+            GardenSceneView(flightStart: trip?.flight.flightStart, paused: gardenPaused, clock: gardenClock)
+                .ignoresSafeArea()
         }
-        .rootScreen()
-        .sheet(item: $detail) { AugmentDetailSheet(info: $0) }
+        .overlay { skipArea }
+        .toolbar(.hidden, for: .navigationBar)
+        .toolbar(tabBarVisibility, for: .tabBar)
+        .onAppear { visible = true }
+        .onDisappear { visible = false }
         .sheet(item: $editing, onDismiss: {
             // Present the match only once the sheet is fully gone (SwiftUI drops overlapping presentations).
-            if let next = pending { pending = nil; starting = next }
+            if awaitingSheet { awaitingSheet = false; coverWhenClear() }
         }) { m in
             MatchSetupSheet(mode: m) { setup in
-                store.remember(setup)
-                FlowTiming.markTap()
-                sound?.play(.whoosh)
-                pending = setup
+                guard trip == nil else { return }
+                awaitingSheet = true
+                depart(with: setup)
                 editing = nil
             }
         }
-        .fullScreenCover(item: $starting) { setup in
-            // Zooms out of the Play button (the setup-sheet path also lands here once the sheet is gone).
-            MatchView(setup: setup)
-                .navigationTransition(.zoom(sourceID: "match", in: zoom))
+        .fullScreenCover(item: $starting) { entry in
+            MatchCover(entry: entry, onCovered: { covered = true }, onLeaving: { returnToRest() },
+                       onLeft: { withoutAnimation { starting = nil } })
+        }
+    }
+
+    private var tabBarVisibility: Visibility { departed ? .hidden : .automatic }
+
+    /// A tap anywhere skips the flight; the match has its own once it covers the hub.
+    @ViewBuilder
+    private var skipArea: some View {
+        if departed {
+            Color.clear
+                .contentShape(Rectangle())
+                .onTapGesture { skipFlight() }
+                .ignoresSafeArea()
+                .accessibilityHidden(true)
         }
     }
 
@@ -97,7 +109,7 @@ struct PlayHomeView: View {
         Group {
             switch mode {
             case .ranked:
-                RankedHeroCard(profile: profile, streak: store.stats.currentStreak, visible: starting == nil) { seen in
+                RankedHeroCard(profile: profile, streak: store.stats.currentStreak, visible: trip == nil && starting == nil) { seen in
                     store.update { $0.lastSeenStreak = seen }
                 }
             case .casual:
@@ -126,34 +138,132 @@ struct PlayHomeView: View {
         }
     }
 
+    /// Picker and mode card, resting on the Play button. They scroll when they do not fit.
+    private func dock(_ profile: PlayerProfile) -> some View {
+        ScrollView {
+            VStack(spacing: 11) {
+                PillSegmented(options: GameMode.allCases, selection: modeBinding) { $0.hubTitle }
+                    .overlay(Capsule().strokeBorder(Palette.hairline, lineWidth: 1))
+                    .entrance(1)
+                modeCard(profile)
+                    .entrance(2)
+            }
+            .padding(.horizontal, 14)
+            .padding(.top, 8)
+            .padding(.bottom, 11)
+        }
+        .scrollIndicators(.hidden)
+        .scrollBounceBehavior(.basedOnSize)
+        .defaultScrollAnchor(.bottom, for: .alignment)
+    }
+
+    private func playButton(_ profile: PlayerProfile) -> some View {
+        Button { play() } label: { playLabel(profile) }
+            .buttonStyle(.primary(height: 66))
+            .accessibilityIdentifier("playButton")
+            .padding(.horizontal, 14)
+            .padding(.bottom, Self.playButtonGap)
+    }
+
+    /// Quiets the garden from just below the Play button to the screen edge, so the tiles do not
+    /// show through the glass tab bar. Lies over the garden, behind the controls.
+    private var calmGround: some View {
+        let tone = Color(hex: 0xECEEDF)
+        let fade = Gradient(stops: [
+            .init(color: tone.opacity(0), location: 0),
+            .init(color: tone.opacity(0.7), location: 0.12),
+            .init(color: tone.opacity(0.95), location: 0.28),
+            .init(color: tone, location: 1),
+        ])
+        return LinearGradient(gradient: fade, startPoint: .top, endPoint: .bottom)
+            .ignoresSafeArea(edges: .bottom)
+            .frame(height: Self.playButtonGap)
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
+    }
+
     /// The one-tap path: build the remembered setup for the selected mode and go.
     private func play() {
+        guard trip == nil else { return }
         let setup = QuickStart.setup(for: mode, prefs: store.profile.prefs, profile: store.profile,
                                      augments: AppFeatures.augmentDrafts)
+        depart(with: setup)
+        coverWhenClear()
+    }
+
+    /// The tap on Play: one clock starts here and drives the garden in the hub and in the match.
+    private func depart(with setup: MatchSetup) {
+        let arrival = MatchArrival.choose(arguments: ProcessInfo.processInfo.arguments, reduceMotion: reduceMotion)
         store.remember(setup)
         FlowTiming.markTap()
         sound?.play(.whoosh)
-        starting = setup
+        let now = Date()
+        covered = false
+        trip = MatchEntry(setup: setup, flight: GardenFlightPlan(arrival: arrival, tappedAt: now,
+                                                                 idle: gardenClock.time(at: now)))
+        guard arrival == .flight else { return }
+        FlowTiming.markFlight()
+        withAnimation(.easeInOut(duration: GardenFlightPlan.controlsExit)) { departed = true }
+    }
+
+    /// Opens the match once the controls are off the screen (at once without a flight).
+    private func coverWhenClear() {
+        guard let trip else { return }
+        let wait: TimeInterval = trip.flight.coverWait(at: Date())
+        guard wait > 0 else {
+            openCover()
+            return
+        }
+        Task { @MainActor in
+            try? await Task.sleep(for: .seconds(wait))
+            openCover()
+        }
+    }
+
+    /// Never while the setup sheet is still closing: SwiftUI would drop the cover.
+    private func openCover() {
+        guard let trip, starting == nil, !awaitingSheet else { return }
+        withoutAnimation { starting = trip }
+    }
+
+    private func skipFlight() {
+        guard let trip, starting == nil else { return }
+        let skipped: GardenFlightPlan = trip.flight.skipping(at: Date())
+        guard skipped != trip.flight else { return }
+        self.trip?.flight = skipped
+        openCover()
+    }
+
+    /// Gate closed and all controls back, under the match while it fades out.
+    private func returnToRest() {
+        withoutAnimation {
+            trip = nil
+            departed = false
+        }
+    }
+
+    private func withoutAnimation(_ change: () -> Void) {
+        var transaction = Transaction()
+        transaction.disablesAnimations = true
+        withTransaction(transaction, change)
     }
 
     private func header(_ profile: PlayerProfile) -> some View {
-        ZStack {
-            Wordmark(size: 19)
-            HStack {
-                NavigationLink(value: Route.settings) {
-                    Avatar(profile: profile, size: 44, ring: 2.5, showLevel: true)
-                }
-                .buttonStyle(.pressable)
-                .accessibilityLabel("Profile settings")
-                Spacer()
-                NavigationLink(value: Route.settings) { GlassIcon(systemImage: "gearshape") }
-                    .buttonStyle(.pressable)
-                    .accessibilityLabel("Settings")
-                    .accessibilityIdentifier("settingsButton")
+        HStack(alignment: .top) {
+            NavigationLink(value: Route.settings) {
+                Avatar(profile: profile, size: 49, ring: 2.5, showLevel: true)
             }
+            .buttonStyle(.pressable)
+            .accessibilityLabel("Profile settings")
+            Spacer()
+            NavigationLink(value: Route.settings) { GlassIcon(systemImage: "gearshape") }
+                .buttonStyle(.pressable)
+                .accessibilityLabel("Settings")
+                .accessibilityIdentifier("settingsButton")
         }
+        .padding(.horizontal, 18)
         .padding(.top, 6)
-        .padding(.bottom, 8)
+        .padding(.bottom, 10)
     }
 }
 
@@ -216,7 +326,7 @@ struct RankedHeroCard: View {
         streakGrew = false
         guard visible, profile.lastSeenStreak != streak else { return }
         let grew = WinStreak.shouldPulse(seen: profile.lastSeenStreak, current: streak)
-        // Let the match zoom away first.
+        // Let the match fade away first.
         try? await Task.sleep(for: .milliseconds(500))
         guard !Task.isCancelled else { return }
         streakGrew = grew
@@ -231,7 +341,7 @@ struct CasualModeCard: View {
 
     var body: some View {
         HStack(spacing: 14) {
-            Avatar(bot: bot, size: 70, ring: 3, showLevel: true)
+            Avatar(bot: bot, size: 62, ring: 3, showLevel: true)
             VStack(alignment: .leading, spacing: 4) {
                 Text("Casual · Unrated").capsStyle()
                 HStack(alignment: .firstTextBaseline, spacing: 10) {
@@ -252,7 +362,8 @@ struct CasualModeCard: View {
             Spacer(minLength: 0)
             ChangeHint()
         }
-        .padding(18)
+        .padding(.horizontal, 14)
+        .padding(.vertical, 12)
         .frame(maxWidth: .infinity, alignment: .leading)
         .cardSurface()
         .contentShape(Rectangle())
@@ -269,7 +380,7 @@ struct DuelModeCard: View {
             Image("icon-duel")
                 .renderingMode(.template)
                 .foregroundStyle(Palette.goldDeep)
-                .frame(width: 70, height: 70)
+                .frame(width: 62, height: 62)
                 .background(RoundedRectangle(cornerRadius: 20, style: .continuous).fill(Palette.goldTint))
                 .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).strokeBorder(Palette.hairline, lineWidth: 1))
             VStack(alignment: .leading, spacing: 4) {
@@ -287,7 +398,8 @@ struct DuelModeCard: View {
             Spacer(minLength: 0)
             ChangeHint()
         }
-        .padding(18)
+        .padding(.horizontal, 14)
+        .padding(.vertical, 12)
         .frame(maxWidth: .infinity, alignment: .leading)
         .cardSurface()
         .contentShape(Rectangle())
@@ -307,93 +419,4 @@ private struct ChangeHint: View {
 extension GameMode {
     /// Hub switcher title (also the `seg-<title>` accessibility id).
     var hubTitle: String { self == .duel ? "Friend Duel" : title }
-}
-
-/// Where you sit on the bot ladder: the bot just below you, you, the bot just above.
-struct LadderCard: View {
-    let profile: PlayerProfile
-
-    var body: some View {
-        let below = BotRoster.all.last { $0.rating <= profile.rating }
-        let above = BotRoster.all.first { $0.rating > profile.rating }
-        VStack(alignment: .leading, spacing: 12) {
-            HStack {
-                Text("Your Ladder").capsStyle()
-                Spacer()
-                if let above {
-                    Text("\(Format.grouped(above.rating - profile.rating)) to catch \(above.name)")
-                        .font(.footnote).monospacedDigit().foregroundStyle(Palette.ink2)
-                } else {
-                    Text("Top of the ladder").font(.footnote).foregroundStyle(Palette.ink2)
-                }
-            }
-            HStack(spacing: 0) {
-                rung(below.map { Avatar(bot: $0, size: 38, ring: 2) }, name: below?.name, rating: below?.rating, dim: true)
-                connector
-                VStack(spacing: 4) {
-                    Avatar(profile: profile, size: 48, ring: 3)
-                    Text("You").font(.system(size: 14, weight: .semibold)).foregroundStyle(Palette.sage900)
-                    Text(Format.grouped(profile.rating)).font(.caption).monospacedDigit().foregroundStyle(Palette.ink2)
-                }
-                .frame(maxWidth: .infinity)
-                connector
-                rung(above.map { Avatar(bot: $0, size: 38, ring: 2) }, name: above?.name, rating: above?.rating, dim: false)
-            }
-        }
-        .padding(16)
-        .cardSurface()
-        .accessibilityElement(children: .combine)
-    }
-
-    private var connector: some View {
-        Path { p in p.move(to: .zero); p.addLine(to: CGPoint(x: 400, y: 0)) }
-            .stroke(Palette.goldRim, style: StrokeStyle(lineWidth: 1.5, dash: [4, 4]))
-            .frame(width: 34, height: 1)
-            .clipped()
-            .offset(y: -14)
-    }
-
-    @ViewBuilder
-    private func rung(_ avatar: Avatar?, name: String?, rating: Int?, dim: Bool) -> some View {
-        VStack(spacing: 4) {
-            if let avatar, let name, let rating {
-                avatar.opacity(dim ? 0.75 : 1)
-                Text(name).font(.system(size: 13, weight: .medium)).foregroundStyle(Palette.ink).lineLimit(1)
-                Text(Format.grouped(rating)).font(.caption).monospacedDigit().foregroundStyle(Palette.ink2)
-            } else {
-                Image(systemName: "crown.fill").font(.system(size: 22)).foregroundStyle(Gradients.gold)
-                    .frame(width: 42, height: 42)
-                Text("Crown").font(.system(size: 13, weight: .medium)).foregroundStyle(Palette.ink)
-            }
-        }
-        .frame(maxWidth: .infinity)
-    }
-}
-
-struct SpotlightCard: View {
-    let info: AugmentInfo
-
-    var body: some View {
-        HStack(spacing: 14) {
-            AugmentArt(info: info).frame(width: 74, height: 70)
-            VStack(alignment: .leading, spacing: 5) {
-                HStack {
-                    Text(info.name)
-                        .font(.system(size: 17, weight: .semibold))
-                        .foregroundStyle(Palette.ink)
-                    Spacer(minLength: 6)
-                    TierBadge(tier: info.tier, small: true)
-                }
-                Text(info.cardText)
-                    .font(.subheadline)
-                    .foregroundStyle(Color(hex: 0x4A463C))
-                    .multilineTextAlignment(.leading)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-        }
-        .padding(14)
-        .cardSurface(info.tier.cardTone)
-        .accessibilityElement(children: .combine)
-        .accessibilityIdentifier("spotlight")
-    }
 }

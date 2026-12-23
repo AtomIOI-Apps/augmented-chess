@@ -67,6 +67,9 @@ final class AugmentedChessUITests: XCTestCase {
         app.buttons["tier-Gold"].tap()
         settle()
         shot("03-augments-gold")
+        app.buttons["tier-Prismatic"].tap()
+        settle()
+        shot("03b-augments-prismatic")
         app.buttons["tier-All"].tap()
         settle(0.6)
 

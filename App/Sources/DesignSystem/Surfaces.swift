@@ -91,7 +91,7 @@ extension View {
     }
 
     /// Fades scrolled content into the parchment behind and below the floating tab bar.
-    func bottomBarFade() -> some View {
+    func bottomBarFade(visible: Bool = true) -> some View {
         overlay(alignment: .bottom) {
             Color.clear
                 .frame(height: 26)
@@ -103,6 +103,7 @@ extension View {
                     ], startPoint: .top, endPoint: .bottom),
                     ignoresSafeAreaEdges: .bottom
                 )
+                .opacity(visible ? 1 : 0)
                 .allowsHitTesting(false)
         }
     }
