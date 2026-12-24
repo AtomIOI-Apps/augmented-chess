@@ -84,6 +84,9 @@ jobs:
       - name: ChessCore unit tests
         run: swift test --package-path ChessCore
 
+      - name: MatchLink unit tests
+        run: swift test --package-path MatchLink
+
       - name: AppCore unit tests
         run: swift test --package-path AppCore
 

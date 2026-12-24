@@ -2,6 +2,10 @@
 // Settings marked "(augment)" are consumed by the augment that ruling is about; augments that
 // are not implemented yet in ChessCore read them when they land.
 
+/// Online play requires both phones and the referee to share this number. Raise it with every change
+/// to how ChessCore behaves or to the augment list (adding, removing or reordering cards).
+public let rulesVersion = 1
+
 public enum ShieldBounceRule: String, Hashable, Sendable, Codable {
     /// Ruling 5 (default): sliders stop on the last empty square before the target; steppers and
     /// jumpers (knight, king, pawn, Knightly Majesty L-jump) return to their origin.

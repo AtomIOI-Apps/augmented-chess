@@ -2,7 +2,7 @@
 # Fast local preflight before pushing to macOS CI:
 #   1) Parse-check all App/ Swift files on Linux (catches syntax errors in <1s)
 #   2) Static guard checks (known RealityKit footguns & public-repo hygiene)
-#   3) Run ChessCore and AppCore unit tests with a scratch dir outside the repo
+#   3) Run ChessCore, MatchLink and AppCore unit tests with a scratch dir outside the repo
 #
 # Usage: ci/preflight.sh [--app-only] [--filter <Regex>] [--no-tests]
 set -euo pipefail
@@ -48,7 +48,7 @@ if grep -rn 'TextureResource\.generate(' App/Sources >/dev/null 2>&1; then
   grep -rn 'TextureResource\.generate(' App/Sources >&2
   exit 1
 fi
-if grep -rnE --exclude=preflight.sh '/mnt/vault/|/root/\.secrets/' App/ AppCore/Sources/ ChessCore/Sources/ ci/ >/dev/null 2>&1; then
+if grep -rnE --exclude=preflight.sh '/mnt/vault/|/root/\.secrets/' App/ AppCore/Sources/ ChessCore/Sources/ MatchLink/Sources/ ci/ >/dev/null 2>&1; then
   echo "error: local host path found in tracked source directory" >&2
   exit 1
 fi
@@ -87,6 +87,7 @@ run_pkg_tests() {
 
 if [[ $APP_ONLY -eq 0 && -z "$FILTER" ]]; then
   run_pkg_tests ChessCore
+  run_pkg_tests MatchLink
 fi
 if [[ -n "$FILTER" ]]; then
   run_pkg_tests AppCore --filter "$FILTER"
