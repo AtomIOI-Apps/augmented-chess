@@ -68,6 +68,8 @@ struct ChessBoard3DView: View {
     /// Step `i` of `batch` just landed (sounds and haptics fire here).
     var onLanded: ((MoveAnimationBatch, Int) -> Void)? = nil
     var veil: EffectVeilState? = nil
+    /// Every tap on the board, also while input is locked.
+    var onAnyTap: (() -> Void)? = nil
 
     @Environment(\.hapticsOn) private var hapticsOn
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -115,6 +117,7 @@ struct ChessBoard3DView: View {
                 .targetedToAnyEntity()
                 .onEnded { value in
                     scene.effects?.director.skip()
+                    onAnyTap?()
                     guard !snapshot.inputLocked, !scene.isAnimating else { return }
                     if let square = scene.square(forEntity: value.entity) {
                         onTap(square)

@@ -5,6 +5,21 @@ import RealityKit
 import UIKit
 import simd
 
+extension EffectLevel {
+    /// What the setting, the battery, the phone's temperature and Reduce Motion allow right now.
+    static func now(setting: EffectSetting, reduceMotion: Bool) -> EffectLevel {
+        let phone = ProcessInfo.processInfo
+        let heat: EffectHeat = switch phone.thermalState {
+        case .nominal: .nominal
+        case .fair: .fair
+        case .serious: .serious
+        case .critical: .critical
+        @unknown default: .serious
+        }
+        return .of(setting: setting, lowPower: phone.isLowPowerModeEnabled, heat: heat, reduceMotion: reduceMotion)
+    }
+}
+
 /// The parts of the 3D board that effects may use.
 @MainActor
 struct EffectBoardAccess {
@@ -74,16 +89,7 @@ final class EffectBoard: EffectHost {
 
     /// Setting, battery and temperature: read with every snapshot and when the system reports a change.
     private func readLevel() {
-        let phone = ProcessInfo.processInfo
-        let heat: EffectHeat = switch phone.thermalState {
-        case .nominal: .nominal
-        case .fair: .fair
-        case .serious: .serious
-        case .critical: .critical
-        @unknown default: .serious
-        }
-        director.level = EffectLevel.of(setting: access.snapshot()?.effectSetting ?? .full, lowPower: phone.isLowPowerModeEnabled,
-                                        heat: heat, reduceMotion: reduceMotion)
+        director.level = .now(setting: access.snapshot()?.effectSetting ?? .full, reduceMotion: reduceMotion)
     }
 
     private var isBlack: Bool { access.snapshot()?.viewer == .black }

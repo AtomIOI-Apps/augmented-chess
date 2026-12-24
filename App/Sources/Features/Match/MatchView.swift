@@ -345,7 +345,8 @@ struct MatchView: View {
                     dealsIn: trip == nil,
                     onSettled: { boardSettled = true },
                     onLanded: { batch, step in land(batch, step: step) },
-                    veil: effectVeil
+                    veil: effectVeil,
+                    onAnyTap: { if controller.isFinished, !showResult { moments.resultRequested = true } }
                 )
                 .modifier(ResultBackdrop(active: showResult))
                 .ignoresSafeArea()
@@ -1129,10 +1130,16 @@ struct MatchView: View {
         guard finished, !leaving, let controller, let reason = controller.endReason else { return }
         controller.recordIfFinished(into: store)
         let sequence = FinishSequence(reason: reason, steps: controller.animationBatch.events.count,
-                                      reduceMotion: reduceMotion)
+                                      reduceMotion: reduceMotion, fullEffects: showsFullEffects(controller))
         finishTask = Task { @MainActor in
             await playFinish(sequence, of: controller)
         }
+    }
+
+    /// The 3D board is on screen and draws its effects at the full level.
+    private func showsFullEffects(_ controller: MatchController) -> Bool {
+        AppFeatures.showsBoardEffects && controller.settings.boardView == .threeD && !EffectMemory.shared.isRough
+            && EffectLevel.now(setting: controller.settings.effects, reduceMotion: reduceMotion) == .full
     }
 
     /// Final landing → flash, sound and rumble → result. Cancelled by a rematch or leaving the match.
@@ -1140,7 +1147,8 @@ struct MatchView: View {
     private func playFinish(_ sequence: FinishSequence, of finished: MatchController) async {
         let clock = ContinuousClock()
         let deadline = clock.now.advanced(by: .seconds(sequence.landingTimeout))
-        while !moments.finalLanding, clock.now < deadline {
+        func tapped() -> Bool { sequence.tapOpensResult && moments.resultRequested }
+        while !moments.finalLanding, !tapped(), clock.now < deadline {
             try? await clock.sleep(for: .milliseconds(16))
             if Task.isCancelled { return }
         }
@@ -1157,7 +1165,12 @@ struct MatchView: View {
                 if Task.isCancelled { return }
             }
         }
-        try? await clock.sleep(until: landed.advanced(by: .seconds(sequence.resultDelay)), tolerance: nil)
+        let opening = landed.advanced(by: .seconds(sequence.resultDelay))
+        while sequence.tapOpensResult, !tapped(), clock.now < opening {
+            try? await clock.sleep(for: .milliseconds(16))
+            if Task.isCancelled { return }
+        }
+        if !tapped() { try? await clock.sleep(until: opening, tolerance: nil) }
         guard !Task.isCancelled, controller === finished else { return }
         sound?.play(resultCue(for: finished))
         withAnimation(reduceMotion ? Motion.fade : Motion.hero) { showResult = true }

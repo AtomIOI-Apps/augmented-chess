@@ -59,7 +59,7 @@ public final class EffectMemory {
     }
 
     /// Two clips with frames of more than 20 ms on average: the rest of the match stays calm.
-    var isRough: Bool { roughClips >= 2 }
+    public var isRough: Bool { roughClips >= 2 }
 
     /// One frame at the full level. A stretch of clips shorter than half a second says too little.
     func frame(_ length: Double, running: Bool) {
