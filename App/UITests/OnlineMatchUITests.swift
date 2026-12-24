@@ -45,6 +45,12 @@ final class OnlineMatchUITests: XCTestCase {
     private func draft() {
         tap(app.buttons["draftCard-0"])
         wait(for: status, "label == 'Your Turn'")
+        draftGone()
+    }
+
+    /// The picked card flies to its slot; until it has, the overlay takes the taps.
+    private func draftGone() {
+        wait(for: app.descendants(matching: .any)["draftOverlay"].firstMatch, "exists == false")
     }
 
     private func move(_ from: (Int, Int), _ to: (Int, Int)) {
@@ -79,6 +85,7 @@ final class OnlineMatchUITests: XCTestCase {
         appears(app.descendants(matching: .any)["draftWaiting"].firstMatch)
         shot("111-online-draft-locked")
         wait(for: status, "label == 'Your Turn'")
+        draftGone()
         shot("112-online-your-turn")
         firstMove()
         wait(for: status, "label BEGINSWITH 'White'")

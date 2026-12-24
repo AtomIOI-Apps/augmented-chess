@@ -8,12 +8,16 @@ import MatchLink
 public let onlineNameLimit = maxNameLength
 
 extension OnlineCode {
-    /// What the code field holds after typing or pasting: at most 8 letters and digits.
-    public static func entry(_ raw: String) -> String {
-        display(String(normalized(raw).filter { $0.isLetter || $0.isNumber }.prefix(8)))
+    /// The letters and digits in what was typed or pasted, however it was spaced or cased.
+    public static func typed(_ raw: String) -> String {
+        normalized(raw).filter { $0.isLetter || $0.isNumber }
     }
 
-    public static func isComplete(_ raw: String) -> Bool { normalized(raw).count == 8 }
+    /// What the code field shows once it is sent. While typing it is left alone.
+    public static func entry(_ raw: String) -> String { display(String(typed(raw).prefix(8))) }
+
+    /// Exactly 8: a ninth character is shown to the player, not cut off.
+    public static func isComplete(_ raw: String) -> Bool { typed(raw).count == 8 }
 
     /// Letter by letter, with a pause in the middle, for VoiceOver.
     public static func spoken(_ code: String) -> String {
@@ -85,10 +89,12 @@ public struct OnlineService {
     static let uiTestReadyDelayMs = 3_000
 
     /// With `-uiTestOnlineMatch`: you play White, the friend joins at once, drafts after you and
-    /// answers your moves. `-uiTestOnlineFriend-<event>` arguments queue what it does instead.
+    /// answers your moves after a pause. `-uiTestOnlineFriend-<event>` arguments queue what it does instead.
     private static func scriptMatch(_ referee: LocalReferee, arguments: [String]) {
         referee.friendJoinDelayMs = 1_000
-        referee.friendDraftDelayMs = 3_000
+        referee.friendDraftDelayMs = 6_000
+        // Long enough for a test to see that it is the friend's turn.
+        referee.friendMoveDelayMs = 4_000
         let events: [String: LocalFriendEvent] = [
             "move": .move, "offerDraw": .offerDraw, "resign": .resign, "leave": .leave, "offerRematch": .offerRematch,
             "goAway": .goAway, "dropYou": .dropYou,

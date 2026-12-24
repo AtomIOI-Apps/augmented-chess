@@ -246,6 +246,11 @@ final class OnlineMatchTests: XCTestCase {
         XCTAssertNil(c.activeDraftView)
         XCTAssertNotNil(other.activeDraftView)
         XCTAssertEqual(other.projection.draft?.opponentLocked, true)
+        // The locked pick stays on screen until the friend has chosen too.
+        XCTAssertEqual(c.draftOnScreen?.locked, true)
+        XCTAssertTrue(c.draftPickHeld)
+        XCTAssertEqual(other.draftOnScreen?.locked, false)
+        XCTAssertFalse(other.draftPickHeld)
 
         c.tick(elapsedMs: limit * 2)
         XCTAssertEqual(c.friendDraftRemainingMs, 0)

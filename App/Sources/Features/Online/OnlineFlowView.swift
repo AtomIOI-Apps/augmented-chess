@@ -278,10 +278,10 @@ struct OnlineFlowView: View {
                     .accessibilityLabel("Game code")
                     .accessibilityIdentifier("codeField")
                     .onChange(of: code) { _, typed in
-                        let clean = OnlineCode.entry(typed)
-                        if clean != typed { code = clean }
+                        // The text stays as typed: rewriting it under the keyboard loses characters.
                         // An edited code takes the old error away.
-                        if clean != submittedCode, case .failed = session.phase { session.cancel() }
+                        if OnlineCode.typed(typed) != OnlineCode.typed(submittedCode),
+                           case .failed = session.phase { session.cancel() }
                     }
                 if let failure, failure.action == .editCode {
                     Label(failure.message, systemImage: "exclamationmark.triangle")
@@ -338,6 +338,7 @@ struct OnlineFlowView: View {
     private func submitJoin() {
         guard OnlineCode.isComplete(code) else { return }
         focused = false
+        code = OnlineCode.entry(code)
         submittedCode = code
         session.join(code: code, name: name)
     }

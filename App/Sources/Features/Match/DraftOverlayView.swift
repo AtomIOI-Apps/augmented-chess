@@ -34,7 +34,7 @@ struct DraftOverlayView: View {
                 .contentShape(Rectangle())
                 .onTapGesture {}   // swallow board taps while drafting
 
-            if let draft = linger?.view ?? controller.activeDraftView {
+            if let draft = linger?.view ?? controller.draftOnScreen {
                 content(draft)
                     .padding(.horizontal, 18)
             }
@@ -70,7 +70,7 @@ struct DraftOverlayView: View {
                 .animation(reduceMotion ? Motion.fade : Motion.hero, value: cardsIn)
             if controller.setup.timeControl.minutes != nil {
                 countdown(draft)
-                    .opacity(linger == nil ? 1 : 0)
+                    .opacity(linger == nil && !controller.waitingForFriendDraft ? 1 : 0)
             }
             HStack(alignment: .top, spacing: 10) {
                 ForEach(draft.offers, id: \.slot) { offer in
@@ -134,7 +134,7 @@ struct DraftOverlayView: View {
 
     @ViewBuilder
     private func footer(_ draft: DraftView) -> some View {
-        if controller.waitingForFriendDraft && linger == nil {
+        if controller.waitingForFriendDraft && linger?.flying != true {
             OnlineDraftWait(controller: controller)
         } else if draft.locked && !draft.opponentLocked && linger == nil {
             HStack(spacing: 8) {

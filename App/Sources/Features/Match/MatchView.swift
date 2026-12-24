@@ -158,7 +158,7 @@ struct MatchView: View {
     private var onlineLayer: some View {
         if let online, let controller {
             OnlineBannerLayer(session: online.session, friendName: controller.setup.opponentName,
-                              atTop: introLifted && controller.activeDraftView != nil) { text in
+                              atTop: introLifted && controller.draftOnScreen != nil) { text in
                 withAnimation(.easeOut(duration: 0.25)) { toast = text }
             }
             .zIndex(11)
@@ -386,7 +386,7 @@ struct MatchView: View {
 
                 moveBar(controller: controller)
 
-                bottomHUD(controller: controller)
+                ownBar(controller: controller)
                     .onChange(of: snapshot.spokenState) { _, text in
                         guard !text.isEmpty else { return }
                         AccessibilityNotification.Announcement(text).post()
@@ -411,7 +411,9 @@ struct MatchView: View {
             }
 
             // Modal layer 2.5: Augment draft (below curtain, above promotion)
-            if controller.setup.augmentsEnabled, lingeringDraft != nil || controller.activeDraftView != nil {
+            // Online the draft waits for the joined card to go: a card under it must not be pickable.
+            if controller.setup.augmentsEnabled, online == nil || introLifted,
+               lingeringDraft != nil || controller.draftOnScreen != nil {
                 DraftOverlayView(controller: controller, linger: lingeringDraft) { view, pick in
                     beginDraftLinger(view, pick: pick, passAndPlay: controller.isPassAndPlay)
                 }
@@ -458,7 +460,7 @@ struct MatchView: View {
         }
         .animation(.easeInOut(duration: 0.22), value: isTopDown)
         .animation(.easeOut(duration: 0.22), value: controller.pendingPromotion != nil)
-        .animation(.easeOut(duration: 0.22), value: lingeringDraft != nil || controller.activeDraftView != nil)
+        .animation(.easeOut(duration: 0.22), value: lingeringDraft != nil || controller.draftOnScreen != nil)
         .confirmationDialog("Leave Match?", isPresented: $confirmClose, titleVisibility: .visible) {
             Button(online == nil ? "Leave Match" : "Leave and resign", role: .destructive) { exitMatch() }
             Button("Stay", role: .cancel) {}
@@ -638,6 +640,56 @@ struct MatchView: View {
 
     // MARK: - Bottom Player HUD
 
+    @ViewBuilder
+    private func ownBar(controller: MatchController) -> some View {
+        if let online {
+            onlineHUD(controller: controller, session: online.session)
+        } else {
+            bottomHUD(controller: controller)
+        }
+    }
+
+    /// The mock-up's bar (name over status, clock at the end), with the augment slots on their
+    /// own line: beside them there is no room for the time.
+    private func onlineHUD(controller: MatchController, session: OnlineSession) -> some View {
+        let color = controller.bottomColor
+
+        return VStack(alignment: .trailing, spacing: 8) {
+            HStack(spacing: 8) {
+                playerAvatar(for: color, controller: controller, size: 42)
+
+                VStack(alignment: .leading, spacing: 4) {
+                    HStack(spacing: 6) {
+                        Text(controller.playerName(for: color))
+                            .font(.system(size: 15.5, weight: .semibold))
+                            .foregroundStyle(Palette.ink)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.85)
+
+                        if controller.hud(for: color).kingCapturable {
+                            checkChip
+                        }
+                    }
+                    OnlineOwnStatus(session: session, controller: controller)
+                }
+
+                Spacer(minLength: 0)
+
+                LiveClock(controller: controller, color: color, style: .capsule)
+                    .fixedSize()
+            }
+
+            if AppFeatures.augmentDrafts, controller.setup.augmentsEnabled {
+                AugmentSlotsRow(controller: controller, color: color)
+            }
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 10)
+        .background(hudGlassSurface)
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("hudBottom")
+    }
+
     private func bottomHUD(controller: MatchController) -> some View {
         let color = controller.bottomColor
         let hud = controller.hud(for: color)
@@ -659,12 +711,7 @@ struct MatchView: View {
                     }
                 }
 
-                if let online {
-                    HStack(spacing: 8) {
-                        LiveClock(controller: controller, color: color, style: .capsule)
-                        OnlineOwnStatus(session: online.session, controller: controller)
-                    }
-                } else if hud.clockMs != nil {
+                if hud.clockMs != nil {
                     LiveClock(controller: controller, color: color, style: .capsule)
                 } else {
                     HStack(spacing: 5) {
@@ -1143,7 +1190,16 @@ struct MatchView: View {
         let setupID = controller?.setup.id
         Task { @MainActor in
             try? await Task.sleep(for: .milliseconds(reduceMotion ? 250 : 450))
+            // Online the card stays until the referee has the pick and the friend has chosen.
+            while controller?.setup.id == setupID, controller?.draftPickHeld == true {
+                try? await Task.sleep(for: .milliseconds(100))
+            }
             guard controller?.setup.id == setupID, lingeringDraft?.pick == pick else { return }
+            // A pick that never arrived: the cards open again.
+            if online != nil, controller?.activeDraftView != nil {
+                lingeringDraft = nil
+                return
+            }
             withAnimation(reduceMotion ? Motion.fade : Motion.settle) { lingeringDraft?.flying = true }
             if !reduceMotion { try? await Task.sleep(for: .milliseconds(320)) }
             guard controller?.setup.id == setupID else { return }

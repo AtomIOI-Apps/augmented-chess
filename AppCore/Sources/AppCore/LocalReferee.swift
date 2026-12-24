@@ -59,12 +59,15 @@ public final class LocalReferee {
     public var friendReadyDelayMs: Int?
     /// The friend drafts only this long after you have locked.
     public var friendDraftDelayMs: Int?
+    /// The friend takes its turn only after this long.
+    public var friendMoveDelayMs: Int?
     public var friendEvents: [LocalFriendEvent] = []
     static let dropMs = 5_000
 
     private var friendIsAway = false
     private var friendHolds = false
     private var friendDraftDue: Int?
+    private var friendIsThinking = false
 
     private var friend: LocalFriend?
     private var friendSeat: Seat?
@@ -189,14 +192,33 @@ public final class LocalReferee {
             guard !(friendHolds && replica.drawOffer == replica.color),
                   engine.actors(replica.state).contains(replica.color) else { return false }
             if replica.state.draft != nil, let delay = friendDraftDelayMs { return draftAfterYou(replica, delay) }
-            if let event = friendEvents.first {
-                friendEvents.removeFirst()
-                return play(event, replica)
-            }
-            guard let action = friendAction(replica) else { return false }
-            friendSends(replica.act(action))
+            if replica.state.draft == nil, let delay = friendMoveDelayMs { return moveLater(delay) }
+            return takeTurn(replica)
         }
         return true
+    }
+
+    private func takeTurn(_ replica: Replica) -> Bool {
+        if let event = friendEvents.first {
+            friendEvents.removeFirst()
+            return play(event, replica)
+        }
+        guard let action = friendAction(replica) else { return false }
+        friendSends(replica.act(action))
+        return true
+    }
+
+    private func moveLater(_ delay: Int) -> Bool {
+        guard !friendIsThinking else { return false }
+        friendIsThinking = true
+        friendLater(delay) { referee in
+            referee.friendIsThinking = false
+            // The game may have ended while the friend was thinking.
+            guard let current = referee.friendReplica, !current.isOver,
+                  referee.engine.actors(current.state).contains(current.color) else { return }
+            _ = referee.takeTurn(current)
+        }
+        return false
     }
 
     private func draftAfterYou(_ replica: Replica, _ delay: Int) -> Bool {

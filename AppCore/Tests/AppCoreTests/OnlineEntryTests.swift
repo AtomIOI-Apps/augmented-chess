@@ -23,6 +23,13 @@ final class OnlineEntryTests: XCTestCase {
         XCTAssertEqual(OnlineCode.entry("k7q!"), "K7Q")
         XCTAssertTrue(OnlineCode.isComplete("K7QF-2M9X"))
         XCTAssertFalse(OnlineCode.isComplete("K7QF-2M9"))
+        // The field keeps the text as typed or pasted; these are read from it.
+        for raw in ["k7qf2m9x", "k7qf-2m9x", " K7QF 2M9X ", "K7QF\u{2013}2M9X"] {
+            XCTAssertTrue(OnlineCode.isComplete(raw), raw)
+            XCTAssertEqual(OnlineCode.entry(raw), "K7QF-2M9X", raw)
+        }
+        XCTAssertFalse(OnlineCode.isComplete("K7QF2M9XA"))
+        XCTAssertEqual(OnlineCode.typed("k7qf-2"), "K7QF2")
         XCTAssertEqual(OnlineCode.spoken("K7QF-2M9X"), "K 7 Q F, 2 M 9 X")
         XCTAssertEqual(OnlineCode.shareText("k7qf2m9x"), "Join my chess game: K7QF-2M9X")
     }

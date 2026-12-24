@@ -58,6 +58,17 @@ extension MatchController {
         return draft[setup.humanColor].locked && !draft[setup.opponentColor].locked
     }
 
+    /// The draft the screen shows: your open pick, and online also your locked one while the
+    /// friend is still choosing.
+    public var draftOnScreen: DraftView? {
+        activeDraftView ?? (waitingForFriendDraft ? projection.draft : nil)
+    }
+
+    /// Your online pick is on its way, or in and waiting for the friend's.
+    public var draftPickHeld: Bool {
+        remote != nil && !isFinished && (awaitingReferee || waitingForFriendDraft)
+    }
+
     /// Time left on the friend's draft timer; nil outside an online draft.
     public var friendDraftRemainingMs: Int? {
         guard remote != nil, !isFinished, let draft = state.draft else { return nil }
