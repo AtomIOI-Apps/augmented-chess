@@ -1,0 +1,111 @@
+import ChessCore
+
+/// What the board has to do for one frame.
+public struct EffectFrame: Sendable {
+    public var mood = EffectMood()
+    /// Pieces a clip has moved, hidden or lit, in the viewer's space.
+    public var pieces: [EffectPiece] = []
+    public var openSquares: Set<Square> = []
+}
+
+/// The clips that are running. Times are seconds on any steady clock; the timeline never waits for anything.
+public struct EffectTimeline: Sendable {
+    private struct Run: Sendable {
+        var cue: EffectCue, card: CardEffects, clip: EffectClip
+        var start: Double, stage: EffectStage
+        var touched: Set<PieceID> = []
+        var length: Double
+    }
+    private var runs: [Run] = []
+    public let calm: Bool
+    public let reduceMotion: Bool
+
+    public init(calm: Bool = false, reduceMotion: Bool = false) { (self.calm, self.reduceMotion) = (calm, reduceMotion) }
+
+    public var isRunning: Bool { !runs.isEmpty }
+    /// When the last running clip is over.
+    public var end: Double { runs.map { $0.start + $0.length }.max() ?? 0 }
+
+    public func clip(for cue: EffectCue) -> EffectClip? { EffectRegistry.cards[cue.card]?.clip(cue.moment, calm: calm) }
+
+    /// Starts a cue on the board as it stands. `skip` leaves out the first seconds (a carried move that
+    /// another clip has already made). Unknown cards do nothing.
+    @discardableResult
+    public mutating func start(_ cue: EffectCue, stage: EffectStage, at now: Double, skip: Float = 0) -> Bool {
+        guard let card = EffectRegistry.cards[cue.card], let clip = clip(for: cue) else { return false }
+        var stage = stage
+        stage.owner = cue.owner
+        runs.append(Run(cue: cue, card: card, clip: clip, start: now - Double(reduceMotion ? 0 : skip), stage: stage,
+                        length: reduceMotion ? 0.5 : Double(clip.length)))
+        return true
+    }
+
+    /// Ends everything; returns the pieces that need their own look back.
+    public mutating func finish() -> Set<PieceID> {
+        defer { runs.removeAll() }
+        return runs.reduce(into: []) { $0.formUnion($1.touched) }
+    }
+
+    /// Drops clips that are over; returns the pieces that need their own look back.
+    public mutating func prune(_ now: Double) -> Set<PieceID> {
+        var back: Set<PieceID> = []
+        runs.removeAll { run in
+            guard now >= run.start + run.length else { return false }
+            back.formUnion(run.touched)
+            return true
+        }
+        return back
+    }
+
+    /// True while the look of `card` in play is drawn by a clip instead.
+    private func covers(_ card: AugmentID, _ owner: PlayerColor) -> Bool { runs.contains { $0.cue.card == card && $0.cue.owner == owner } }
+
+    /// Lasting looks move by themselves on this board.
+    public func isAnimated(_ facts: EffectFacts) -> Bool {
+        !reduceMotion && facts.cards.values.contains { $0.contains { EffectRegistry.cards[$0]?.owned?.animated == true } }
+    }
+
+    /// Lasting looks and shield rings. `live` holds the pieces where they are right now.
+    public func drawOwned(on canvas: inout EffectCanvas, live: EffectStage, clock: Float) {
+        for owner in [PlayerColor.white, .black] {
+            var stage = live
+            stage.owner = owner
+            for card in EffectRegistry.list where live.facts.cards[owner]?.contains(card.id) == true && !covers(card.id, owner) {
+                card.owned?.draw(&canvas, stage, reduceMotion ? 0 : clock)
+            }
+        }
+        // A clip about a shield draws that ring itself.
+        let hidden = Set(runs.filter { $0.cue.card == SanctuaryEffects.id }.flatMap { [$0.cue.piece, $0.cue.other] })
+        for piece in live.pieces where live.facts.shields.contains(piece.id) && !hidden.contains(piece.id) { canvas.shieldRing(piece) }
+    }
+
+    public mutating func draw(on canvas: inout EffectCanvas, at now: Double) -> EffectFrame {
+        var frame = EffectFrame()
+        for i in runs.indices {
+            let run = runs[i], t = Float(now - run.start)
+            // A clip can be queued a moment ahead.
+            guard t >= 0 else { continue }
+            var stage = run.stage
+            if reduceMotion {
+                let isPick = run.cue.moment == .pick, fadeIn = Fx.seg(t, 0, 0.25)
+                if isPick { canvas.fade = fadeIn }
+                run.clip.pose(&canvas, &stage, run.cue, run.clip.length)
+                canvas.fade = 1
+                run.card.still?(&canvas, &stage, run.cue, Fx.bell(t / 0.5))
+                // Nothing travels: the board has made the move; only a new piece fades in.
+                stage.pieces = run.stage.pieces
+                if isPick, let p = stage.index(run.cue.piece) { stage.pieces[p].alpha = fadeIn }
+                stage.openSquares = []
+            } else {
+                run.clip.pose(&canvas, &stage, run.cue, min(t, run.clip.length))
+            }
+            frame.mood = frame.mood.strongest(canvas.takeMood())
+            frame.openSquares.formUnion(stage.openSquares)
+            for (rest, posed) in zip(run.stage.pieces, stage.pieces) where posed != rest || run.touched.contains(rest.id) {
+                runs[i].touched.insert(rest.id)
+                frame.pieces.append(posed)
+            }
+        }
+        return frame
+    }
+}

@@ -1,0 +1,121 @@
+import ChessCore
+
+/// The moments a card can show.
+public enum EffectMoment: Hashable, Sendable {
+    /// The card was just picked, and both picks are open.
+    case pick
+    /// The lasting look while the card is in play.
+    case owned
+    /// The card did its work.
+    case use
+    /// The short form of `use` for Calm.
+    case echo
+    /// Anything else, by the page's id ("break", "late", "waiting", "sixth").
+    case extra(String)
+
+    public init(name: String) {
+        switch name {
+        case "pick": self = .pick
+        case "owned": self = .owned
+        case "use": self = .use
+        case "echo": self = .echo
+        default: self = .extra(name)
+        }
+    }
+    public var name: String {
+        switch self {
+        case .pick: "pick"
+        case .owned: "owned"
+        case .use: "use"
+        case .echo: "echo"
+        case .extra(let name): name
+        }
+    }
+}
+
+/// Something that happened and may be shown. Derived by `EffectTracker`, never by a clip.
+public struct EffectCue: Equatable, Sendable {
+    public var card: AugmentID
+    public var moment: EffectMoment
+    public var owner: PlayerColor
+    /// Index of the move it belongs to; nil for drafts.
+    public var step: Int?
+    /// The piece it is about, with its way. For "break" this is the attacker.
+    public var piece: PieceID?
+    public var from: Square?
+    public var to: Square?
+    /// The other piece: captured, protected, or the king in check. `otherAt` is its square.
+    public var other: PieceID?
+    public var otherAt: Square?
+    /// Squares of the effect (new Sanctuaries, the square a shield held).
+    public var squares: [Square]
+    /// Counter after it happened (captures, checks). Twin Step: 1 or 2 of 2.
+    public var progress: HUDProgress?
+
+    public init(_ card: AugmentID, _ moment: EffectMoment, owner: PlayerColor, step: Int? = nil, piece: PieceID? = nil,
+                from: Square? = nil, to: Square? = nil, other: PieceID? = nil, otherAt: Square? = nil,
+                squares: [Square] = [], progress: HUDProgress? = nil) {
+        (self.card, self.moment, self.owner, self.step, self.piece) = (card, moment, owner, step, piece)
+        (self.from, self.to, self.other, self.otherAt, self.squares, self.progress) = (from, to, other, otherAt, squares, progress)
+    }
+}
+
+/// One moment of a card. `pose` draws everything for the time `t` and moves pieces on the stage;
+/// it must be a pure function of its arguments.
+public struct EffectClip: Sendable {
+    public typealias Pose = @Sendable (inout EffectCanvas, inout EffectStage, EffectCue, Float) -> Void
+    public let length: Float
+    /// Set it when the clip carries the moving piece itself (a vault, a ricochet): the second the
+    /// piece touches down. Sound, haptic and capture fire then, and the usual hop is left out.
+    /// Without it the clip starts when the usual hop has landed.
+    public let lands: Float?
+    public let pose: Pose
+
+    public init(length: Float, lands: Float? = nil, pose: @escaping Pose) {
+        (self.length, self.lands, self.pose) = (length, lands, pose)
+    }
+}
+
+/// The lasting look of a card in play. `stage.owner` holds it; pieces stand where they are right now.
+public struct EffectOwnedLook: Sendable {
+    public typealias Draw = @Sendable (inout EffectCanvas, EffectStage, Float) -> Void
+    /// It moves by itself, so the board redraws it all the time. Leave false for looks that stand still.
+    public let animated: Bool
+    public let draw: Draw
+    public init(animated: Bool = false, draw: @escaping Draw) { (self.animated, self.draw) = (animated, draw) }
+}
+
+/// The demo board of a card: the gallery, frozen moments and tests all use it.
+public struct EffectDemo: Sendable {
+    public let fen: String
+    public let cue: @Sendable (EffectMoment) -> EffectCue
+    /// What already lies on the board (tiles, counters).
+    public let facts: @Sendable (EffectMoment, inout EffectFacts) -> Void
+    /// Gallery pictures: moment and second.
+    public let stills: [(EffectMoment, Float)]
+
+    public init(fen: String, stills: [(EffectMoment, Float)], cue: @escaping @Sendable (EffectMoment) -> EffectCue,
+                facts: @escaping @Sendable (EffectMoment, inout EffectFacts) -> Void = { _, _ in }) {
+        (self.fen, self.stills, self.cue, self.facts) = (fen, stills, cue, facts)
+    }
+}
+
+/// Everything one card shows.
+public struct CardEffects: Sendable {
+    public typealias Still = @Sendable (inout EffectCanvas, inout EffectStage, EffectCue, Float) -> Void
+    public let id: AugmentID
+    public let owned: EffectOwnedLook?
+    public let clips: [EffectMoment: EffectClip]
+    /// Reduce Motion: a still picture over the finished move, at the given strength 0...1.
+    public let still: Still?
+    public let demo: EffectDemo
+
+    public init(id: AugmentID, owned: EffectOwnedLook? = nil, clips: [EffectMoment: EffectClip], still: Still? = nil, demo: EffectDemo) {
+        (self.id, self.owned, self.clips, self.still, self.demo) = (id, owned, clips, still, demo)
+    }
+
+    /// The clip for a moment; Calm prefers the short form of `use`.
+    public func clip(_ moment: EffectMoment, calm: Bool = false) -> EffectClip? {
+        calm && moment == .use ? clips[.echo] ?? clips[.use] : clips[moment]
+    }
+}

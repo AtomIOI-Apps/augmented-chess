@@ -1,0 +1,126 @@
+import ChessCore
+import Foundation
+
+public enum EffectUpdate: Equatable, Sendable {
+    /// Same position as before, or nothing worth showing.
+    case none
+    /// A new match, a rejoin or a jump: take the board as it is, replay nothing.
+    case adopt
+    case play([EffectCue])
+}
+
+/// Turns "what changed" into cues, for all 13 playable cards. It trusts `MatchProjection.effects` and
+/// `StepEvent`; only counters are compared with the state before.
+public struct EffectTracker: Sendable {
+    private struct Seen: Sendable {
+        var match: UUID, sequence: Int, drafting: Bool
+        var effects: [GameEffect], facts: EffectFacts
+    }
+    private var seen: Seen?
+    public init() {}
+
+    public mutating func update(match: UUID, batch: MoveAnimationBatch, projection: MatchProjection) -> EffectUpdate {
+        let now = Seen(match: match, sequence: batch.sequence, drafting: projection.draft != nil,
+                       effects: projection.effects, facts: EffectFacts(projection))
+        defer { seen = now }
+        guard let old = seen, old.match == match, now.sequence >= old.sequence else { return .adopt }
+        if now.sequence > old.sequence {
+            // A draft or a timeout leaves the last move in the list; only the very next move is new.
+            guard now.sequence == old.sequence + 1, !batch.events.isEmpty else { return .adopt }
+            let cues = Self.moves(batch.events, effects: now.effects, before: old.facts, after: now.facts)
+            return cues.isEmpty ? .none : .play(cues)
+        }
+        // Without a move only a finished draft can be new. The engine reports nothing until both picks are open.
+        guard old.drafting, now.effects != old.effects else { return .none }
+        let cues = Self.picks(now.effects, viewer: projection.viewer)
+        return cues.isEmpty ? .none : .play(cues)
+    }
+
+    /// Cues of a finished draft, the viewer's own first.
+    static func picks(_ effects: [GameEffect], viewer: PlayerColor) -> [EffectCue] {
+        let cues: [EffectCue] = effects.filter { $0.kind == .cardAcquired }.compactMap { acquired in
+            guard let card = acquired.source else { return nil }
+            let own = effects.filter { $0.source == card && $0.owner == acquired.owner }
+            let summoned = own.first { $0.kind == .pieceSummoned }
+            // Reinforcements with a full row: the Pawn waits.
+            let waits = card == "reinforcements" && summoned == nil
+            return EffectCue(card, waits ? .extra("waiting") : .pick, owner: acquired.owner, piece: summoned?.piece?.id, to: summoned?.square,
+                             squares: own.filter { $0.kind == .sanctuaryPlaced }.compactMap(\.square))
+        }
+        return cues.filter { $0.owner == viewer } + cues.filter { $0.owner != viewer }
+    }
+
+    /// Cues of one action, in step order.
+    static func moves(_ events: [StepEvent], effects: [GameEffect], before: EffectFacts, after: EffectFacts) -> [EffectCue] {
+        var cues: [EffectCue] = []
+        let last = events.count - 1
+        func cue(_ card: AugmentID, _ moment: EffectMoment, _ step: Int, owner: PlayerColor? = nil, progress: HUDProgress? = nil) -> EffectCue {
+            let e = events[step]
+            return EffectCue(card, moment, owner: owner ?? e.mover, step: step, piece: e.pieceID, from: e.move.from, to: e.landedOn,
+                             other: e.captured?.id, otherAt: e.capturedOn, progress: progress)
+        }
+
+        let twin = events.count == 2 && events.allSatisfy { $0.mover == events[0].mover && $0.pieceKind == .pawn }
+            && (before.usesLeft[events[0].mover]?["twinStep"] ?? 0) > (after.usesLeft[events[0].mover]?["twinStep"] ?? 0)
+        for (step, event) in events.enumerated() {
+            if event.shieldAbsorbed {
+                // The bounce wins over the card that made the move.
+                var hit = cue("sanctuaryTiles", .extra("break"), step, owner: event.mover.opponent)
+                (hit.other, hit.otherAt, hit.squares) = (event.shieldedPiece, event.move.to, [event.move.to])
+                cues.append(hit)
+            } else if let card = event.move.origin.augmentID {
+                cues.append(cue(card, .use, step))
+            }
+            if twin, event.move.origin.augmentID != "twinStep" {
+                cues.append(cue("twinStep", .use, step))
+            }
+            if twin, let i = cues.lastIndex(where: { $0.card == "twinStep" }) { cues[i].progress = HUDProgress(value: step + 1, goal: 2) }
+        }
+
+        for color in PlayerColor.allCases {
+            if let gained = gain("bountyHunter", color, before, after) {
+                // The counter rose by as many captures as it counted: the last ones of this action.
+                let captures = events.indices.filter { events[$0].mover == color && events[$0].captured != nil }
+                for (i, step) in captures.suffix(gained.by).enumerated() {
+                    let value = gained.now.value - min(gained.by, captures.count) + 1 + i
+                    cues.append(cue("bountyHunter", .use, step, progress: HUDProgress(value: value, goal: gained.now.goal)))
+                }
+            }
+            if let gained = gain("sixfoldCheck", color, before, after) {
+                let done = gained.now.value >= gained.now.goal
+                var check = cue("sixfoldCheck", done ? .extra("sixth") : .use, last, owner: color, progress: gained.now)
+                (check.other, check.otherAt) = (after.kings[color.opponent], nil)
+                cues.append(check)
+            }
+        }
+
+        for effect in effects {
+            switch (effect.kind, effect.source) {
+            case (.sanctuaryUsed, _):
+                guard let square = effect.square else { continue }
+                let gained = effects.first { $0.kind == .shieldGained && $0.square == square }
+                let owner = effect.owner
+                // Usually the piece has just arrived; it can also have been waiting there.
+                if let step = events.lastIndex(where: { $0.landedOn == square && $0.mover == owner }) {
+                    var use = cue("sanctuaryTiles", .use, step)
+                    use.squares = [square]
+                    cues.append(use)
+                } else {
+                    cues.append(EffectCue("sanctuaryTiles", .use, owner: owner, step: last, piece: gained?.piece?.id, from: square, to: square, squares: [square]))
+                }
+            case (.pieceSummoned, "reinforcements"?):
+                cues.append(EffectCue("reinforcements", .extra("late"), owner: effect.owner, step: last, piece: effect.piece?.id, to: effect.square,
+                                      other: events[last].pieceID, otherAt: events[last].landedOn))
+            default:
+                continue
+            }
+        }
+        return cues.enumerated().sorted { ($0.element.step ?? 0, $0.offset) < ($1.element.step ?? 0, $1.offset) }.map(\.element)
+    }
+
+    private static func gain(_ card: AugmentID, _ color: PlayerColor, _ before: EffectFacts, _ after: EffectFacts) -> (now: HUDProgress, by: Int)? {
+        guard before.cards[color]?.contains(card) == true, let new = after.counters[color]?[card] else { return nil }
+        let by = new.value - (before.counters[color]?[card]?.value ?? 0)
+        return by > 0 ? (new, by) : nil
+    }
+}
