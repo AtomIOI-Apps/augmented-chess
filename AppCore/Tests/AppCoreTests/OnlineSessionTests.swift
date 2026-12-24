@@ -100,6 +100,16 @@ private func acts(_ referee: LocalReferee) -> Int {
     referee.received.count { if case .act = $0 { true } else { false } }
 }
 
+/// The shipping catalog has no activated ability.
+private struct SwapAbility: AugmentBehavior {
+    static let id: AugmentID = "test.swapAbility"
+    var definition = AugmentDefinition(
+        id: SwapAbility.id, name: "Swap", tier: .gold, archetype: .tempoEconomy, summary: "test augment")
+    func abilities(owner: PlayerColor, state: MatchState, engine: ChessEngine) -> [AbilityActivation] {
+        [AbilityActivation(source: Self.id)]
+    }
+}
+
 /// A link the test feeds by hand.
 private final class StubLink: OnlineLink {
     var events: (@MainActor (ServerMessage?) -> Void)?
@@ -302,11 +312,12 @@ final class OnlineMatchTests: XCTestCase {
         var replica = try! Replica(snapshot: snapshot(of: h, token: seats.seat!.token))
         _ = replica.receive(.started(game: 1))
 
+        let engine = ChessEngine(catalog: AugmentCatalog.standard.adding([SwapAbility()]))
         func phone(fen: String, settings s: GameSettings = settings(), prepare: (MatchController) -> Void = { _ in })
             -> (MatchController, () -> [Action]) {
             var sent: [Action] = []
             let output = RemoteOutput(play: { sent.append($0) }, resign: {}, offerDraw: {})
-            let c = MatchController(replica: replica, recordID: UUID(), settings: s, output: output)
+            let c = MatchController(replica: replica, recordID: UUID(), settings: s, output: output, engine: engine)
             var config = base.state.config
             config.startFEN = fen
             config.draft = .none
@@ -344,12 +355,16 @@ final class OnlineMatchTests: XCTestCase {
         XCTAssertEqual(twinSent().count, 1)
         XCTAssertEqual(twinSent().first?.steps.count, 2)
 
-        let (ability, abilitySent) = phone(fen: twinFEN)
-        ability.submit(.ability(AbilityActivation(source: TwinStep.id)))
+        let (ability, abilitySent) = phone(fen: twinFEN) { c in
+            c.state[player: .white].augments = [OwnedAugment(id: SwapAbility.id, stage: 0)]
+        }
+        ability.activateAbility(AbilityActivation(source: TwinStep.id))
         XCTAssertEqual(abilitySent().count, 0, "an illegal action is never sent")
-        let (legal, legalSent) = phone(fen: kingCaptureFEN)
-        legal.submit(.move(ChessEngine().legalActions(legal.state, for: .white).compactMap(\.steps.first)[0]))
-        XCTAssertEqual(legalSent().count, 1)
+        let swap = AbilityActivation(source: SwapAbility.id)
+        ability.activateAbility(swap)
+        ability.activateAbility(swap)
+        XCTAssertEqual(abilitySent(), [.ability(swap)])
+        XCTAssertTrue(ability.awaitingReferee)
     }
 
     private func snapshot(of h: Harness, token: String) -> Snapshot {
