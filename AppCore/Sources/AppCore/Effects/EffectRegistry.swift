@@ -19,6 +19,14 @@ public enum EffectRegistry {
     static let list: [CardEffects] = [
         SanctuaryEffects.card,
         MonarchEffects.card,
+        ForwardMarchEffects.card,
+        FlankGuardEffects.card,
+        SidestepEffects.card,
+        CrossoverEffects.card,
+        BountyHunterEffects.card,
+        QuickCastlingEffects.card,
+        ReinforcementsEffects.card,
+        TwinStepEffects.card,
     ]
 
     /// False when the layer draws its own sign for everything this square's plain halo stands for.

@@ -48,6 +48,8 @@ public struct EffectFacts: Equatable, Sendable {
     public var counters: [PlayerColor: [AugmentID: HUDProgress]] = [:]
     public var usesLeft: [PlayerColor: [AugmentID: Int]] = [:]
     public var kings: [PlayerColor: PieceID] = [:]
+    /// Cards whose work still waits for room (Reinforcements with a full row).
+    public var waiting: [PlayerColor: Set<AugmentID>] = [:]
 
     public init() {}
     public init(_ projection: MatchProjection) {
@@ -62,6 +64,7 @@ public struct EffectFacts: Equatable, Sendable {
             for pill in player.pills {
                 counters[player.color, default: [:]][pill.id] = pill.progress ?? Self.progress(pill.counterText)
                 usesLeft[player.color, default: [:]][pill.id] = pill.usesRemaining
+                if pill.counterText == "Waiting" { waiting[player.color, default: []].insert(pill.id) }
             }
         }
     }
