@@ -1,4 +1,4 @@
-// Generated from the approved page, like EffectGolden.swift.
+// Generated from the approved page, like EffectGolden.swift. Seconds are the app's (see the cards for the few shifts).
 
 let goldenGold: [GoldenFrame] = [
     GoldenFrame(card: "knightlyMajesty", moment: "pick", seconds: 0.2, black: false, dusk: 0.00000, draws: [
@@ -99,5 +99,94 @@ let goldenGold: [GoldenFrame] = [
         GoldenDraw(mesh: "shoe", copies: 1, alpha: 1.00000, add: 0.00000, sum: 2.96180),
         GoldenDraw(mesh: "quad", copies: 1, alpha: 1.00000, add: 0.30000, sum: 3.05801),
         GoldenDraw(mesh: "quad", copies: 14, alpha: 1.00000, add: 0.55000, sum: 41.19225),
+    ]),
+    GoldenFrame(card: "ricochetBishops", moment: "pick", seconds: 0.2, black: false, dusk: 0.00000, draws: [
+        GoldenDraw(mesh: "box", copies: 2, alpha: 1.00000, add: 0.00000, sum: 8.08262),
+    ]),
+    GoldenFrame(card: "ricochetBishops", moment: "pick", seconds: 0.4, black: false, dusk: 0.00000, draws: [
+        GoldenDraw(mesh: "box", copies: 2, alpha: 1.00000, add: 0.00000, sum: 8.91120),
+        GoldenDraw(mesh: "quad", copies: 2, alpha: 0.95000, add: 0.35000, sum: 12.13643),
+        GoldenDraw(mesh: "quad", copies: 2, alpha: 0.95000, add: 0.60000, sum: 12.10489),
+        GoldenDraw(mesh: "quad", copies: 1, alpha: 0.80500, add: 0.30000, sum: 4.84682),
+        GoldenDraw(mesh: "quad", copies: 1, alpha: 1.00000, add: 0.50000, sum: 4.81586),
+        GoldenDraw(mesh: "quad", copies: 8, alpha: 1.00000, add: 0.40000, sum: 36.57820),
+        GoldenDraw(mesh: "quad", copies: 1, alpha: 1.00000, add: 0.50000, sum: 3.46227),
+    ]),
+    GoldenFrame(card: "ricochetBishops", moment: "pick", seconds: 0.6, black: false, dusk: 0.00000, draws: [
+        GoldenDraw(mesh: "box", copies: 2, alpha: 1.00000, add: 0.00000, sum: 8.91120),
+        GoldenDraw(mesh: "quad", copies: 3, alpha: 0.95000, add: 0.35000, sum: 17.15964),
+        GoldenDraw(mesh: "quad", copies: 3, alpha: 0.95000, add: 0.60000, sum: 17.07939),
+        GoldenDraw(mesh: "quad", copies: 1, alpha: 0.13833, add: 0.30000, sum: 5.12988),
+        GoldenDraw(mesh: "quad", copies: 3, alpha: 1.00000, add: 0.50000, sum: 10.61424),
+        GoldenDraw(mesh: "quad", copies: 24, alpha: 1.00000, add: 0.40000, sum: 77.71631),
+        GoldenDraw(mesh: "quad", copies: 1, alpha: 0.55400, add: 0.30000, sum: 2.39859),
+        GoldenDraw(mesh: "quad", copies: 1, alpha: 0.96967, add: 0.30000, sum: 3.57809),
+        GoldenDraw(mesh: "quad", copies: 1, alpha: 1.00000, add: 0.50000, sum: 3.69774),
+    ]),
+    GoldenFrame(card: "ricochetBishops", moment: "pick", seconds: 0.85, black: false, dusk: 0.00000, draws: [
+        GoldenDraw(mesh: "box", copies: 2, alpha: 1.00000, add: 0.00000, sum: 8.91120),
+        GoldenDraw(mesh: "quad", copies: 5, alpha: 0.95000, add: 0.35000, sum: 24.74519),
+        GoldenDraw(mesh: "quad", copies: 5, alpha: 0.95000, add: 0.60000, sum: 24.64338),
+        GoldenDraw(mesh: "quad", copies: 1, alpha: 0.13633, add: 0.30000, sum: 4.07394),
+        GoldenDraw(mesh: "quad", copies: 2, alpha: 1.00000, add: 0.50000, sum: 5.03482),
+        GoldenDraw(mesh: "quad", copies: 16, alpha: 1.00000, add: 0.40000, sum: 33.15420),
+        GoldenDraw(mesh: "quad", copies: 1, alpha: 0.55200, add: 0.30000, sum: 1.34359),
+    ]),
+    GoldenFrame(card: "ricochetBishops", moment: "pick", seconds: 1.1, black: false, dusk: 0.00000, draws: [
+        GoldenDraw(mesh: "box", copies: 2, alpha: 1.00000, add: 0.00000, sum: 8.91120),
+        GoldenDraw(mesh: "quad", copies: 5, alpha: 0.29687, add: 0.35000, sum: 24.74519),
+        GoldenDraw(mesh: "quad", copies: 5, alpha: 0.29687, add: 0.60000, sum: 24.64338),
+    ]),
+    GoldenFrame(card: "ricochetBishops", moment: "owned", seconds: 0, black: false, dusk: 0.00000, draws: [
+        GoldenDraw(mesh: "box", copies: 2, alpha: 1.00000, add: 0.00000, sum: 8.91120),
+    ]),
+    GoldenFrame(card: "ricochetBishops", moment: "use", seconds: 0.105789, black: false, dusk: 0.00000, draws: [
+        GoldenDraw(mesh: "box", copies: 2, alpha: 1.00000, add: 0.00000, sum: 8.91120),
+        GoldenDraw(mesh: "quad", copies: 1, alpha: 0.95000, add: 0.30000, sum: 5.95612),
+        GoldenDraw(mesh: "quad", copies: 1, alpha: 1.00000, add: 0.55000, sum: 5.87853),
+        GoldenDraw(mesh: "quad", copies: 1, alpha: 0.90000, add: 0.45000, sum: 4.08116),
+    ]),
+    GoldenFrame(card: "ricochetBishops", moment: "use", seconds: 0.176316, black: false, dusk: 0.00000, draws: [
+        GoldenDraw(mesh: "box", copies: 2, alpha: 1.00000, add: 0.00000, sum: 8.91120),
+        GoldenDraw(mesh: "quad", copies: 1, alpha: 0.95000, add: 0.30000, sum: 5.88862),
+        GoldenDraw(mesh: "quad", copies: 1, alpha: 1.00000, add: 0.55000, sum: 5.81103),
+        GoldenDraw(mesh: "quad", copies: 1, alpha: 0.90000, add: 0.45000, sum: 4.03672),
+    ]),
+    GoldenFrame(card: "ricochetBishops", moment: "use", seconds: 0.264474, black: false, dusk: 0.00000, draws: [
+        GoldenDraw(mesh: "box", copies: 2, alpha: 1.00000, add: 0.00000, sum: 8.91120),
+        GoldenDraw(mesh: "quad", copies: 2, alpha: 0.95000, add: 0.30000, sum: 10.03215),
+        GoldenDraw(mesh: "quad", copies: 2, alpha: 1.00000, add: 0.55000, sum: 9.94009),
+        GoldenDraw(mesh: "quad", copies: 1, alpha: 0.90000, add: 0.45000, sum: 3.04696),
+        GoldenDraw(mesh: "quad", copies: 1, alpha: 0.73333, add: 0.30000, sum: 4.19060),
+        GoldenDraw(mesh: "quad", copies: 1, alpha: 0.73333, add: 0.40000, sum: 3.93083),
+        GoldenDraw(mesh: "quad", copies: 1, alpha: 1.00000, add: 0.50000, sum: 4.04972),
+        GoldenDraw(mesh: "quad", copies: 20, alpha: 1.00000, add: 0.40000, sum: 73.32074),
+    ]),
+    GoldenFrame(card: "ricochetBishops", moment: "use", seconds: 0.414844, black: false, dusk: 0.00000, draws: [
+        GoldenDraw(mesh: "box", copies: 2, alpha: 1.00000, add: 0.00000, sum: 8.91120),
+        GoldenDraw(mesh: "quad", copies: 2, alpha: 0.95000, add: 0.30000, sum: 9.83340),
+        GoldenDraw(mesh: "quad", copies: 2, alpha: 1.00000, add: 0.55000, sum: 9.74134),
+        GoldenDraw(mesh: "quad", copies: 1, alpha: 0.32143, add: 0.45000, sum: 2.90896),
+        GoldenDraw(mesh: "quad", copies: 1, alpha: 0.23333, add: 0.30000, sum: 4.51228),
+        GoldenDraw(mesh: "quad", copies: 1, alpha: 0.23333, add: 0.40000, sum: 4.12006),
+        GoldenDraw(mesh: "quad", copies: 1, alpha: 1.00000, add: 0.50000, sum: 3.99810),
+        GoldenDraw(mesh: "quad", copies: 20, alpha: 1.00000, add: 0.40000, sum: 69.30810),
+        GoldenDraw(mesh: "quad", copies: 6, alpha: 0.57143, add: 0.00000, sum: 14.45870),
+    ]),
+    GoldenFrame(card: "ricochetBishops", moment: "use", seconds: 0.585938, black: false, dusk: 0.00000, draws: [
+        GoldenDraw(mesh: "box", copies: 2, alpha: 1.00000, add: 0.00000, sum: 8.91120),
+        GoldenDraw(mesh: "quad", copies: 2, alpha: 0.39583, add: 0.30000, sum: 9.83340),
+        GoldenDraw(mesh: "quad", copies: 2, alpha: 0.41667, add: 0.55000, sum: 9.74134),
+        GoldenDraw(mesh: "quad", copies: 6, alpha: 0.14286, add: 0.00000, sum: 15.17806),
+    ]),
+    GoldenFrame(card: "ricochetBishops", moment: "echo", seconds: 0.12, black: false, dusk: 0.00000, draws: [
+        GoldenDraw(mesh: "box", copies: 2, alpha: 1.00000, add: 0.00000, sum: 8.91120),
+        GoldenDraw(mesh: "quad", copies: 1, alpha: 1.00000, add: 0.30000, sum: 5.82574),
+        GoldenDraw(mesh: "quad", copies: 1, alpha: 1.00000, add: 0.50000, sum: 3.65818),
+    ]),
+    GoldenFrame(card: "ricochetBishops", moment: "echo", seconds: 0.25, black: false, dusk: 0.00000, draws: [
+        GoldenDraw(mesh: "box", copies: 2, alpha: 1.00000, add: 0.00000, sum: 8.91120),
+        GoldenDraw(mesh: "quad", copies: 2, alpha: 0.66667, add: 0.30000, sum: 9.79439),
+        GoldenDraw(mesh: "quad", copies: 1, alpha: 1.00000, add: 0.50000, sum: 3.82151),
     ]),
 ]

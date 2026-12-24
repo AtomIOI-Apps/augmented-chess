@@ -20,6 +20,7 @@ public enum EffectRegistry {
         SanctuaryEffects.card,
         MonarchEffects.card,
         MajestyEffects.card,
+        RicochetEffects.card,
     ]
 
     /// False when the layer draws its own sign for everything this square's plain halo stands for.

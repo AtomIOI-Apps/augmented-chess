@@ -104,6 +104,22 @@ final class EffectCardTests: XCTestCase {
         }
     }
 
+    /// The bounce point follows from both ends; with two ways the open one counts.
+    func testTheBishopTurnsAtTheRail() {
+        func turn(_ a: String, _ b: String, blocked: [String] = []) -> String? {
+            RicochetEffects.bounce(from: .named(a), to: .named(b)) { square in !blocked.contains { .named($0) == square } }
+                .map { "\("abcdefgh".map { $0 }[$0.file])\($0.rank + 1)" }
+        }
+        XCTAssertEqual(turn("e2", "f7"), "h5")
+        XCTAssertEqual(turn("f7", "e2"), "h5")
+        XCTAssertEqual(turn("b1", "b3"), "a2")
+        XCTAssertEqual(turn("d1", "e8"), "h5")
+        XCTAssertEqual(turn("d1", "e8", blocked: ["g4"]), "a4")
+        XCTAssertNil(turn("c1", "e3"))
+        // Shortest bounce: 0.185 s for the plain move plus 0.15 s.
+        XCTAssertLessThanOrEqual(RicochetEffects.lands, 0.335)
+    }
+
     func testFreezeText() {
         XCTAssertEqual(EffectFreeze("ascendedMonarch:pick:0.8"), EffectFreeze(card: "ascendedMonarch", moment: .pick, seconds: 0.8))
         XCTAssertEqual(EffectFreeze("sanctuaryTiles:break:0.2")?.moment, .extra("break"))
