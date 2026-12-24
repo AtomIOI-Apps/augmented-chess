@@ -1,7 +1,7 @@
 import Foundation
 import ChessCore
 
-/// Display copy and art for the 18 Set 1 augments. Gameplay lives in ChessCore; this is what
+/// Display copy and art for the Set 1 augments. Gameplay lives in ChessCore; this is what
 /// the catalog, draft cards and detail sheet show. Ids match ChessCore's `AugmentID`s.
 public struct AugmentInfo: Identifiable, Hashable, Sendable {
     public let id: String
@@ -14,10 +14,14 @@ public struct AugmentInfo: Identifiable, Hashable, Sendable {
     public let rules: String
     /// "How it plays" explanation next to the diagram.
     public let howItPlays: String
+    /// Set only where a word of `name` is too wide for the in-match HUD slot.
+    public internal(set) var shortName: String? = nil
+    /// The name printed in the HUD slot. Everywhere else, and for VoiceOver, use `name`.
+    public var slotName: String { shortName ?? name }
     /// Draft stages (1-based) where this tier can be offered.
     public var stages: [Int] {
         switch tier {
-        case .silver: [1, 2]
+        case .silver: [1, 2, 3]
         case .gold: [1, 2, 3]
         case .prismatic: [2, 3]
         }
@@ -76,20 +80,33 @@ public enum AugmentLibrary {
                     howItPlays: "A Rook on a1 can pass a Knight on b1 and keep sliding."),
         AugmentInfo(id: "sanctuaryTiles", name: "Sanctuary Tiles", tier: .silver, archetype: .boardControl,
                     cardText: "Sanctuary tiles grant a 1-hit capture shield.",
-                    rules: "Two mirrored squares on ranks 4 and 5 become Sanctuaries. The first friendly piece to end a turn on one gains a shield that blocks one capture.",
+                    rules: "Two mirrored squares on ranks 4 and 5 become your Sanctuaries. A piece of yours that ends your turn on one gains a shield that blocks one capture. Each square works once.",
                     howItPlays: "Park a piece on a glowing tile to earn a shield."),
         AugmentInfo(id: "bountyHunter", name: "Bounty Hunter", tier: .silver, archetype: .tempoEconomy,
                     cardText: "Your next 2 captures earn bonus rerolls.",
-                    rules: "Your next 2 captures each grant +1 reroll for future augment drafts.",
+                    rules: "Your next 2 captures each give +1 reroll for later augment drafts. A capture stopped by a shield does not count.",
                     howItPlays: "Captures now pay off in better drafts later."),
         AugmentInfo(id: "quickCastling", name: "Quick Castling", tier: .silver, archetype: .tempoEconomy,
-                    cardText: "Castle even after your King has moved.",
-                    rules: "Once per match you may castle even if your King has already moved once, or through an attacked square.",
+                    cardText: "Castle once, even after moving.",
+                    rules: "Once per match, castle even if your King or Rook has moved. Both must be on your back rank with a clear path. Attacked squares are allowed. Tap the King, then the Rook.",
                     howItPlays: "A King that stepped to f1 can still castle short."),
         AugmentInfo(id: "twinStep", name: "Twin Step", tier: .silver, archetype: .tempoEconomy,
                     cardText: "Once per match, move two pawns in one turn.",
                     rules: "Activate once per match to move two different pawns in a single turn.",
                     howItPlays: "Push both center pawns at once to seize space."),
+        AugmentInfo(id: "sidestep", name: "Sidestep", tier: .silver, archetype: .pieceEvolution,
+                    cardText: "Pawns can also step 1 square sideways.",
+                    rules: "Your pawns can also move 1 square left or right onto an empty square. This step never captures.",
+                    howItPlays: "A pawn on e4 can slip to d4 or f4."),
+        AugmentInfo(id: "crossover", name: "Crossover", tier: .silver, archetype: .pieceEvolution,
+                    cardText: "Bishops can step 1 square straight.",
+                    rules: "Your Bishops can also move 1 square up, down, left or right onto an empty square. This step never captures.",
+                    howItPlays: "A Bishop can switch to the other square color."),
+        AugmentInfo(id: "reinforcements", name: "Reinforcements", tier: .silver, archetype: .tempoEconomy,
+                    cardText: "Gain 1 extra pawn on your 2nd rank.",
+                    rules: "Gain 1 extra pawn on an empty square of your 2nd rank. If the rank is full, it arrives after your first turn that leaves a square free.",
+                    howItPlays: "Move a pawn forward and a fresh one fills the gap.",
+                    shortName: "Reinforce"),
         // Gold
         AugmentInfo(id: "knightlyMajesty", name: "Knightly Majesty", tier: .gold, archetype: .pieceEvolution,
                     cardText: "Queen permanently gains Knight movement.",
@@ -110,7 +127,8 @@ public enum AugmentLibrary {
         AugmentInfo(id: "necromancersToll", name: "Necromancer's Toll", tier: .gold, archetype: .captureTrigger,
                     cardText: "After 4 captures, raise a fallen piece.",
                     rules: "After capturing 4 enemy pieces, your most valuable fallen non-Queen piece returns to an empty square on your back rank.",
-                    howItPlays: "Trade actively: the fourth capture brings a Rook home."),
+                    howItPlays: "Trade actively: the fourth capture brings a Rook home.",
+                    shortName: "Necro Toll"),
         AugmentInfo(id: "vanguardSwap", name: "Vanguard Swap", tier: .gold, archetype: .tempoEconomy,
                     cardText: "Every 4 turns, swap two adjacent pieces.",
                     rules: "Every 4 turns you may spend your turn swapping two orthogonally adjacent friendly pieces.",
@@ -127,7 +145,8 @@ public enum AugmentLibrary {
         AugmentInfo(id: "recombobulator", name: "Recombobulator", tier: .prismatic, archetype: .riskReward,
                     cardText: "Minor pieces transform into stronger ones.",
                     rules: "Your Knights and Bishops immediately transform into random stronger pieces, and you gain a bonus Pawn.",
-                    howItPlays: "Roll the dice on your minors: Rooks are likely."),
+                    howItPlays: "Roll the dice on your minors: Rooks are likely.",
+                    shortName: "Recombob"),
         AugmentInfo(id: "doubleTime", name: "Double Time", tier: .prismatic, archetype: .tempoEconomy,
                     cardText: "Every 5th turn, move twice.",
                     rules: "Every 5th full turn you take two moves in a row. The first move can't capture the King.",

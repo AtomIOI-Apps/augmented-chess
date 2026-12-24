@@ -27,10 +27,9 @@ let kingCaptureFEN = "4k3/8/8/8/8/8/4R3/4K3 w - - 0 1"
 let promotionFEN = "4k3/P7/8/8/8/8/8/4K3 w - - 0 1"
 let captureFEN = "4k3/8/8/3p4/4P3/8/8/4K3 w - - 0 1"
 
-func settings(curtain: Bool = false, turn: Bool = true, confirm: Bool = false,
-                      autoQueen: Bool = true) -> GameSettings {
+func settings(turn: Bool = true, confirm: Bool = false,
+              autoQueen: Bool = true) -> GameSettings {
     var s = GameSettings()
-    s.passAndPlayCurtain = curtain
     s.turnBoardToPlayer = turn
     s.confirmMoves = confirm
     s.autoQueen = autoQueen

@@ -62,6 +62,26 @@ extension AugmentTier {
     }
 }
 
+/// An augment's name in a narrow place, never broken inside a word: one line where it fits, else one
+/// line per word. Letters only get smaller when a single word is too wide.
+struct AugmentNameText: View {
+    let name: String
+
+    var body: some View {
+        let words = name.split(separator: " ")
+        ViewThatFits(in: .horizontal) {
+            Text(name)
+                .lineLimit(1)
+            // As many lines as words: a broken word would need one more, so the text shrinks instead.
+            Text(words.joined(separator: "\n"))
+                .lineLimit(words.count)
+                .minimumScaleFactor(0.5)
+                .accessibilityLabel(name)
+        }
+        .multilineTextAlignment(.center)
+    }
+}
+
 /// Grid card in the Augments catalog (mockup 03).
 struct AugmentCard: View {
     let info: AugmentInfo

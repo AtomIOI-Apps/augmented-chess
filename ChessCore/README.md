@@ -4,7 +4,7 @@ The deterministic rule engine for Augmented Chess. It is pure Swift and imports 
 
 ```bash
 # Swift 6 toolchain (6.4 tested); Linux or macOS
-swift build && swift test                       # 70 XCTests incl. perft
+swift build && swift test                       # includes perft
 swift build -c release --product chess-sim
 .build/release/chess-sim fuzz --games 500 --seed 1   # random legal actions incl. drafts
 .build/release/chess-sim selfplay --seed 7           # print one random game
@@ -22,7 +22,7 @@ swift build -c release --product chess-sim
 ## Using it (UI / bot)
 
 ```swift
-let engine = ChessEngine()                       // catalog: .standard (the 3 proof augments)
+let engine = ChessEngine()                       // catalog: .standard (the playable augments)
 var state = try engine.newMatch(MatchConfig(seed: MatchSeed(seed)))   // opens the stage-1 draft
 
 engine.actors(state)                             // who may act now (both players during a draft)

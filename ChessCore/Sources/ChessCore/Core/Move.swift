@@ -6,6 +6,8 @@ public enum MoveFlag: UInt8, Hashable, Sendable, Codable {
     case enPassant
     case castleKingside
     case castleQueenside
+    /// Quick Castling augment. `Move.to` is the ROOK's square, not where the King ends up.
+    case quickCastle
 }
 
 /// How the piece travels. Decides the Capture-Shield bounce (ruling 5): sliders stop on the last

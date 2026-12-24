@@ -10,8 +10,13 @@ public enum SidePreference: String, Codable, CaseIterable, Sendable {
 public struct CasualPrefs: Codable, Equatable, Sendable {
     public var botID: String = "elena"
     public var timeControl: TimeControl = .blitz5
-    public var draftStyle: DraftStyle = .classic
+    public var draftStyle: DraftStyle = .silverRush
     public var side: SidePreference = .random
+    /// Saved with the settings, so one-time steps run once. A save without it is older than version 1.
+    public private(set) var version = CasualPrefs.currentVersion
+
+    /// 1: Silver Rush becomes the selected draft style, once.
+    private static let currentVersion = 1
 
     public init() {}
 
@@ -20,7 +25,9 @@ public struct CasualPrefs: Codable, Equatable, Sendable {
         let d = CasualPrefs.blank
         botID = try c.decodeIfPresent(String.self, forKey: .botID) ?? d.botID
         timeControl = try c.decodeIfPresent(TimeControl.self, forKey: .timeControl) ?? d.timeControl
-        draftStyle = (try? c.decodeIfPresent(DraftStyle.self, forKey: .draftStyle)) ?? d.draftStyle
+        let saved = (try? c.decodeIfPresent(Int.self, forKey: .version)) ?? 0
+        draftStyle = saved < 1 ? .silverRush
+            : (try? c.decodeIfPresent(DraftStyle.self, forKey: .draftStyle)) ?? d.draftStyle
         side = (try? c.decodeIfPresent(SidePreference.self, forKey: .side)) ?? d.side
     }
 
@@ -31,10 +38,22 @@ public struct CasualPrefs: Codable, Equatable, Sendable {
 }
 
 /// Remembered pass-and-play setup. Blank names fall back at match start.
+/// Where a friend duel is played.
+public enum DuelPlace: String, Codable, CaseIterable, Sendable {
+    case samePhone, online
+
+    public var title: String { self == .samePhone ? "Same phone" : "Online" }
+}
+
 public struct DuelPrefs: Codable, Equatable, Sendable {
     public var whiteName: String = ""
     public var blackName: String = ""
     public var timeControl: TimeControl = .blitz5
+    public var place: DuelPlace = .samePhone
+    /// Online is always timed, so it remembers its own.
+    public var onlineTimeControl: TimeControl = .blitz5
+    /// Blank uses the profile name.
+    public var onlineName: String = ""
 
     public init() {}
 
@@ -43,6 +62,15 @@ public struct DuelPrefs: Codable, Equatable, Sendable {
         whiteName = try c.decodeIfPresent(String.self, forKey: .whiteName) ?? ""
         blackName = try c.decodeIfPresent(String.self, forKey: .blackName) ?? ""
         timeControl = try c.decodeIfPresent(TimeControl.self, forKey: .timeControl) ?? .blitz5
+        place = (try? c.decodeIfPresent(DuelPlace.self, forKey: .place)) ?? .samePhone
+        let online = (try? c.decodeIfPresent(TimeControl.self, forKey: .onlineTimeControl)) ?? .blitz5
+        onlineTimeControl = OnlineSession.timeControls.contains(online) ? online : .blitz5
+        onlineName = (try? c.decodeIfPresent(String.self, forKey: .onlineName)) ?? ""
+    }
+
+    public func onlineName(profileName: String) -> String {
+        let typed = onlineName.trimmingCharacters(in: .whitespaces)
+        return typed.isEmpty ? profileName.trimmingCharacters(in: .whitespaces) : typed
     }
 
     /// Names shown and used for the match. Blank white uses the profile name (then "Player 1").
@@ -57,13 +85,15 @@ public struct DuelPrefs: Codable, Equatable, Sendable {
 
 /// Everything the Play hub needs to start any mode with one tap.
 public struct QuickStartPrefs: Codable, Equatable, Sendable {
-    /// Mode a brand-new player starts in (D9). Casual vs Elena during testing;
-    /// **switch to `.ranked` before deploying to real users.**
+    /// Mode a brand-new player starts in (D9): Casual vs Elena.
     public static let defaultMode: GameMode = .casual
 
     public var lastMode: GameMode = QuickStartPrefs.defaultMode
     public var casual = CasualPrefs()
     public var duel = DuelPrefs()
+
+    /// The mode the hub opens: a saved mode that is switched off opens as Casual.
+    public var hubMode: GameMode { GameMode.playable.contains(lastMode) ? lastMode : .casual }
 
     public init() {}
 
@@ -151,6 +181,8 @@ public enum QuickStart {
 
     /// Prefs updated from a setup the player just started, so the next tap repeats it.
     public static func remembering(_ setup: MatchSetup, in prefs: QuickStartPrefs) -> QuickStartPrefs {
+        // An online match leaves the same-phone duel's remembered setup alone.
+        guard !setup.isRemote else { return prefs }
         var p = prefs
         p.lastMode = setup.mode
         switch setup.mode {

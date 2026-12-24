@@ -54,10 +54,12 @@ public struct AugmentDefinition: Hashable, Sendable, Codable {
     public var enabled: Bool
     /// Numeric tuning knobs (e.g. "checksToWin": 6).
     public var params: [String: Int]
+    /// The card only pays off through a later draft; never offered in the last stage.
+    public var requiresLaterDraft: Bool
 
     public init(
         id: AugmentID, name: String, tier: AugmentTier, archetype: AugmentArchetype, summary: String,
-        badgeIcon: String = "", enabled: Bool = true, params: [String: Int] = [:]
+        badgeIcon: String = "", enabled: Bool = true, params: [String: Int] = [:], requiresLaterDraft: Bool = false
     ) {
         self.id = id
         self.name = name
@@ -67,6 +69,7 @@ public struct AugmentDefinition: Hashable, Sendable, Codable {
         self.badgeIcon = badgeIcon
         self.enabled = enabled
         self.params = params
+        self.requiresLaterDraft = requiresLaterDraft
     }
 
     public func param(_ key: String, default value: Int) -> Int { params[key] ?? value }
@@ -159,6 +162,9 @@ public protocol AugmentBehavior: Sendable {
     /// Check, "King capturable" warnings) then runs the full pipeline for this owner.
     var modifiesGeometry: Bool { get }
 
+    /// False for augments with no `modifyMoves`, so move generation keeps its no-augment fast path.
+    var modifiesMoves: Bool { get }
+
     /// Piece kinds that cannot capture or check the owner's King.
     var kingImmuneTo: Set<PieceKind> { get }
 
@@ -198,11 +204,14 @@ public protocol AugmentBehavior: Sendable {
 
     /// UI: counter text on the augment pill (e.g. "3/6").
     func hudCounter(owner: PlayerColor, state: MatchState) -> String?
+    /// The counter as numbers, for cards that fill up towards a goal.
+    func hudProgress(owner: PlayerColor, state: MatchState) -> HUDProgress?
 }
 
 extension AugmentBehavior {
     public var id: AugmentID { definition.id }
     public var modifiesGeometry: Bool { false }
+    public var modifiesMoves: Bool { true }
     public var kingImmuneTo: Set<PieceKind> { [] }
     public func onAcquire(owner: PlayerColor, state: inout MatchState, rng: inout DeterministicRNG) {}
     public func modifyMoves(piece: Piece, at square: Square, owner: PlayerColor, state: MatchState, moves: inout [Move]) {}
@@ -216,6 +225,7 @@ extension AugmentBehavior {
     public func environmentPhase(mover: PlayerColor, owner: PlayerColor, state: inout MatchState, engine: ChessEngine) {}
     public func pieceBadges(owner: PlayerColor, state: MatchState) -> [PieceBadge] { [] }
     public func hudCounter(owner: PlayerColor, state: MatchState) -> String? { nil }
+    public func hudProgress(owner: PlayerColor, state: MatchState) -> HUDProgress? { nil }
 }
 
 /// Registry of augment behaviours. The engine holds one; replays must use the same catalog.
@@ -259,9 +269,29 @@ public struct AugmentCatalog: Sendable {
         return c
     }
 
+    /// The card list matches under rules number `number` are played and replayed with; nil if this
+    /// build cannot play that number. Each list is spelled out and never edited once phones have it:
+    /// a new card gets a new number. Draft offers depend on the order.
+    public static func forRules(_ number: Int) -> AugmentCatalog? {
+        switch number {
+        case 1:
+            AugmentCatalog([
+                ForwardMarch(), FlankGuard(), Sidestep(), Crossover(),
+                BountyHunter(), SanctuaryTiles(), QuickCastling(), Reinforcements(),
+                TwinStep(),
+                KnightlyMajesty(), RicochetBishops(),
+                SixfoldCheck(), AscendedMonarch(),
+            ])
+        default:
+            nil
+        }
+    }
+
     /// The shipping set implemented so far.
     public static let standard = AugmentCatalog([
-        ForwardMarch(), FlankGuard(),
+        ForwardMarch(), FlankGuard(), Sidestep(), Crossover(),
+        BountyHunter(), SanctuaryTiles(), QuickCastling(), Reinforcements(),
+        TwinStep(),
         KnightlyMajesty(), RicochetBishops(),
         SixfoldCheck(), AscendedMonarch(),
     ])

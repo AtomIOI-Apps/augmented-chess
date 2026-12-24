@@ -10,26 +10,45 @@ public struct GardenCamera: Equatable, Sendable {
     public var x: Double
     public var y: Double
     public var z: Double
-    /// Screen height of the horizon, as a fraction of the view height from the top.
-    public var horizon: Double
+    /// Screen height of the point the camera looks at, as a fraction of the view height from the top.
+    public var centre: Double
+    /// Radians, positive looking down.
+    public var pitch: Double
+    /// Focal length in points at `GardenScene.referenceHeight`.
+    public var focal: Double
     /// Radians, positive clockwise.
     public var roll: Double
     /// Gate opening, 0 (closed) to 1.
     public var gate: Double
 
-    public init(x: Double, y: Double, z: Double, horizon: Double, roll: Double, gate: Double) {
+    public init(x: Double, y: Double, z: Double, centre: Double, pitch: Double = 0,
+                focal: Double = GardenScene.focalLength, roll: Double, gate: Double) {
         self.x = x
         self.y = y
         self.z = z
-        self.horizon = horizon
+        self.centre = centre
+        self.pitch = pitch
+        self.focal = focal
         self.roll = roll
         self.gate = gate
     }
+
+    /// Screen height of the horizon, as a fraction of the view height. Far above the screen once
+    /// the camera looks down at the table.
+    public var horizon: Double { centre - focal / GardenScene.referenceHeight * tan(pitch) }
+
+    /// Standing sprites are flat pictures: seen from above they shorten, but never to nothing.
+    public var standing: Double { max(0.62, cos(pitch)) }
 }
 
-/// The path from the closed gate to the chess table.
+/// The path from the closed gate to the player's seat at the chess table.
 public enum GardenFlight {
-    public static let duration: TimeInterval = 2.3
+    public static let duration: TimeInterval = 1.35
+
+    /// Behind the second arch the camera starts to rise over the table.
+    private static let riseZ: Double = 16.4
+    /// The height at the table the camera keeps looking at while it rises.
+    private static let aimHeight: Double = 1.55
 
     /// How far along the flight `time` is, 0...1. `nil` (at rest) is 0.
     public static func progress(at time: TimeInterval?) -> Double {
@@ -40,21 +59,32 @@ public enum GardenFlight {
     /// - Parameters:
     ///   - time: seconds since the flight started, or `nil` at rest (slight sway).
     ///   - idle: a running clock that drives the sway at rest; 0 holds the camera still.
-    public static func camera(at time: TimeInterval?, idle: TimeInterval) -> GardenCamera {
+    ///   - size: the view; the seat at the end depends on its shape.
+    public static func camera(at time: TimeInterval?, idle: TimeInterval, size: CGSize) -> GardenCamera {
         typealias M = GardenMath
         let resting = (time ?? -1) < 0
         let e = progress(at: time)
-        let go = e <= 0 ? 0 : pow(M.smoothstep(0.1, 1.02, e), 1.25)
+        let seat = GardenSeat(size: size)
+        let go = 1 - pow(1 - M.smoothstep(0.04, 1, e), 1.5)
         let sway = resting ? sin(idle * 0.35) * 0.1 : sin(e * .pi * 2) * 0.32 * (1 - e)
         let bob = resting ? sin(idle * 0.5) * 0.03 : sin(e * .pi) * 0.35
-        let climbing = M.lerp(0.335, 0.5, M.smoothstep(0.05, 0.4, e))
+        // Low through both arches, then up over the table while always looking at it.
+        let z = M.lerp(-1.6, seat.z, go)
+        let rise = M.smoothstep(riseZ, seat.z, z)
+        let y = M.lerp(1.75, seat.y, rise) + bob
+        let correction = seat.pitch / aim(y: seat.y, z: seat.z)
+        let look = aim(y: y, z: z) * M.lerp(1, correction, rise) * M.smoothstep(0.05, 0.4, e)
         return GardenCamera(
-            x: sway,
-            y: M.lerp(1.75, 4.6, M.smoothstep(0.55, 1, e)) + bob,
-            z: M.lerp(-1.6, 19.3, go),
-            horizon: M.lerp(climbing, 0.13, M.smoothstep(0.6, 1, e)),
+            x: sway, y: y, z: z,
+            centre: M.lerp(0.335, 0.5, M.smoothstep(0.05, 0.6, e)),
+            pitch: resting ? 0 : look,
+            focal: M.lerp(GardenScene.focalLength, seat.focal, rise),
             roll: resting ? 0 : sin(e * .pi * 2) * 0.035,
             gate: M.smoothstep(0.02, 0.34, e))
+    }
+
+    private static func aim(y: Double, z: Double) -> Double {
+        atan2(y - aimHeight, GardenScene.tableZ - z)
     }
 }
 
@@ -153,24 +183,35 @@ public enum GardenScene {
     /// Each gate door is hinged at x = plus or minus this.
     public static let gateHalfWidth: Double = 1.68
     public static let gateHeight: Double = 3.64
-    public static let tableZ: Double = 24
-    /// Height of the chess table's playing surface.
-    public static let tableTop: Double = 0.94
+    /// Middle of the chess table.
+    public static let tableZ: Double = 25.44
+    /// Height of the stone table top.
+    public static let tableTop: Double = 1.3
+    /// Height of the 3D board's squares. The board lies in the stone and stands out this little.
+    public static let boardSurface: Double = tableTop + 0.04
+    /// One square of the small board drawn during the flight.
     public static let tableSquare: Double = 0.36
-    /// The slab around the board: centred on x = 0, from the front edge to the back edge.
-    public static let tableHalfWidth: Double = 1.96
-    public static let tableFront: Double = tableZ - 0.45
-    public static let tableBack: Double = tableZ + 3.4
+    /// The slab is square.
+    public static let tableHalfWidth: Double = 1.77
+    public static let tableFront: Double = tableZ - tableHalfWidth
+    public static let tableBack: Double = tableZ + tableHalfWidth
+    /// Half the side of the dark joint around the 3D board (its frame is 1.08 board units wide).
+    public static let boardShadeHalfWidth: Double = 1.64
+    /// The pedestal's widest step and its height, as drawn by `gardenPedestal` in GardenFloor.metal.
+    static let pedestalRadius: Double = 1.86
+    static let pedestalHeight: Double = 1.105
 
     /// `nil` when the point is behind the camera or too close to it.
     public static func project(x: Double, y: Double, z: Double,
                                camera: GardenCamera, size: CGSize) -> GardenPoint? {
-        let depth = z - camera.z
+        let s = sin(camera.pitch), c = cos(camera.pitch)
+        let dy = y - camera.y, dz = z - camera.z
+        let depth = dz * c - dy * s
         guard depth >= minimumDepth else { return nil }
         let width = Double(size.width), height = Double(size.height)
-        let f = focalLength * height / referenceHeight
+        let f = camera.focal * height / referenceHeight
         return GardenPoint(x: width / 2 + f * (x - camera.x) / depth,
-                           y: camera.horizon * height + f * (camera.y - y) / depth,
+                           y: camera.centre * height - f * (dy * c + dz * s) / depth,
                            depth: depth)
     }
 
@@ -267,23 +308,43 @@ extension GardenScene {
     /// The props that touch the screen in this frame, far to near.
     public static func visibleProps(camera: GardenCamera, size: CGSize) -> [GardenSprite] {
         let width = Double(size.width), height = Double(size.height)
-        let f = focalLength * height / referenceHeight
+        let f = camera.focal * height / referenceHeight
         return props.compactMap { prop in
-            guard let top = project(x: prop.x, y: prop.h, z: prop.z, camera: camera, size: size) else { return nil }
-            let opacity = GardenMath.clamp((top.depth - minimumDepth) / 0.7)
-            let k = f / top.depth
-            let w = prop.w * k, h = prop.h * k
-            let x = top.x - w / 2
+            guard let foot = project(x: prop.x, y: 0, z: prop.z, camera: camera, size: size) else { return nil }
+            // An arch the camera has gone through never comes back, however far the camera then tilts.
+            let ahead = prop.sprite.hasPrefix("garden-arch") ? min(foot.depth, prop.z - camera.z) : foot.depth
+            let opacity = GardenMath.clamp((ahead - minimumDepth) / 0.7)
+            let k = f / foot.depth
+            let w = prop.w * k, h = prop.h * k * camera.standing
+            let x = foot.x - w / 2, top = foot.y - h
             // The margin covers the camera roll.
-            guard opacity > 0, x < width + 60, x + w > -60, top.y < height + 60, top.y + h > -60 else { return nil }
-            return GardenSprite(prop: prop, rect: CGRect(x: x, y: top.y, width: w, height: h), opacity: opacity)
+            guard opacity > 0, x < width + 60, x + w > -60, top < height + 60, foot.y > -60 else { return nil }
+            return GardenSprite(prop: prop, rect: CGRect(x: x, y: top, width: w, height: h), opacity: opacity)
         }
     }
 
     /// The table is skipped behind the closed gate and fades in while the gate opens.
     public static func tableOpacity(camera: GardenCamera) -> Double {
-        guard tableZ - camera.z >= 0.4 else { return 0 }
-        return GardenMath.smoothstep(0, 0.25, camera.gate)
+        GardenMath.smoothstep(0, 0.25, camera.gate)
+    }
+
+    /// The part of the level picture the pedestal can be seen in: below the near edge of the table top,
+    /// which hides the rest.
+    public static func pedestalArea(camera: GardenCamera, size: CGSize) -> CGRect? {
+        guard let edge = project(x: 0, y: tableTop, z: tableFront, camera: camera, size: size) else { return nil }
+        var left = Double.infinity, right = -Double.infinity, bottom = -Double.infinity
+        for x in [-pedestalRadius, pedestalRadius] {
+            for y in [0, pedestalHeight] {
+                for z in [-pedestalRadius, pedestalRadius] {
+                    guard let p = project(x: x, y: y, z: tableZ + z, camera: camera, size: size) else { return nil }
+                    left = min(left, p.x)
+                    right = max(right, p.x)
+                    bottom = max(bottom, p.y)
+                }
+            }
+        }
+        guard bottom > edge.y else { return nil }
+        return CGRect(x: left - 1, y: edge.y, width: right - left + 2, height: bottom - edge.y + 1)
     }
 
     /// The set-up board, back rank to front rank. Standing at `tableTop`; `h` includes the empty
@@ -299,7 +360,7 @@ extension GardenScene {
                 let w = isPawn ? 0.29 : 0.36
                 list.append(GardenProp(sprite: "garden-board-\(kind)-\(side)",
                                        x: (Double(column) - 3.5) * tableSquare,
-                                       z: tableZ + (Double(row) + 0.4) * tableSquare,
+                                       z: tableZ + (Double(row) - 3.6) * tableSquare,
                                        w: w, h: w * 1.7))
             }
         }
@@ -328,10 +389,12 @@ extension GardenScene {
     public static func surfacePoint(screenX: Double, screenY: Double, y: Double,
                                     camera: GardenCamera, size: CGSize) -> (x: Double, z: Double)? {
         let width = Double(size.width), height = Double(size.height)
-        let f = focalLength * height / referenceHeight
-        let below = screenY - camera.horizon * height
-        guard below > 0, camera.y > y else { return nil }
-        let depth = f * (camera.y - y) / below
-        return (camera.x + (screenX - width / 2) * depth / f, camera.z + depth)
+        let f = camera.focal * height / referenceHeight
+        let up = (camera.centre * height - screenY) / f
+        let s = sin(camera.pitch), c = cos(camera.pitch)
+        let fall = s - up * c
+        guard fall > 0, camera.y > y else { return nil }
+        let depth = (camera.y - y) / fall
+        return (camera.x + (screenX - width / 2) * depth / f, camera.z + (c + up * s) * depth)
     }
 }

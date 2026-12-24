@@ -1,0 +1,74 @@
+import ChessCore
+import Foundation
+
+/// The player's choice in Settings. There is no "Off": cracks, ghosts and shields are information.
+public enum EffectSetting: String, Codable, Sendable, CaseIterable {
+    case full, calm
+    public var title: String { self == .full ? "Full" : "Calm" }
+}
+
+/// The phone's temperature, as the system reports it.
+public enum EffectHeat: Sendable, CaseIterable {
+    case nominal, fair, serious, critical
+}
+
+/// How much the 3D effects may do.
+public enum EffectLevel: Int, Comparable, Sendable, CaseIterable {
+    /// The Reduce Motion set: nothing travels, looks fade in place.
+    case still
+    /// Half the swarm, no lamp, no dusk, only the short form of a repeated use.
+    case calm
+    case full
+
+    public static func < (a: EffectLevel, b: EffectLevel) -> Bool { a.rawValue < b.rawValue }
+
+    /// The calmest of everything that asks for calm.
+    public static func of(setting: EffectSetting, lowPower: Bool, heat: EffectHeat, reduceMotion: Bool) -> EffectLevel {
+        if reduceMotion || heat == .critical { return .still }
+        if setting == .calm || lowPower || heat == .serious { return .calm }
+        return .full
+    }
+}
+
+/// What the effects remember during one match. It outlives a board that is built again (rejoin, change
+/// of view, back from the background) and starts empty with the next match.
+@MainActor
+public final class EffectMemory {
+    public static let shared = EffectMemory()
+
+    struct Use: Hashable { let card: AugmentID, owner: PlayerColor }
+    private var match: UUID?
+    private var used: Set<Use> = []
+    private var roughClips = 0
+    private var frames = 0
+    private var seconds: Double = 0
+
+    public init() {}
+
+    func enter(_ match: UUID) {
+        guard match != self.match else { return }
+        self.match = match
+        used.removeAll()
+        (roughClips, frames, seconds) = (0, 0, 0)
+    }
+
+    /// The cards of one action that have worked before in this match. From now on these have too.
+    func repeats(in uses: [Use]) -> Set<Use> {
+        defer { used.formUnion(uses) }
+        return used.intersection(uses)
+    }
+
+    /// Two clips with frames of more than 20 ms on average: the rest of the match stays calm.
+    public var isRough: Bool { roughClips >= 2 }
+
+    /// One frame at the full level. A stretch of clips shorter than half a second says too little.
+    func frame(_ length: Double, running: Bool) {
+        if running {
+            frames += 1
+            seconds += length
+        } else if frames > 0 {
+            if seconds >= 0.5, seconds / Double(frames) > 0.020 { roughClips += 1 }
+            (frames, seconds) = (0, 0)
+        }
+    }
+}

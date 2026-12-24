@@ -1,6 +1,6 @@
 # AppCore
 
-App logic that needs no UI. It covers the live match controller, bots, ratings and ranks, augment display copy, match history and persistence, and formatting. It depends only on `ChessCore` and Foundation (no SwiftUI or UIKit), so everything here builds and tests on Linux.
+App logic that needs no UI. It covers the live match controller, bots, ratings and ranks, augment display copy, match history and persistence, and formatting. It depends only on `ChessCore`, `MatchLink` and Foundation (no SwiftUI or UIKit), so everything here builds and tests on Linux.
 
 ```bash
 swift test --package-path AppCore      # Swift 6.4 tested
@@ -10,7 +10,7 @@ swift test --package-path AppCore      # Swift 6.4 tested
 
 | File | What |
 |---|---|
-| `MatchController.swift` | `@MainActor @Observable` live match. It owns the `MatchState`, turns taps into actions, runs drafts, clocks, bot turns, pass-and-play handoffs, promotion and confirm-move flows, resign and draw, and records the result. |
+| `MatchController.swift` | `@MainActor @Observable` live match. It owns the `MatchState`, turns taps into actions, runs drafts, clocks, bot turns, promotion and confirm-move flows, resign and draw, and records the result. |
 | `BotPlayer.swift` | Tiered search with augment-aware evaluation. `BotPlayer(strength:engine:)` (strength is clamped to 1…5) or `BotPlayer(profile:)`, then `chooseAction(in:for:salt:)`. |
 | `Bots.swift` | `BotProfile` and the `BotRoster` ladder (name, rating, level, strength, persona, portrait, hue). |
 | `Models.swift` | `GameMode`, `MatchResult`, `EndReason`, `TimeControl`, `DraftStyle` (+ `draftConfig`), `MatchSetup` (+ `augmentsEnabled`, `effectiveDraftConfig`, `rematch`, `.uiTest`), `MatchRecord`, `BoardView`, `GameSettings`, `PlayerProfile`, `BoardTheme`, `PieceTheme`. |
@@ -19,6 +19,15 @@ swift test --package-path AppCore      # Swift 6.4 tested
 | `CareerStats.swift` | Win rate, streaks and similar stats from match history. |
 | `AugmentInfo.swift` | `AugmentLibrary`: display name, tier, archetype, card text, rules and art asset for every Set 1 augment. Ids match ChessCore's `AugmentID`s. |
 | `Format.swift` | Clocks, durations, rating deltas, relative dates. |
+| `QuickStart.swift` | Remembered setup per mode and the next-match rules behind the one Play button. |
+| `AugmentSlots.swift` | Owned, upcoming and skipped augment slots for the match HUD. |
+| `GardenSeat.swift` | The one match camera (70 degrees) shared by the drawn garden, the 3D board and the UI tests; the checkmate close-up of the drawn table. |
+| `GardenScene.swift`, `GardenAtlas.swift` | Garden layout, flight camera path, table size, and how the floor textures are packed. |
+| `GardenArrival.swift` | Whether Play flies or cuts, skipping, and how long the "You vs" card stays. |
+| `BigMoments.swift`, `SoundCues.swift` | Check, checkmate and result sequences; which sound plays when. |
+| `Effects/` | The augment animations of the 3D board, without drawing: `EffectDirector` (what plays when, which pieces it moves or hides), `EffectRegistry` and `Cards/` (one file per card or group), `EffectPolicy` (full, calm, still; first use and echo). The app only renders the result. |
+| `OnlineSession.swift`, `OnlineLink.swift`, `WebSocketLink.swift`, `SavedSeat.swift`, `MatchController+Remote.swift` | Online duels: the connection, rejoining, and a remote player in the live match. |
+| `PhaseTimeline.swift` | Timing report behind `-flowTiming`. |
 | `DemoData.swift` | Sample profile and history for `-demo` and UI tests. |
 
 ## Live match: how the UI drives it
@@ -30,7 +39,6 @@ let controller = MatchController(setup: setup, settings: store.profile.settings)
 controller.projection            // board squares, overlays, HUDs (ChessCore MatchProjection)
 controller.moveHints             // legal targets for the selected piece
 controller.activeDraftView       // non-nil → show the draft overlay
-controller.passAndPlayCurtainFor // non-nil → hide the board, "Pass to …"
 controller.animationBatch        // new `sequence` → animate its StepEvents
 controller.isFinished            // → result screen
 
@@ -38,7 +46,7 @@ controller.isFinished            // → result screen
 controller.tapSquare(square)
 controller.pickDraft(slot: 0); controller.rerollDraft(slot: 0)
 controller.choosePromotion(.queen); controller.confirmPendingMove()
-controller.activateAbility(ability); controller.revealCurtain()
+controller.activateAbility(ability)
 controller.resign(); controller.agreeDraw()
 
 // Host loop (about every 100 ms):

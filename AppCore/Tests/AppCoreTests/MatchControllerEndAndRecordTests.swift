@@ -27,20 +27,17 @@ final class MatchControllerEndingTests: XCTestCase {
         XCTAssertEqual(c.endReason, .resignation)
     }
 
-    func testResignClearsOverlaysAndCurtain() {
-        let c = duel(settings: settings(curtain: true, confirm: true))
+    func testResignClearsOverlays() {
+        let c = duel(settings: settings(confirm: true))
         tapMove(c, "e2", "e4")
         XCTAssertNotNil(c.pendingConfirmMove)
         c.resign()
         XCTAssertNil(c.pendingConfirmMove)
         XCTAssertNil(c.selectedSquare)
-        XCTAssertNil(c.passAndPlayCurtainFor)
 
-        let d = duel(settings: settings(curtain: true))
+        let d = duel()
         tapMove(d, "e2", "e4")
-        XCTAssertEqual(d.passAndPlayCurtainFor, .black)
         d.resign()
-        XCTAssertNil(d.passAndPlayCurtainFor)
         XCTAssertEqual(d.winnerColor, .white, "Black, the active player, resigned")
     }
 
@@ -296,25 +293,19 @@ final class MatchControllerFullMatchTests: XCTestCase {
         XCTAssertEqual(store.matches.count, 1)
     }
 
-    func testBotsFinishAHotSeatStyleMatchWithCurtains() {
+    func testBotsFinishAHotSeatStyleMatch() {
         let engine = richEngine()
         let setup = makeSetup(mode: .duel, style: .prismaticChaos, seed: 77)
         var rules = RuleConfig()
         rules.maxPlies = 16
         let cfg = MatchConfig(seed: MatchSeed(77), rules: rules, clock: nil,
                               draft: setup.draftStyle.draftConfig, startFEN: nil, augmentPool: nil)
-        let c = MatchController(setup: setup, settings: settings(curtain: true), config: cfg, engine: engine)
+        let c = MatchController(setup: setup, settings: settings(), config: cfg, engine: engine)
         let driver = BotPlayer(strength: 1, engine: engine)
 
-        var curtains = 0
         var guardCount = 0
         while !c.isFinished, guardCount < 300 {
             guardCount += 1
-            if c.passAndPlayCurtainFor != nil {
-                curtains += 1
-                XCTAssertEqual(c.passAndPlayCurtainFor, c.activeHumanColor)
-                c.revealCurtain()
-            }
             guard let action = driver.chooseAction(in: c.state, for: c.activeHumanColor) else { break }
             switch action {
             case .draftPick(let s): c.pickDraft(slot: s)
@@ -330,7 +321,6 @@ final class MatchControllerFullMatchTests: XCTestCase {
         XCTAssertTrue(c.isFinished)
         XCTAssertEqual(c.endReason, .moveLimit)
         XCTAssertEqual(c.matchResult, .draw)
-        XCTAssertGreaterThanOrEqual(curtains, 16, "every hand-off raised the curtain")
         XCTAssertEqual(c.state.draftHistory.count, 2, "drafts at full turns 0 and 7 fit in 16 plies")
     }
 }

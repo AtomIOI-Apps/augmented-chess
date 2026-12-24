@@ -7,6 +7,8 @@ import ChessCore
 struct MatchResultView: View {
     let controller: MatchController
     var playAgainTitle = "Play Again"
+    /// Set after an online game.
+    var rematch: OnlineRematchState? = nil
     let onPlayAgain: () -> Void
     let onHome: () -> Void
 
@@ -29,7 +31,7 @@ struct MatchResultView: View {
     }
 
     private var tone: CeremonyTone {
-        if mode == .duel {
+        if controller.isPassAndPlay {
             return controller.winnerColor != nil ? .win : .draw
         }
         switch result {
@@ -39,8 +41,11 @@ struct MatchResultView: View {
         }
     }
 
+    private var isOnline: Bool { controller.setup.opponentKind == .remote }
+
     private var headline: String {
-        if mode == .duel {
+        if isOnline { return OnlineMatchCopy.headline(result) }
+        if controller.isPassAndPlay {
             if let winner = controller.winnerColor {
                 return "\(controller.playerName(for: winner)) Wins!"
             }
@@ -54,7 +59,8 @@ struct MatchResultView: View {
     }
 
     private var matchupSubtitle: String {
-        if mode == .duel {
+        if isOnline { return OnlineMatchCopy.subtitle(endReason, timeControl: controller.setup.timeControl) }
+        if controller.isPassAndPlay {
             return "\(controller.setup.playerName) vs \(controller.setup.opponentName)"
         }
         return "\(mode.title) · vs \(controller.setup.opponentName)"
@@ -223,8 +229,8 @@ struct MatchResultView: View {
         VStack(spacing: 6) {
             DiamondRule(width: 200, color: tone.ruleColor, diamondFill: tone.crownFill)
             Text(headline)
-                .font(Typo.ceremony(mode == .duel && controller.winnerColor != nil ? 34 : 40))
-                .tracking(mode == .duel && controller.winnerColor != nil ? 1.0 : 2.6)
+                .font(Typo.ceremony(controller.isPassAndPlay && controller.winnerColor != nil ? 34 : 40))
+                .tracking(controller.isPassAndPlay && controller.winnerColor != nil ? 1.0 : 2.6)
                 .foregroundStyle(tone.titleGradient)
                 .multilineTextAlignment(.center)
                 .lineLimit(2)
@@ -401,14 +407,26 @@ struct MatchResultView: View {
 
     private var actionButtons: some View {
         VStack(spacing: 10) {
+            if let note = rematch?.note {
+                Text(note)
+                    .font(.system(size: 15, weight: .semibold))
+                    .foregroundStyle(Palette.ink)
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 8)
+                    .cardSurface(radius: 16)
+                    .accessibilityIdentifier("rematchNote")
+            }
             Button(action: onPlayAgain) {
-                Label(playAgainTitle, systemImage: controller.setup.mode == .ranked ? "arrow.right" : "arrow.counterclockwise")
+                Label(rematch?.button ?? playAgainTitle,
+                      systemImage: controller.setup.mode == .ranked ? "arrow.right" : "arrow.counterclockwise")
                     .labelStyle(ButtonLabelStyle())
             }
             .buttonStyle(.primary)
+            .disabled(rematch?.enabled == false)
+            .opacity(rematch?.enabled == false ? 0.55 : 1)
             .accessibilityIdentifier("playAgain")
 
-            Button("Home", action: onHome)
+            Button(rematch == nil ? "Home" : "Back to Play", action: onHome)
                 .buttonStyle(.secondary)
                 .accessibilityIdentifier("resultHome")
         }

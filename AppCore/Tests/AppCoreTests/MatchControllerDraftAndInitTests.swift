@@ -81,13 +81,11 @@ final class MatchControllerInitTests: XCTestCase {
         XCTAssertEqual(c.projection.squares.count, 64)
     }
 
-    func testStartPositionAndFirstDraftOfDuelHaveNoCurtain() {
-        let c = duel(settings: settings(curtain: true), drafts: true)
-        XCTAssertNil(c.passAndPlayCurtainFor)
+    func testStartPositionAndFirstDraftOfDuelAreOpenToWhite() {
+        let c = duel(drafts: true)
         XCTAssertEqual(c.activeHumanColor, .white)
         XCTAssertNotNil(c.activeDraftView)
-        let play = duel(settings: settings(curtain: true))
-        XCTAssertNil(play.passAndPlayCurtainFor)
+        let play = duel()
         XCTAssertTrue(play.isHumanTurn)
     }
 
@@ -131,7 +129,6 @@ final class MatchControllerDraftTests: XCTestCase {
         XCTAssertEqual(c.projection.draft?.locked, true)
         XCTAssertEqual(c.projection.draft?.opponentLocked, false)
         XCTAssertEqual(c.moveSequence, 0, "draft actions are not board moves")
-        XCTAssertNil(c.passAndPlayCurtainFor)
         XCTAssertTrue(c.needsBotAction)
         XCTAssertFalse(c.isHumanTurn)
 
@@ -232,80 +229,73 @@ final class MatchControllerDraftTests: XCTestCase {
     }
 
     func testHotSeatDraftShowsEachPlayersOwnOffers() throws {
-        let c = duel(settings: settings(curtain: true, turn: false), drafts: true, engine: richEngine())
+        let c = duel(settings: settings(turn: false), drafts: true, engine: richEngine())
         XCTAssertEqual(c.activeHumanColor, .white)
         XCTAssertEqual(c.projection.viewer, .white)
         let whiteOffers = try XCTUnwrap(c.activeDraftView).offers.map(\.definition.id)
 
         c.pickDraft(slot: 0)
-        XCTAssertEqual(c.passAndPlayCurtainFor, .black, "hand the phone to Black")
-        XCTAssertNil(c.activeDraftView, "offers stay hidden behind the curtain")
         XCTAssertEqual(c.activeHumanColor, .black)
         XCTAssertEqual(c.projection.viewer, .black, "draft view follows the picker even with a fixed board")
         XCTAssertEqual(c.viewerColor, .white, "board orientation is unchanged")
         XCTAssertFalse(c.isHumanTurn)
-
-        c.revealCurtain()
-        XCTAssertNil(c.passAndPlayCurtainFor)
-        let blackOffers = try XCTUnwrap(c.activeDraftView).offers.map(\.definition.id)
+        let black = try XCTUnwrap(c.activeDraftView, "black's cards are up straight away")
+        let blackOffers = black.offers.map(\.definition.id)
+        XCTAssertEqual(blackOffers, c.state.draft?[.black].offers.map(\.current), "they are black's own offers")
         XCTAssertNotEqual(whiteOffers, blackOffers, "each color rolls its own offers")
+        let full = c.liveDraftRemainingMs
+        c.tick(elapsedMs: 1_000)
+        XCTAssertEqual(c.liveDraftRemainingMs, full - 1_000, "black's draft timer runs at once")
 
         c.pickDraft(slot: 1)
         XCTAssertEqual(c.state.phase, .play)
         XCTAssertEqual(c.state[player: .white].augments.first?.id, whiteOffers[0])
         XCTAssertEqual(c.state[player: .black].augments.first?.id, blackOffers[1])
-        XCTAssertEqual(c.passAndPlayCurtainFor, .white, "back to White for move one")
-        XCTAssertFalse(c.isHumanTurn)
-        c.revealCurtain()
+        XCTAssertEqual(c.activeHumanColor, .white)
         XCTAssertTrue(c.isHumanTurn)
     }
 
-    /// D10: draft picks are private, so the curtain covers a draft handoff even when
-    /// "Hide board between turns" is off.
-    func testHotSeatDraftHandoffCurtainsEvenWhenHidingIsOff() {
-        let c = duel(settings: settings(curtain: false), drafts: true, engine: richEngine())
+    func testDraftThenMovesPassBetweenPlayers() {
+        let c = duel(drafts: true, engine: richEngine())
         c.pickDraft(slot: 0)
-        XCTAssertEqual(c.passAndPlayCurtainFor, .black)
-        XCTAssertNil(c.activeDraftView, "black's offers stay hidden until she takes the device")
-        c.updateSettings(settings(curtain: false))
-        XCTAssertEqual(c.passAndPlayCurtainFor, .black, "turning hiding off never exposes a private pick")
-        c.revealCurtain()
-        XCTAssertEqual(c.activeHumanColor, .black)
-        XCTAssertNotNil(c.activeDraftView)
-    }
-
-    /// D10: once the draft is done, normal move handoffs show no curtain when hiding is off.
-    func testMoveHandoffsHaveNoCurtainWhenHidingIsOff() {
-        let c = duel(settings: settings(curtain: false), drafts: true, engine: richEngine())
-        c.pickDraft(slot: 0)
-        c.revealCurtain()
         c.pickDraft(slot: 0)
         XCTAssertEqual(c.state.phase, .play)
-        XCTAssertNil(c.passAndPlayCurtainFor, "draft finished: back to white without a curtain")
         XCTAssertEqual(c.activeHumanColor, .white)
         tapMove(c, "e2", "e4")
-        XCTAssertNil(c.passAndPlayCurtainFor)
         XCTAssertEqual(c.activeHumanColor, .black)
         XCTAssertTrue(c.isHumanTurn)
     }
 
-    func testHidingDefaultsOff() {
-        XCTAssertFalse(GameSettings().passAndPlayCurtain)
+    /// Profiles saved by builds that still had the hand-off screen keep every other setting.
+    func testSettingsSavedWithTheRemovedHandOffKeyStillDecode() throws {
+        var saved = GameSettings()
+        saved.showLegalMoves = false
+        saved.showCoordinates = false
+        saved.confirmMoves = true
+        saved.autoQueen = false
+        saved.soundVolume = 0.2
+        saved.haptics = false
+        saved.turnBoardToPlayer = false
+        let data = try JSONEncoder().encode(saved)
+        var json = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
+        json["passAndPlayCurtain"] = true
+        let old = try JSONSerialization.data(withJSONObject: json)
+        XCTAssertEqual(try JSONDecoder().decode(GameSettings.self, from: old), saved)
     }
 
     func testHotSeatRerollKeepsTheSamePlayerActive() {
-        let c = duel(settings: settings(curtain: true), drafts: true, engine: richEngine())
+        let c = duel(drafts: true, engine: richEngine())
         c.rerollDraft(slot: 2)
-        XCTAssertNil(c.passAndPlayCurtainFor)
         XCTAssertEqual(c.activeHumanColor, .white)
     }
 
     func testHotSeatDraftTimeoutHandsOver() {
-        let c = duel(settings: settings(curtain: true), drafts: true, engine: richEngine())
+        let c = duel(drafts: true, engine: richEngine())
         c.tick(elapsedMs: 25_000)
-        XCTAssertEqual(c.passAndPlayCurtainFor, .black)
+        XCTAssertEqual(c.activeHumanColor, .black)
+        XCTAssertNotNil(c.activeDraftView)
         XCTAssertEqual(c.state.draft?[.white].timedOut, true)
         c.tick(elapsedMs: 10_000)
-        XCTAssertEqual(c.liveDraftRemainingMs, 25_000, "no ticking behind the curtain")
+        XCTAssertEqual(c.liveDraftRemainingMs, 15_000)
     }
 }

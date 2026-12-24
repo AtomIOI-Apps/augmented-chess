@@ -29,6 +29,13 @@ struct SettingsView: View {
                         PillSegmented(options: BoardView.allCases, selection: setting(\.boardView), compact: true) { $0.title }
                             .frame(width: 168)
                     }
+                    if AppFeatures.boardEffects {
+                        divider
+                        row("3D effects", icon: "sparkles", tile: Palette.sage500) {
+                            PillSegmented(options: EffectSetting.allCases, selection: setting(\.effects), compact: true) { $0.title }
+                                .frame(width: 168)
+                        }
+                    }
                     divider
                     toggle("Show legal moves", icon: "eye", tile: Palette.sage500, \.showLegalMoves)
                     divider

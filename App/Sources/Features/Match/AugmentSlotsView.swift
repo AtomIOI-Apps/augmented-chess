@@ -56,7 +56,7 @@ struct AugmentSlotsRow: View {
                 withAnimation(Motion.settle) { _ = pulsing.remove(index) }
             }
         }
-        .sheet(item: $detail) { AugmentDetailSheet(info: $0) }
+        .sheet(item: $detail) { AugmentDetailSheet(info: $0).preferredColorScheme(.light) }
     }
 
     @ViewBuilder
@@ -66,17 +66,18 @@ struct AugmentSlotsRow: View {
             Button {
                 detail = AugmentLibrary.info(pill.id)
             } label: {
-                VStack(spacing: 2) {
-                    TierGem(tier: pill.tier, size: 14)
-                    Text(pill.name)
+                // A counter needs a third row: tighten so it fits the slot's height.
+                VStack(spacing: pill.counterText == nil ? 2 : 1) {
+                    TierGem(tier: pill.tier, size: pill.counterText == nil ? 14 : 12)
+                    AugmentNameText(name: AugmentLibrary.info(pill.id)?.slotName ?? pill.name)
                         .font(.system(size: 9, weight: .semibold))
                         .foregroundStyle(Palette.ink)
-                        .multilineTextAlignment(.center)
-                        .lineLimit(2)
-                        .minimumScaleFactor(0.8)
+                        .padding(.horizontal, 2)
                     if let counter = pill.counterText {
                         Text(counter)
                             .font(.system(size: 9, weight: .bold).monospacedDigit())
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.7)
                             .foregroundStyle(Palette.sage700)
                     }
                 }
@@ -211,5 +212,33 @@ struct MatchToast: View {
                 guard !Task.isCancelled else { return }
                 onDismiss()
             }
+    }
+}
+
+// MARK: - Twin Step
+
+/// Turns the two-Pawn mode on and off. It sits above the HUD: the slot row has no room for it.
+struct TwinStepPill: View {
+    let controller: MatchController
+
+    var body: some View {
+        let active = controller.twinStep != nil
+        return Button {
+            if active { controller.cancelTwinStep() } else { controller.beginTwinStep() }
+        } label: {
+            HStack(spacing: 4) {
+                Image(systemName: active ? "xmark" : "bolt.fill").font(.system(size: 10, weight: .bold))
+                Text(active ? "Cancel" : "Twin Step")
+                    .font(.system(size: 11, weight: .semibold))
+                    .lineLimit(1)
+            }
+            .foregroundStyle(Color.white)
+            .padding(.horizontal, 10)
+            .frame(height: 28)
+            .background(Capsule().fill(Palette.sage600))
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier("twinStepPill")
+        .accessibilityLabel(active ? "Cancel Twin Step" : "Twin Step, move two pawns")
     }
 }

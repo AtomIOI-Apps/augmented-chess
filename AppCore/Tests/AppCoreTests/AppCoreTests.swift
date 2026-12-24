@@ -104,10 +104,9 @@ final class BotTests: XCTestCase {
 
 final class AugmentLibraryTests: XCTestCase {
     func testSetOne() {
-        XCTAssertEqual(AugmentLibrary.all.count, 18)
-        XCTAssertEqual(Set(AugmentLibrary.all.map(\.id)).count, 18)
+        XCTAssertEqual(Set(AugmentLibrary.all.map(\.id)).count, AugmentLibrary.all.count)
         for t in AugmentTier.allCases {
-            XCTAssertEqual(AugmentLibrary.all.filter { $0.tier == t }.count, 6, "\(t)")
+            XCTAssertGreaterThanOrEqual(AugmentLibrary.all.filter { $0.tier == t }.count, 6, "\(t)")
         }
     }
 
@@ -128,8 +127,10 @@ final class AugmentLibraryTests: XCTestCase {
     }
 
     func testFilters() {
-        XCTAssertEqual(AugmentLibrary.filtered(tier: .gold, archetype: nil).count, 6)
-        XCTAssertEqual(AugmentLibrary.filtered(tier: nil, archetype: nil, query: "bishop").map(\.id), ["ricochetBishops", "glassCannon"])
+        XCTAssertEqual(
+            AugmentLibrary.filtered(tier: .gold, archetype: nil).count,
+            AugmentLibrary.all.filter { $0.tier == .gold }.count)
+        XCTAssertEqual(AugmentLibrary.filtered(tier: nil, archetype: nil, query: "bishop").map(\.id), ["crossover", "ricochetBishops", "glassCannon"])
         XCTAssertEqual(AugmentLibrary.spotlight(dayIndex: -1).id, AugmentLibrary.all.last!.id)
     }
 }

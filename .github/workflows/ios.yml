@@ -27,20 +27,35 @@ on:
         description: Optional -only-testing targets, comma-separated (blank = full tour)
         type: string
         default: ''
+      runner:
+        description: Which Mac to use (try another when GitHub has none free; Intel is too slow for UI tests)
+        type: choice
+        options: [macos-15, macos-26, macos-15-intel]
+        default: macos-15
+      compile_check:
+        description: Only compile the app and UI tests (also set testflight to false)
+        type: boolean
+        default: false
+      online_check:
+        description: Play a test match against the real referee (also set testflight to false)
+        type: boolean
+        default: false
 
 concurrency:
-  group: ios-${{ github.ref }}
+  # Manual runs on different Macs may wait side by side; a push replaces a default (macos-15) one.
+  group: ios-${{ github.ref }}-${{ inputs.runner || 'macos-15' }}
   cancel-in-progress: true   # newest push wins; superseded builds are cancelled
 
 env:
   HOMEBREW_NO_AUTO_UPDATE: "1"
   HOMEBREW_NO_INSTALL_CLEANUP: "1"
+  XCODEGEN_VERSION: "2.49.1"
 
 jobs:
   ship:
     name: Build → TestFlight
     if: github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.testflight)
-    runs-on: macos-15   # macos-26 jobs went unacquired (capacity); macos-15 ships Xcode 26
+    runs-on: ${{ inputs.runner || 'macos-15' }}   # pushes use macos-15; manual runs can pick a free type
     timeout-minutes: 40
     env:
       ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
@@ -59,7 +74,12 @@ jobs:
 
       - name: Tools
         run: |
-          command -v xcodegen || brew install xcodegen
+          # The release build: Homebrew compiles XcodeGen from source on Intel, which takes 7 minutes.
+          if ! command -v xcodegen; then
+            curl -fsSL -o "$RUNNER_TEMP/xcodegen.zip" "https://github.com/yonaskolb/XcodeGen/releases/download/$XCODEGEN_VERSION/xcodegen.zip"
+            unzip -q "$RUNNER_TEMP/xcodegen.zip" -d "$RUNNER_TEMP"
+            echo "$RUNNER_TEMP/xcodegen/bin" >> "$GITHUB_PATH"
+          fi
           command -v xcbeautify || brew install xcbeautify
           # Xcode 26 ships the Metal compiler as a separate component; some runners lack it.
           xcrun metal --version >/dev/null 2>&1 || xcodebuild -downloadComponent MetalToolchain
@@ -67,6 +87,9 @@ jobs:
 
       - name: ChessCore unit tests
         run: swift test --package-path ChessCore
+
+      - name: MatchLink unit tests
+        run: swift test --package-path MatchLink
 
       - name: AppCore unit tests
         run: swift test --package-path AppCore
@@ -98,6 +121,8 @@ jobs:
 
       - name: Archive and upload to TestFlight
         if: steps.secrets.outputs.ready == 'true'
+        env:
+          REFEREE_URL: ${{ secrets.REFEREE_URL }}
         run: |
           set -euo pipefail
           KEY_PATH="$RUNNER_TEMP/AuthKey_$ASC_KEY_ID.p8"
@@ -117,6 +142,7 @@ jobs:
           # Must increase on every upload, including re-runs of the same workflow run.
           BUILD_NUMBER=$(( ${{ github.run_number }} * 10 + ${{ github.run_attempt }} ))
 
+          # REFEREE_URL is a secret: never echo it. Empty means the build offers no online play.
           xcodebuild archive \
             -project AugmentedChess.xcodeproj \
             -scheme AugmentedChess \
@@ -125,10 +151,24 @@ jobs:
             -archivePath "$RUNNER_TEMP/AugmentedChess.xcarchive" \
             DEVELOPMENT_TEAM="$APPLE_TEAM_ID" \
             CURRENT_PROJECT_VERSION="$BUILD_NUMBER" \
+            REFEREE_URL="$REFEREE_URL" \
             CODE_SIGNING_ALLOWED=NO | xcbeautify
           # Archive unsigned: automatic signing at archive time wants a development profile,
           # which Apple only issues once a device is registered. The export below signs for
           # App Store distribution (cloud-managed certificate) with the API key.
+
+          # The build must hold the referee address it was given, or online play is silently missing.
+          # Never print either value: the repo's logs are public.
+          APP=$(find "$RUNNER_TEMP/AugmentedChess.xcarchive/Products/Applications" -maxdepth 1 -name '*.app' | head -1)
+          BUILT_URL=$(/usr/libexec/PlistBuddy -c 'Print :RefereeURL' "$APP/Info.plist" 2>/dev/null || true)
+          if [ -z "$REFEREE_URL" ]; then
+            echo "::notice::Online play is OFF in this build: no referee address is set."
+          elif [ "$BUILT_URL" = "$REFEREE_URL" ]; then
+            echo "::notice::Online play is ON in this build."
+          else
+            echo "::error::The referee address did not reach the app; not uploading."
+            exit 1
+          fi
 
           sed "s/__TEAM_ID__/$APPLE_TEAM_ID/" ci/ExportOptions.plist > "$RUNNER_TEMP/ExportOptions.plist"
 
@@ -153,7 +193,7 @@ jobs:
       github.event_name == 'pull_request' ||
       (github.event_name == 'workflow_dispatch' && inputs.ui_tests) ||
       (github.event_name == 'push' && contains(github.event.head_commit.message, '[ui]'))
-    runs-on: macos-15   # macos-26 jobs went unacquired (capacity); macos-15 ships Xcode 26
+    runs-on: ${{ inputs.runner || 'macos-15' }}   # pushes use macos-15; manual runs can pick a free type
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
@@ -164,7 +204,12 @@ jobs:
 
       - name: Tools
         run: |
-          command -v xcodegen || brew install xcodegen
+          # The release build: Homebrew compiles XcodeGen from source on Intel, which takes 7 minutes.
+          if ! command -v xcodegen; then
+            curl -fsSL -o "$RUNNER_TEMP/xcodegen.zip" "https://github.com/yonaskolb/XcodeGen/releases/download/$XCODEGEN_VERSION/xcodegen.zip"
+            unzip -q "$RUNNER_TEMP/xcodegen.zip" -d "$RUNNER_TEMP"
+            echo "$RUNNER_TEMP/xcodegen/bin" >> "$GITHUB_PATH"
+          fi
           command -v xcbeautify || brew install xcbeautify
           # Xcode 26 ships the Metal compiler as a separate component; some runners lack it.
           xcrun metal --version >/dev/null 2>&1 || xcodebuild -downloadComponent MetalToolchain
@@ -243,3 +288,64 @@ jobs:
         with:
           name: test-results
           path: build/Tests.xcresult
+
+  # Manual only: does the app and the UI test target compile? No signing, no secrets, no Simulator.
+  compile:
+    name: Compile check (app + UI tests)
+    if: github.event_name == 'workflow_dispatch' && inputs.compile_check
+    runs-on: ${{ inputs.runner || 'macos-15' }}
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: maxim-lobanov/setup-xcode@v1
+        with:
+          xcode-version: latest-stable
+
+      - name: Tools
+        run: |
+          # The release build: Homebrew compiles XcodeGen from source on Intel, which takes 7 minutes.
+          if ! command -v xcodegen; then
+            curl -fsSL -o "$RUNNER_TEMP/xcodegen.zip" "https://github.com/yonaskolb/XcodeGen/releases/download/$XCODEGEN_VERSION/xcodegen.zip"
+            unzip -q "$RUNNER_TEMP/xcodegen.zip" -d "$RUNNER_TEMP"
+            echo "$RUNNER_TEMP/xcodegen/bin" >> "$GITHUB_PATH"
+          fi
+          command -v xcbeautify || brew install xcbeautify
+          # Xcode 26 ships the Metal compiler as a separate component; some runners lack it.
+          xcrun metal --version >/dev/null 2>&1 || xcodebuild -downloadComponent MetalToolchain
+          xcodebuild -version
+
+      - name: Generate Xcode project
+        run: xcodegen generate
+
+      # ARCHS=arm64: what the Simulator on the arm64 Macs runs, even when this job is on an Intel one.
+      - name: Build for testing
+        run: |
+          set -o pipefail
+          xcodebuild build-for-testing \
+            -project AugmentedChess.xcodeproj \
+            -scheme AugmentedChess \
+            -destination 'generic/platform=iOS Simulator' \
+            ARCHS=arm64 \
+            CODE_SIGNING_ALLOWED=NO \
+            | xcbeautify
+
+  online-check:
+    name: Online check
+    if: github.event_name == 'workflow_dispatch' && inputs.online_check
+    runs-on: ${{ inputs.runner || 'macos-15' }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: maxim-lobanov/setup-xcode@v1
+        with:
+          xcode-version: latest-stable
+
+      - name: Play a match against the referee
+        env:
+          REFEREE_TEST_URL: ${{ secrets.REFEREE_URL }}
+        run: |
+          set -euo pipefail
+          if [ -z "$REFEREE_TEST_URL" ]; then echo "::error::The REFEREE_URL secret is not set"; exit 1; fi
+          swift test --package-path AppCore --filter WebSocketLinkTests

@@ -72,9 +72,7 @@ public struct StubAdjacentSwap: AugmentBehavior {
 
     public func resolveAbility(_ a: AbilityActivation, owner: PlayerColor, state: inout MatchState, engine: ChessEngine) {
         let (x, y) = (a.squares[0], a.squares[1])
-        let px = state.position[x]
-        state.position[x] = state.position[y]
-        state.position[y] = px
+        state.swapPieces(x, y, owner: owner, source: Self.id)
         state.updateAugment(Self.id, owner: owner) { $0.cooldown = definition.param("cooldown", default: 4) }
     }
 }
@@ -90,7 +88,7 @@ public struct StubShieldBearer: AugmentBehavior {
     public func onAcquire(owner: PlayerColor, state: inout MatchState, rng: inout DeterministicRNG) {
         let pawns = state.position.pieces(of: owner).filter { $0.piece.kind == .pawn }
         guard let pick = rng.pick(pawns) else { return }
-        state.updateStatus(pick.piece.id) { $0.shield += 1 }
+        state.grantShield(pick.square, owner: owner, source: Self.id)
     }
 }
 
@@ -106,7 +104,9 @@ public struct StubGhostTrail: AugmentBehavior {
         guard event.mover == owner, event.pieceKind == .knight, event.landedOn != event.move.from,
             state.position[event.move.from] == nil
         else { return }
-        state.tiles[event.move.from.index] = TileState(.ghost, owner: owner, source: Self.id, expiresAtTurn: state.turnsTaken + 2)
+        state.placeTile(
+            TileState(.ghost, owner: owner, source: Self.id, expiresAtTurn: state.turnsTaken + 2),
+            at: event.move.from, owner: owner)
     }
 }
 
@@ -127,7 +127,7 @@ public struct StubVoidCollapse: AugmentBehavior {
         }
         var rng = state.eventRNG(for: Self.id, owner: owner)
         guard let sq = rng.pick(candidates) else { return }
-        state.tiles[sq.index] = TileState(.void, source: Self.id, expiresAtTurn: state.turnsTaken + 4)
+        state.placeTile(TileState(.void, source: Self.id, expiresAtTurn: state.turnsTaken + 4), at: sq, owner: owner)
     }
 }
 

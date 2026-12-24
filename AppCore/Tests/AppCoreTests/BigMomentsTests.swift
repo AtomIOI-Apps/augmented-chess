@@ -107,6 +107,29 @@ final class BigMomentsTests: XCTestCase {
             XCTAssertFalse(beat.kingFalls || beat.flashes)
             XCTAssertEqual(beat.landingTimeout, 0)
             XCTAssertLessThanOrEqual(beat.resultDelay, 0.55)
+            XCTAssertFalse(beat.tapOpensResult)
+        }
+    }
+
+    /// The sixth check's flower is seen before the result, but only where it is drawn in full.
+    func testTheWinningFlowerHoldsTheResult() {
+        let flower = FinishSequence(reason: .sixfoldCheck, steps: 1, reduceMotion: false, fullEffects: true)
+        XCTAssertEqual(flower.resultDelay, 2)
+        XCTAssertGreaterThan(flower.landingTimeout, 0.52, "the flower opens when the move has landed")
+        XCTAssertTrue(flower.tapOpensResult)
+        XCTAssertFalse(flower.kingFalls || flower.flashes)
+
+        for (still, full) in [(true, true), (true, false), (false, false)] {
+            let plain = FinishSequence(reason: .sixfoldCheck, steps: 1, reduceMotion: still, fullEffects: full)
+            XCTAssertEqual(plain.resultDelay, 0.55)
+            XCTAssertEqual(plain.landingTimeout, 0)
+            XCTAssertFalse(plain.tapOpensResult)
+        }
+        for reason in [EndReason.kingCaptured, .resignation, .drawAgreed, .timeout, .stalemate, .moveLimit] {
+            for still in [true, false] {
+                XCTAssertEqual(FinishSequence(reason: reason, steps: 2, reduceMotion: still, fullEffects: true),
+                               FinishSequence(reason: reason, steps: 2, reduceMotion: still))
+            }
         }
     }
 

@@ -67,6 +67,12 @@ public struct ChessEngine: Sendable {
     }
 
     public func legalActions(_ s: MatchState, for color: PlayerColor) -> [Action] {
+        legalActions(s, for: color, includingOptionalMultiMoves: true)
+    }
+
+    /// As `legalActions`, but can leave out the multi-step turns the player is free to skip, which
+    /// are costly to list. Mandatory ones are always included.
+    public func legalActions(_ s: MatchState, for color: PlayerColor, includingOptionalMultiMoves: Bool) -> [Action] {
         switch s.phase {
         case .over:
             return []
@@ -78,7 +84,7 @@ public struct ChessEngine: Sendable {
             let grants = multiMoveGrants(s, color)
             let mandatory = grants.filter(\.mandatory)
             var multi: [Action] = []
-            for g in (mandatory.isEmpty ? grants : mandatory) {
+            for g in (mandatory.isEmpty ? (includingOptionalMultiMoves ? grants : []) : mandatory) {
                 multi += enumerateMultiMoves(g, state: s, color: color).map { .multiMove(MultiMove(source: g.source, steps: $0)) }
             }
             if mandatory.isEmpty || multi.isEmpty {
@@ -102,6 +108,23 @@ public struct ChessEngine: Sendable {
         }
     }
 
+    /// The multi-step turns `color` may take but does not have to (none while a mandatory grant
+    /// exists). `source` narrows the list to one augment; `limit` stops the search early.
+    public func optionalMultiMoves(
+        _ s: MatchState, for color: PlayerColor, source: AugmentID? = nil, limit: Int = .max
+    ) -> [MultiMove] {
+        guard s.phase == .play, color == s.sideToMove else { return [] }
+        let grants = multiMoveGrants(s, color)
+        guard !grants.contains(where: \.mandatory) else { return [] }
+        var out: [MultiMove] = []
+        for g in grants where source == nil || g.source == source {
+            guard out.count < limit else { break }
+            out += enumerateMultiMoves(g, state: s, color: color, limit: limit - out.count)
+                .map { MultiMove(source: g.source, steps: $0) }
+        }
+        return out
+    }
+
     func multiMoveGrants(_ s: MatchState, _ c: PlayerColor) -> [MultiMoveGrant] {
         s[player: c].augments.flatMap { catalog.behavior($0.id)?.multiMoveGrants(owner: c, state: s) ?? [] }
     }
@@ -113,29 +136,82 @@ public struct ChessEngine: Sendable {
         }
     }
 
-    func enumerateMultiMoves(_ g: MultiMoveGrant, state: MatchState, color: PlayerColor) -> [[Move]] {
+    /// The moves (with the moving piece) allowed as step number `step` of a grant's turn.
+    private func stepMoves(
+        _ g: MultiMoveGrant, _ s: MatchState, step: Int, used: [PieceID], color: PlayerColor
+    ) -> [(move: Move, piece: PieceID)] {
+        let allowKC = g.kingCaptureAllowed[min(step, g.kingCaptureAllowed.count - 1)] && s.kingCaptureBanTurns == 0
+        return legalMoves(s, for: color, kingCaptureAllowed: allowKC).compactMap { m in
+            guard let p = s.position[m.from] else { return nil }
+            if let kinds = g.pieceKinds, !kinds.contains(p.kind) { return nil }
+            if g.distinctPieces, used.contains(p.id) { return nil }
+            return (m, p.id)
+        }
+    }
+
+    func enumerateMultiMoves(_ g: MultiMoveGrant, state: MatchState, color: PlayerColor, limit: Int = .max) -> [[Move]] {
         var out: [[Move]] = []
         func rec(_ s: MatchState, _ step: Int, _ used: [PieceID], _ prefix: [Move]) {
             if step == g.steps {
                 out.append(prefix)
                 return
             }
-            let allowKC = g.kingCaptureAllowed[min(step, g.kingCaptureAllowed.count - 1)] && s.kingCaptureBanTurns == 0
-            for m in legalMoves(s, for: color, kingCaptureAllowed: allowKC) {
-                guard let p = s.position[m.from] else { continue }
-                if let kinds = g.pieceKinds, !kinds.contains(p.kind) { continue }
-                if g.distinctPieces, used.contains(p.id) { continue }
+            for (m, id) in stepMoves(g, s, step: step, used: used, color: color) {
+                if out.count >= limit { return }
+                // Nothing follows the last step, so there is no position to work out.
+                if step == g.steps - 1 {
+                    out.append(prefix + [m])
+                    continue
+                }
                 var c = s
                 resolveStep(m, mover: color, state: &c, runTriggers: true)
                 if c.isOver {
                     out.append(prefix + [m])
                 } else {
-                    rec(c, step + 1, used + [p.id], prefix + [m])
+                    rec(c, step + 1, used + [id], prefix + [m])
                 }
             }
         }
         rec(state, 0, [], [])
         return out
+    }
+
+    /// `enumerateMultiMoves(g, ...).contains(steps)`, by walking only those steps.
+    private func isSequence(_ steps: [Move], of g: MultiMoveGrant, state: MatchState, color: PlayerColor) -> Bool {
+        var s = state
+        var used: [PieceID] = []
+        for (i, m) in steps.enumerated() {
+            guard i < g.steps,
+                let id = stepMoves(g, s, step: i, used: used, color: color).first(where: { $0.move == m })?.piece
+            else { return false }
+            resolveStep(m, mover: color, state: &s, runTriggers: true)
+            // A step that ends the match ends the sequence too.
+            if s.isOver { return i == steps.count - 1 }
+            used.append(id)
+        }
+        return steps.count == g.steps
+    }
+
+    /// Same verdict as `legalActions(s, for: color).contains(action)` in the play phase, without
+    /// listing every multi-step turn. Any change to `legalActions` must be mirrored here.
+    private func isLegalPlayAction(_ action: Action, by color: PlayerColor, in s: MatchState) -> Bool {
+        switch action {
+        case .move(let m):
+            let blocked = multiMoveGrants(s, color).contains {
+                $0.mandatory && !enumerateMultiMoves($0, state: s, color: color, limit: 1).isEmpty
+            }
+            return !blocked && legalMoves(s, for: color).contains(m)
+        case .multiMove(let mm):
+            let grants = multiMoveGrants(s, color)
+            let mandatory = grants.filter(\.mandatory)
+            return (mandatory.isEmpty ? grants : mandatory).contains {
+                $0.source == mm.source && isSequence(mm.steps, of: $0, state: s, color: color)
+            }
+        case .ability(let a):
+            return abilityActions(s, color).contains(a)
+        case .draftPick, .draftReroll:
+            return false
+        }
     }
 
     // MARK: Applying actions
@@ -154,7 +230,7 @@ public struct ChessEngine: Sendable {
         case .play:
             guard !action.isDraftAction else { throw ActionError.wrongPhase }
             guard color == s.sideToMove else { throw ActionError.notYourTurn }
-            guard legalActions(s, for: color).contains(action) else { throw ActionError.illegal(action) }
+            guard isLegalPlayAction(action, by: color, in: s) else { throw ActionError.illegal(action) }
             s.log.append(.action(color, action, elapsedMs: elapsedMs))
             applyPlayAction(action, by: color, elapsedMs: max(0, elapsedMs), state: &s)
         }
@@ -177,6 +253,7 @@ public struct ChessEngine: Sendable {
         case .draft(var d):
             guard !d[color].locked else { return false }
             s.log.append(.timeout(color))
+            s.effects = nil
             autoPick(&d, color, s.rules)
             s.phase = .draft(d)
             resolveDraftIfReady(&s)
@@ -184,6 +261,7 @@ public struct ChessEngine: Sendable {
         case .play:
             guard color == s.sideToMove, s[player: color].clockMs != nil else { return false }
             s.log.append(.timeout(color))
+            s.effects = nil
             s[player: color].clockMs = 0
             s.finish(winner: color.opponent, reason: .timeout)
             return true
@@ -192,7 +270,7 @@ public struct ChessEngine: Sendable {
 
     /// Finds the legal action that moves `from`→`to` (UI tap-tap / drag). Prefers classic moves.
     public func resolveMove(_ s: MatchState, from: Square, to: Square, promotion: PieceKind? = nil) -> Action? {
-        let candidates = legalActions(s, for: s.sideToMove).filter {
+        let candidates = legalActions(s, for: s.sideToMove, includingOptionalMultiMoves: false).filter {
             if case .move(let m) = $0 { return m.from == from && m.to == to && m.promotion == promotion }
             return false
         }
@@ -201,6 +279,7 @@ public struct ChessEngine: Sendable {
     }
 
     func applyPlayAction(_ action: Action, by mover: PlayerColor, elapsedMs: Int, state s: inout MatchState) {
+        s.effects = nil
         // Clock: charge thinking time; flag fall loses before the move resolves.
         if s.config.clock != nil, var remaining = s[player: mover].clockMs {
             remaining -= elapsedMs
@@ -218,7 +297,10 @@ public struct ChessEngine: Sendable {
         case .move(let m):
             s.lastEvents.append(resolveStep(m, mover: mover, state: &s, runTriggers: true))
         case .multiMove(let mm):
-            for m in mm.steps {
+            for (i, m) in mm.steps.enumerated() {
+                if i > 0 {
+                    s.report(.extraMove, owner: mover, source: mm.source, square: m.from, piece: s.position[m.from])
+                }
                 s.lastEvents.append(resolveStep(m, mover: mover, state: &s, runTriggers: true))
                 if s.isOver { break }
             }
@@ -270,6 +352,7 @@ public struct ChessEngine: Sendable {
         {
             // Tier 3: Capture Shield absorbs. Attacker bounces; its turn still ends normally.
             s.updateStatus(victim.id) { $0.shield -= 1 }
+            s.report(.shieldBroken, owner: victim.color, square: csq, piece: victim)
             var landing = m.from
             if s.rules.shieldBounce == .slidersStopBeforeTarget, m.motion == .slide {
                 let df = (m.to.file - m.from.file).signum()
@@ -283,7 +366,7 @@ public struct ChessEngine: Sendable {
             if landing != m.from {
                 s.position[m.from] = nil
                 s.position[landing] = piece
-                clearCastlingRights(touching: m.from, &s.position)
+                s.position.clearCastlingRights(touching: m.from)
             }
             s.position.enPassant = nil
             s.position.halfmoveClock += 1
@@ -300,9 +383,21 @@ public struct ChessEngine: Sendable {
             }
             var moved = piece
             if let promo = m.promotion { moved.kind = promo }
-            s.position[m.from] = nil
-            s.position[m.to] = moved
             let home = mover.homeRank
+            if m.flag == .quickCastle {
+                // `m.to` holds our own Rook: both pieces are lifted before either lands.
+                let rook = s.position[m.to]
+                let dest = Self.quickCastleDestinations(king: m.from, rook: m.to)
+                s.position[m.from] = nil
+                s.position[m.to] = nil
+                s.position[dest.king] = moved
+                s.position[dest.rook] = rook
+                s.position.castling.remove(.both(mover))
+                ev.landedOn = dest.king
+            } else {
+                s.position[m.from] = nil
+                s.position[m.to] = moved
+            }
             if m.flag == .castleKingside {
                 let r = s.position[Square(file: 7, rank: home)!]
                 s.position[Square(file: 7, rank: home)!] = nil
@@ -314,8 +409,8 @@ public struct ChessEngine: Sendable {
             }
             s.position.enPassant = m.flag == .doublePush ? m.from.offset(0, dir) : nil
             s.position.halfmoveClock = (piece.kind == .pawn || ev.captured != nil) ? 0 : s.position.halfmoveClock + 1
-            clearCastlingRights(touching: m.from, &s.position)
-            clearCastlingRights(touching: m.to, &s.position)
+            s.position.clearCastlingRights(touching: m.from)
+            s.position.clearCastlingRights(touching: m.to)
         }
 
         // Tier 1: King Capture wins immediately; nothing else resolves.
@@ -332,17 +427,6 @@ public struct ChessEngine: Sendable {
             }
         }
         return ev
-    }
-
-    func clearCastlingRights(touching sq: Square, _ p: inout Position) {
-        for c in PlayerColor.allCases where sq.rank == c.homeRank {
-            switch sq.file {
-            case 4: p.castling.remove(.both(c))
-            case 7: p.castling.remove(.kingside(c))
-            case 0: p.castling.remove(.queenside(c))
-            default: break
-            }
-        }
     }
 
     /// End-of-turn (tier 4): active player's hooks → defender's hooks → environment, then
@@ -366,7 +450,8 @@ public struct ChessEngine: Sendable {
 
         s.turnsTaken += 1
         for i in 0..<64 {
-            if let e = s.tiles[i].expiresAtTurn, s.turnsTaken >= e { s.tiles[i] = .normal }
+            guard let e = s.tiles[i].expiresAtTurn, s.turnsTaken >= e else { continue }
+            s.placeTile(.normal, at: Square(index: i), owner: s.tiles[i].owner ?? mover)
         }
         if s.kingCaptureBanTurns > 0 { s.kingCaptureBanTurns -= 1 }
         s.position.sideToMove = mover.opponent

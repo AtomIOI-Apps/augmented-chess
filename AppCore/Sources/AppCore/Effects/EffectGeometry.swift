@@ -1,0 +1,198 @@
+import Foundation
+
+/// 32 bytes: position, normal, uv. The 3D board copies these straight into its vertex buffers.
+public struct EffectVertex: Equatable, Sendable {
+    public var px, py, pz, nx, ny, nz, u, v: Float
+}
+
+/// An unpacked mesh.
+struct EffectGeometry: Sendable {
+    let positions: [SIMD3<Float>], normals: [SIMD3<Float>], uvs: [SIMD2<Float>], indices: [Int]
+
+    static let all: [EffectMesh: EffectGeometry] = Dictionary(uniqueKeysWithValues: EffectMesh.allCases.map { ($0, EffectGeometry($0.packed)) })
+    static func of(_ mesh: EffectMesh) -> EffectGeometry { all[mesh]! }
+
+    private init(_ packed: String) {
+        let bytes = [UInt8](Data(base64Encoded: packed) ?? Data())
+        func u16(_ i: Int) -> UInt16 { UInt16(bytes[i]) | UInt16(bytes[i + 1]) << 8 }
+        func i16(_ i: Int) -> Float { Float(Int16(bitPattern: u16(i))) }
+        func i8(_ i: Int) -> Float { Float(Int8(bitPattern: bytes[i])) / 127 }
+        let count = Int(u16(0)), corners = Int(u16(2))
+        let scale = Float(bitPattern: UInt32(u16(4)) | UInt32(u16(6)) << 16) / 32767
+        var p: [SIMD3<Float>] = [], n: [SIMD3<Float>] = [], t: [SIMD2<Float>] = []
+        for k in 0..<count {
+            let o = 8 + k * 14
+            p.append(SIMD3(i16(o), i16(o + 2), i16(o + 4)) * scale)
+            n.append(SIMD3(i8(o + 6), i8(o + 7), i8(o + 8)))
+            t.append(SIMD2(Float(u16(o + 10)), Float(u16(o + 12))) / 65535)
+        }
+        (positions, normals, uvs) = (p, n, t)
+        indices = (0..<corners).map { Int(u16(8 + count * 14 + $0 * 2)) }
+    }
+}
+
+/// One draw: triangles plus the simple material that shows them. Everything the page did in its own
+/// shaders (rainbow edge, glint, shaft fall-off, colour wheel) is worked out here per corner and looked
+/// up in small ramp pictures, so the board needs only stock materials and Linux tests see it all.
+public struct EffectSurface: Sendable {
+    public enum Look: Equatable, Sendable {
+        /// `fx-atlas`, `fx-glass`, `fx-rainbow`, `fx-beam` in the asset catalog.
+        case picture, glass, rainbow, beam
+        /// Lit; `painted` takes its colours from `fx-palette`.
+        case solid(metal: Float, rough: Float, emissive: SIMD3<Float>, painted: Bool)
+    }
+    public var look: Look
+    public var tint: SIMD3<Float>
+    public var opacity: Float
+    /// Adds light instead of covering.
+    public var additive = false
+    public var castsShadow = false
+    public var vertices: [EffectVertex] = []
+    public var low: SIMD3<Float> = .zero
+    public var high: SIMD3<Float> = .zero
+
+    /// The draws of a canvas, back to front.
+    public static func surfaces(of canvas: EffectCanvas) -> [EffectSurface] {
+        var result: [EffectSurface] = []
+        for batch in canvas.batches where !batch.copies.isEmpty {
+            let s = batch.style, alpha = min(1, s.alpha * batch.fade)
+            switch s.kind {
+            case .solid:
+                var one = EffectSurface(look: .solid(metal: s.metal, rough: s.rough, emissive: s.emissive, painted: s.painted), tint: s.color, opacity: alpha)
+                one.castsShadow = s.castsShadow && alpha > 0.6
+                one.build(batch.mesh, batch.copies, eye: canvas.eye) { _, _, uv in uv }
+                result.append(one)
+            case .picture:
+                for (tint, copies) in split(batch) {
+                    let row = Float(s.cell.rawValue / 4), column = Float(s.cell.rawValue % 4)
+                    paint(.picture, tint: tint, alpha: alpha, add: s.add, batch.mesh, copies, eye: canvas.eye, into: &result) { _, _, uv in
+                        let u = Fx.clamp(uv.x, 0.004, 0.996), v = Fx.clamp(uv.y, 0.004, 0.996)
+                        // The sheet holds itself twice, the second time mirrored, so it reads the same with v up or down.
+                        return SIMD2((column + u) / 4, 1 - (row + 1 - v) / 8)
+                    }
+                }
+            case .beam where s.wheel != nil:
+                // Flat rays, each in the colour of its direction, all in one draw. The ramp mirrors itself: soft on both sides.
+                var rays = EffectSurface(look: .rainbow, tint: .one, opacity: alpha, additive: true)
+                rays.buildWheel(batch.mesh, batch.copies, eye: canvas.eye, around: s.wheel ?? .zero, hue: s.hue) { _, _, uv in
+                    Fx.clamp(uv.x, 0.01, 0.99)
+                }
+                result.append(rays)
+            case .beam:
+                paint(.beam, tint: s.color, alpha: alpha, add: s.add, batch.mesh, batch.copies, eye: canvas.eye, into: &result) { p, n, uv in
+                    let facing = abs(Fx.dot(n, Fx.normal(canvas.eye - p)))
+                    return SIMD2(Fx.clamp(facing, 0.01, 0.99), ramp(1 - uv.y))
+                }
+            case .glass:
+                var body = EffectSurface(look: .glass, tint: s.color, opacity: s.wheel == nil ? alpha : alpha * 0.45)
+                body.build(batch.mesh, batch.copies, eye: canvas.eye) { p, n, _ in
+                    let g = Glass(p, n, eye: canvas.eye)
+                    return SIMD2(s.sparkle ? Fx.clamp(g.glint, 0.01, 0.99) : 0.01, ramp(g.edge))
+                }
+                result.append(body)
+                if let wheel = s.wheel {
+                    // Pale glass with colour laid over it, so any number of petals stays one draw.
+                    var tinted = EffectSurface(look: .rainbow, tint: .one, opacity: alpha)
+                    tinted.buildWheel(batch.mesh, batch.copies, eye: canvas.eye, around: wheel, hue: s.hue) { p, n, _ in
+                        ramp(0.30 + 0.62 * Glass(p, n, eye: canvas.eye).edge)
+                    }
+                    result.append(tinted)
+                }
+                guard s.rim > 0 else { continue }
+                var rim = EffectSurface(look: .rainbow, tint: .one, opacity: min(1, alpha * s.rim), additive: true)
+                rim.build(batch.mesh, batch.copies, eye: canvas.eye) { p, n, _ in
+                    let g = Glass(p, n, eye: canvas.eye)
+                    // Eight turns fit the ramp; the middle keeps every place on the board inside it.
+                    let turns = g.edge * 0.85 + s.hue.truncatingRemainder(dividingBy: 1) + Fx.dot(p, [1.9, 2.3, 1.4])
+                    return SIMD2(Fx.clamp((turns + 3.5) / 8), ramp(g.edge))
+                }
+                result.append(rim)
+            }
+        }
+        return result
+    }
+
+    /// 0...1 down the first half of a ramp picture; the second half mirrors it.
+    private static func ramp(_ x: Float) -> Float { 1 - Fx.clamp(x, 0.01, 0.99) / 2 }
+
+    /// Paint and light of one style: a covering layer and an adding layer that together equal the page's blend.
+    private static func paint(_ look: Look, tint: SIMD3<Float>, alpha: Float, add: Float, _ mesh: EffectMesh, _ copies: [EffectPlace],
+                              eye: SIMD3<Float>, into result: inout [EffectSurface],
+                              uv: (SIMD3<Float>, SIMD3<Float>, SIMD2<Float>) -> SIMD2<Float>) {
+        var layer = EffectSurface(look: look, tint: tint, opacity: alpha * (1 - add))
+        layer.build(mesh, copies, eye: eye, uv: uv)
+        if layer.opacity > 0.01 { result.append(layer) }
+        layer.opacity = alpha * add
+        layer.additive = true
+        if layer.opacity > 0.01 { result.append(layer) }
+    }
+
+    /// A colour wheel tints each copy by its direction; equal tints share a draw.
+    private static func split(_ batch: EffectBatch) -> [(SIMD3<Float>, [EffectPlace])] {
+        guard let wheel = batch.style.wheel else { return [(batch.style.color, batch.copies)] }
+        var groups: [Int: [EffectPlace]] = [:]
+        for copy in batch.copies {
+            let turn = Fx.angle(copy.at.z - wheel.y, copy.at.x - wheel.x) / Fx.tau + batch.style.hue
+            groups[Int(((turn - turn.rounded(.down)) * 24).rounded()) % 24, default: []].append(copy)
+        }
+        return groups.sorted { $0.key < $1.key }.map { (Fx.mix(.one, Fx.rainbow(Float($0.key) / 24), 0.72), $0.value) }
+    }
+
+    private struct Glass {
+        var edge: Float, glint: Float
+        static let sun = Fx.normal([-0.42, 0.9, 0.33]), sky = Fx.normal([0.62, 0.62, -0.45])
+        init(_ p: SIMD3<Float>, _ normal: SIMD3<Float>, eye: SIMD3<Float>) {
+            let v = Fx.normal(eye - p)
+            var n = normal, d = Fx.dot(n, v)
+            if d < 0 { (n, d) = (n * -1, -d) }
+            edge = Fx.power(Fx.clamp(1 - d), 1.6)
+            let r = n * (2 * d) - v
+            glint = Fx.io(Fx.seg(Fx.dot(r, Self.sun), 0.84, 0.95)) + 0.55 * Fx.io(Fx.seg(Fx.dot(r, Self.sky), 0.82, 0.92))
+        }
+    }
+
+    /// Colours by direction around a point, per copy, so that no copy crosses the seam of the wheel.
+    private mutating func buildWheel(_ mesh: EffectMesh, _ copies: [EffectPlace], eye: SIMD3<Float>, around wheel: SIMD2<Float>, hue: Float,
+                                     strength: (SIMD3<Float>, SIMD3<Float>, SIMD2<Float>) -> Float) {
+        let points = EffectGeometry.of(mesh).positions, middle = points.reduce(.zero, +) / Float(max(points.count, 1))
+        (low, high) = (SIMD3(repeating: .infinity), SIMD3(repeating: -.infinity))
+        for copy in copies {
+            let c = copy.basis(middle) + copy.at, x = c.x - wheel.x, z = c.z - wheel.y
+            let own = Fx.angle(z, x) / Fx.tau
+            var one = self
+            one.build(mesh, [copy], eye: eye) { p, n, uv in
+                let px = p.x - wheel.x, pz = p.z - wheel.y
+                let off = Fx.angle(x * pz - z * px, x * px + z * pz) / Fx.tau
+                let turns = own + Fx.clamp(off, -0.12, 0.12) + hue.truncatingRemainder(dividingBy: 1)
+                return SIMD2(Fx.clamp((turns + 3.5) / 8), strength(p, n, uv))
+            }
+            vertices += one.vertices
+            (low, high) = (pointwiseMin(low, one.low), pointwiseMax(high, one.high))
+        }
+    }
+
+    private mutating func build(_ mesh: EffectMesh, _ copies: [EffectPlace], eye: SIMD3<Float>,
+                                uv: (SIMD3<Float>, SIMD3<Float>, SIMD2<Float>) -> SIMD2<Float>) {
+        let g = EffectGeometry.of(mesh)
+        // Single sheets show their light side to the viewer from both sides.
+        let sheet = [.petal, .glasspetal, .wing, .daisy, .plum].contains(mesh)
+        vertices.removeAll(keepingCapacity: true)
+        vertices.reserveCapacity(copies.count * g.indices.count)
+        (low, high) = (SIMD3(repeating: .infinity), SIMD3(repeating: -.infinity))
+        var corners: [EffectVertex] = []
+        for copy in copies {
+            let b = copy.basis
+            let inverse = EffectBasis(x: b.x / max(1e-12, Fx.dot(b.x, b.x)), y: b.y / max(1e-12, Fx.dot(b.y, b.y)), z: b.z / max(1e-12, Fx.dot(b.z, b.z)))
+            corners.removeAll(keepingCapacity: true)
+            for i in g.positions.indices {
+                let p = b(g.positions[i]) + copy.at
+                var n = Fx.normal(inverse(g.normals[i]))
+                if sheet, Fx.dot(n, eye - p) < 0 { n *= -1 }
+                let t = uv(p, n, g.uvs[i])
+                (low, high) = (pointwiseMin(low, p), pointwiseMax(high, p))
+                corners.append(EffectVertex(px: p.x, py: p.y, pz: p.z, nx: n.x, ny: n.y, nz: n.z, u: t.x, v: t.y))
+            }
+            for i in g.indices { vertices.append(corners[i]) }
+        }
+    }
+}

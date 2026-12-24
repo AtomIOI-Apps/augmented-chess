@@ -5,4 +5,11 @@ enum AppFeatures {
     /// Augment drafts in live matches. On: Classic drafts the playable starter augments, other
     /// draft styles and unplayable catalog entries show a "Coming soon" tag.
     static let augmentDrafts = true
+    /// Online friend duels. Off until the match screen lands; `-uiTestOnline` turns it on.
+    static let onlineDuel = true
+    /// Card effects on the 3D board, and their row in Settings. The 2D board has none.
+    static let boardEffects = true
+    /// The effect gallery's launch arguments show them in any case.
+    static let showsBoardEffects = boardEffects || showsEffectGallery
+    static let showsEffectGallery = !Set(ProcessInfo.processInfo.arguments).isDisjoint(with: ["-fxFreeze", "-fxGallery"])
 }

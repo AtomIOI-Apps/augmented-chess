@@ -39,6 +39,27 @@ public struct MoveHint: Hashable, Sendable, Codable {
     public var isCapture: Bool
     public var capturesKing: Bool
     public var promotion: PieceKind?
+
+    public init(
+        action: Action, to: Square, origin: MoveOrigin, isCapture: Bool, capturesKing: Bool, promotion: PieceKind? = nil
+    ) {
+        self.action = action
+        self.to = to
+        self.origin = origin
+        self.isCapture = isCapture
+        self.capturesKing = capturesKing
+        self.promotion = promotion
+    }
+}
+
+/// A card's counter as numbers, e.g. 3 of 6 checks.
+public struct HUDProgress: Hashable, Sendable, Codable {
+    public var value: Int
+    public var goal: Int
+    public init(value: Int, goal: Int) {
+        self.value = value
+        self.goal = goal
+    }
 }
 
 public struct AugmentPill: Hashable, Sendable, Codable {
@@ -47,6 +68,7 @@ public struct AugmentPill: Hashable, Sendable, Codable {
     public var tier: AugmentTier
     public var summary: String
     public var counterText: String?
+    public var progress: HUDProgress?
     public var cooldown: Int
     public var usesRemaining: Int?
 }
@@ -88,6 +110,8 @@ public struct MatchProjection: Hashable, Sendable, Codable {
     public var draft: DraftView?
     public var kingCaptureBlocked: Bool
     public var fullTurnsCompleted: Int
+    /// `MatchState.lastEffects`; the same for both viewers.
+    public var effects: [GameEffect]
 }
 
 public enum MatchPhaseKind: String, Hashable, Sendable, Codable {
@@ -132,7 +156,8 @@ extension ChessEngine {
                     guard let b = catalog.behavior(owned.id) else { return nil }
                     return AugmentPill(
                         id: owned.id, name: b.definition.name, tier: b.definition.tier, summary: b.definition.summary,
-                        counterText: b.hudCounter(owner: c, state: s), cooldown: owned.cooldown,
+                        counterText: b.hudCounter(owner: c, state: s),
+                        progress: b.hudProgress(owner: c, state: s), cooldown: owned.cooldown,
                         usesRemaining: owned.usesRemaining)
                 },
                 bonusRerolls: s[player: c].bonusRerolls, captured: s[player: c].captured.map(\.kind),
@@ -163,15 +188,16 @@ extension ChessEngine {
         return MatchProjection(
             viewer: viewer, phase: kind, outcome: s.outcome, sideToMove: s.sideToMove, squares: squares,
             players: players, draft: draftView, kingCaptureBlocked: s.kingCaptureBanTurns > 0,
-            fullTurnsCompleted: s.fullTurnsCompleted)
+            fullTurnsCompleted: s.fullTurnsCompleted, effects: s.lastEffects)
     }
 
     /// Legal single-step destinations for the piece on `from` (tap-to-select), classified
     /// classic vs augment-enabled. Multi-step turns and abilities come from `legalActions`.
     public func moveHints(_ s: MatchState, from: Square) -> [MoveHint] {
-        legalActions(s, for: s.sideToMove).compactMap { a in
+        legalActions(s, for: s.sideToMove, includingOptionalMultiMoves: false).compactMap { a in
             guard case .move(let m) = a, m.from == from else { return nil }
-            let isCapture = m.flag == .enPassant || s.position[m.to] != nil
+            // A quick castle targets its own Rook: occupied, but not a capture.
+            let isCapture = m.flag == .enPassant || (m.flag != .quickCastle && s.position[m.to] != nil)
             return MoveHint(
                 action: a, to: m.to, origin: m.origin, isCapture: isCapture,
                 capturesKing: capturesKing(m, in: s), promotion: m.promotion)

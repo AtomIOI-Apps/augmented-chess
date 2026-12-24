@@ -24,10 +24,10 @@ final class GardenArrivalTests: XCTestCase {
 
     func testFlightLandsAfterItsDuration() {
         let flight = plan()
-        XCTAssertEqual(flight.length, 2.3)
+        XCTAssertEqual(flight.length, 1.35)
         XCTAssertFalse(flight.hasLanded(at: tap))
-        XCTAssertFalse(flight.hasLanded(at: at(2.29)))
-        XCTAssertTrue(flight.hasLanded(at: at(2.3)))
+        XCTAssertFalse(flight.hasLanded(at: at(1.34)))
+        XCTAssertTrue(flight.hasLanded(at: at(1.36)))
         XCTAssertEqual(flight.flightStart, tap)
     }
 
@@ -75,8 +75,8 @@ final class GardenArrivalTests: XCTestCase {
                   held: Bool = true) -> Bool {
             MatchIntroTiming.canLift(elapsed: elapsed, boardReady: ready, floor: floor, heldBoard: held)
         }
-        XCTAssertFalse(lift(0.5, ready: true))
-        XCTAssertTrue(lift(0.6, ready: true))
+        XCTAssertFalse(lift(1.7, ready: true))
+        XCTAssertTrue(lift(1.8, ready: true))
         XCTAssertTrue(lift(0, ready: true, floor: 0))
         XCTAssertFalse(lift(5, ready: false), "a slow board stays behind the card")
         XCTAssertTrue(lift(8, ready: false))

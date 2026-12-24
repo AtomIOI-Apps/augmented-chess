@@ -98,6 +98,11 @@ public struct SixfoldCheck: AugmentBehavior {
         return "\(min(n, checksToWin))/\(checksToWin)"
     }
 
+    public func hudProgress(owner: PlayerColor, state: MatchState) -> HUDProgress? {
+        let n = state.owned(Self.id, by: owner)?.counter(Self.counterKey) ?? 0
+        return HUDProgress(value: min(n, checksToWin), goal: checksToWin)
+    }
+
     public func pieceBadges(owner: PlayerColor, state: MatchState) -> [PieceBadge] {
         // Pip bar shown on the opponent's King.
         guard let k = state.position.kingSquare(of: owner.opponent), let king = state.position[k] else { return [] }

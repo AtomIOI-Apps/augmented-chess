@@ -29,11 +29,11 @@ struct PlayHomeView: View {
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.sound) private var sound
 
-    private var mode: GameMode { store.profile.prefs.lastMode }
+    private var mode: GameMode { store.profile.prefs.hubMode }
     private var modeBinding: Binding<GameMode> {
-        Binding(get: { store.profile.prefs.lastMode },
+        Binding(get: { mode },
                 set: { m in
-                    let all = GameMode.allCases
+                    let all = GameMode.playable
                     slideFromTrailing = (all.firstIndex(of: m) ?? 0) >= (all.firstIndex(of: mode) ?? 0)
                     withAnimation(reduceMotion ? Motion.fade : Motion.settle) { store.setMode(m) }
                 })
@@ -41,9 +41,23 @@ struct PlayHomeView: View {
 
     /// The garden only animates while it can be seen: at rest, and in a flight until the match takes over.
     private var gardenPaused: Bool {
-        if !visible || editing != nil || scenePhase != .active { return true }
+        if !visible || editing != nil || onlineEntry != nil || scenePhase != .active { return true }
         guard let trip else { return starting != nil }
         return covered || trip.flight.arrival != .flight
+    }
+
+    @Environment(OnlineSession.self) private var online: OnlineSession?
+    @State private var onlineEntry: OnlineEntry?
+
+    /// A running online match blocks every new game until it is rejoined or left.
+    private var locked: Bool { online?.savedMatch != nil }
+
+    private var playsOnline: Bool {
+        online != nil && mode == .duel && store.profile.prefs.duel.place == .online
+    }
+
+    private var placeBinding: Binding<DuelPlace> {
+        Binding(get: { store.profile.prefs.duel.place }, set: { v in store.updatePrefs { $0.duel.place = v } })
     }
 
     var body: some View {
@@ -52,10 +66,29 @@ struct PlayHomeView: View {
             header(profile)
                 .entrance(0)
                 .offset(y: departed ? -150 : 0)
+            if let online, let seat = online.savedMatch {
+                RejoinCard(friendName: seat.friendName,
+                           onRejoin: { onlineEntry = .rejoin },
+                           onLeave: {
+                               if let record = online.leave()?.recordedMatch { store.record(record) }
+                           })
+                    .padding(.horizontal, 14)
+                    .padding(.top, 8)
+            }
             Group {
                 dock(profile)
-                playButton(profile)
-                    .entrance(3)
+                    .fullScreenCover(item: $onlineEntry) { entry in
+                        if let online {
+                            OnlineFlowView(entry: entry, session: online, onClose: { onlineEntry = nil })
+                        }
+                    }
+                Group {
+                    if playsOnline { onlineButtons } else { playButton(profile) }
+                }
+                .disabled(locked)
+                .saturation(locked ? 0 : 1)
+                .opacity(locked ? 0.55 : 1)
+                .entrance(3)
             }
             .offset(y: departed ? 470 : 0)
         }
@@ -117,13 +150,19 @@ struct PlayHomeView: View {
                     .buttonStyle(.pressable)
                     .accessibilityIdentifier("modeCard")
             case .duel:
-                Button { editing = .duel } label: {
-                    DuelModeCard(names: prefs.duel.names(profileName: profile.name), summary: summary)
+                if online != nil {
+                    DuelHubCard(names: prefs.duel.names(profileName: profile.name), summary: summary,
+                                place: placeBinding, onChange: { editing = .duel })
+                } else {
+                    Button { editing = .duel } label: {
+                        DuelModeCard(names: prefs.duel.names(profileName: profile.name), summary: summary)
+                    }
+                    .buttonStyle(.pressable)
+                    .accessibilityIdentifier("modeCard")
                 }
-                .buttonStyle(.pressable)
-                .accessibilityIdentifier("modeCard")
             }
         }
+        .disabled(locked)
         .id(mode)
         .transition(reduceMotion ? .opacity : .asymmetric(
             insertion: .move(edge: slideFromTrailing ? .trailing : .leading).combined(with: .opacity),
@@ -142,7 +181,7 @@ struct PlayHomeView: View {
     private func dock(_ profile: PlayerProfile) -> some View {
         ScrollView {
             VStack(spacing: 11) {
-                PillSegmented(options: GameMode.allCases, selection: modeBinding) { $0.hubTitle }
+                PillSegmented(options: GameMode.playable, selection: modeBinding) { $0.hubTitle }
                     .overlay(Capsule().strokeBorder(Palette.hairline, lineWidth: 1))
                     .entrance(1)
                 modeCard(profile)
@@ -165,6 +204,19 @@ struct PlayHomeView: View {
             .padding(.bottom, Self.playButtonGap)
     }
 
+    private var onlineButtons: some View {
+        VStack(spacing: 8) {
+            Button { onlineEntry = .create } label: { Label("Create Game", image: "icon-duel") }
+                .buttonStyle(.primary(height: 66))
+                .accessibilityIdentifier("createGame")
+            Button("Join with a code") { onlineEntry = .join }
+                .buttonStyle(.secondary)
+                .accessibilityIdentifier("joinWithCode")
+        }
+        .padding(.horizontal, 14)
+        .padding(.bottom, Self.playButtonGap)
+    }
+
     /// Quiets the garden from just below the Play button to the screen edge, so the tiles do not
     /// show through the glass tab bar. Lies over the garden, behind the controls.
     private var calmGround: some View {
@@ -184,7 +236,7 @@ struct PlayHomeView: View {
 
     /// The one-tap path: build the remembered setup for the selected mode and go.
     private func play() {
-        guard trip == nil else { return }
+        guard trip == nil, !locked else { return }
         let setup = QuickStart.setup(for: mode, prefs: store.profile.prefs, profile: store.profile,
                                      augments: AppFeatures.augmentDrafts)
         depart(with: setup)
@@ -376,13 +428,33 @@ struct DuelModeCard: View {
     let summary: String
 
     var body: some View {
+        DuelCardRow(names: names, summary: summary)
+            .padding(.horizontal, 14)
+            .padding(.vertical, 12)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .cardSurface()
+            .contentShape(Rectangle())
+    }
+}
+
+struct DuelMedal: View {
+    var body: some View {
+        Image("icon-duel")
+            .renderingMode(.template)
+            .foregroundStyle(Palette.goldDeep)
+            .frame(width: 62, height: 62)
+            .background(RoundedRectangle(cornerRadius: 20, style: .continuous).fill(Palette.goldTint))
+            .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).strokeBorder(Palette.hairline, lineWidth: 1))
+    }
+}
+
+struct DuelCardRow: View {
+    let names: (white: String, black: String)
+    let summary: String
+
+    var body: some View {
         HStack(spacing: 14) {
-            Image("icon-duel")
-                .renderingMode(.template)
-                .foregroundStyle(Palette.goldDeep)
-                .frame(width: 62, height: 62)
-                .background(RoundedRectangle(cornerRadius: 20, style: .continuous).fill(Palette.goldTint))
-                .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).strokeBorder(Palette.hairline, lineWidth: 1))
+            DuelMedal()
             VStack(alignment: .leading, spacing: 4) {
                 Text("Friend Duel · Pass & play").capsStyle()
                 Text("\(names.white) vs \(names.black)")
@@ -398,11 +470,6 @@ struct DuelModeCard: View {
             Spacer(minLength: 0)
             ChangeHint()
         }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 12)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .cardSurface()
-        .contentShape(Rectangle())
     }
 }
 

@@ -19,7 +19,7 @@ final class QuickStartTests: XCTestCase {
         XCTAssertEqual(s.opponentName, s.opponent?.name)
         XCTAssertEqual(s.playerName, "Juan")
         XCTAssertEqual(s.timeControl, .blitz5)
-        XCTAssertEqual(s.draftStyle, .classic)
+        XCTAssertEqual(s.draftStyle, .silverRush)
         XCTAssertTrue(s.augmentsEnabled)
     }
 
@@ -119,7 +119,7 @@ final class QuickStartTests: XCTestCase {
         let p = profile(rating: 1200, name: "Juan")
         var prefs = QuickStartPrefs()
         XCTAssertEqual(QuickStart.summary(for: .ranked, prefs: prefs, profile: p), "5+3 Blitz · Matched near 1200")
-        XCTAssertEqual(QuickStart.summary(for: .casual, prefs: prefs, profile: p), "5+3 Blitz · Classic Ladder · Random side")
+        XCTAssertEqual(QuickStart.summary(for: .casual, prefs: prefs, profile: p), "5+3 Blitz · Silver Rush · Random side")
         XCTAssertEqual(QuickStart.summary(for: .duel, prefs: prefs, profile: p), "Juan vs Player 2 · 5+3 Blitz")
         prefs.duel.timeControl = .untimed
         prefs.duel.whiteName = "Ana"

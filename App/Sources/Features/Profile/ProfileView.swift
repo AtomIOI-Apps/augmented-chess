@@ -37,17 +37,19 @@ struct ProfileView: View {
                     .font(Typo.title(26))
                     .foregroundStyle(Palette.sage900)
                     .padding(.top, 2)
-                HStack(spacing: 7) {
-                    RankBadge(rank: profile.rank, size: 22)
-                    Text("\(profile.rank.title) · \(Format.grouped(profile.rating)) Elo").monospacedDigit()
+                if GameMode.rankedEnabled {
+                    HStack(spacing: 7) {
+                        RankBadge(rank: profile.rank, size: 22)
+                        Text("\(profile.rank.title) · \(Format.grouped(profile.rating)) Elo").monospacedDigit()
+                    }
+                    .font(.system(size: 15, weight: .medium))
+                    .foregroundStyle(Palette.ink)
+                    .padding(.horizontal, 14)
+                    .frame(height: 34)
+                    .background(Capsule().fill(Palette.goldTint))
+                    .overlay(Capsule().strokeBorder(Gradients.goldRim, lineWidth: 1.4))
+                    .padding(.top, 6)
                 }
-                .font(.system(size: 15, weight: .medium))
-                .foregroundStyle(Palette.ink)
-                .padding(.horizontal, 14)
-                .frame(height: 34)
-                .background(Capsule().fill(Palette.goldTint))
-                .overlay(Capsule().strokeBorder(Gradients.goldRim, lineWidth: 1.4))
-                .padding(.top, 6)
 
                 StatsStrip(stats: stats)
                     .padding(.horizontal, 18)

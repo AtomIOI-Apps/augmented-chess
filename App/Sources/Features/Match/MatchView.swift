@@ -9,6 +9,8 @@ struct MatchView: View {
     /// How the player gets here from the Play tab. `nil` opens with the card up at once.
     var flight: GardenFlightPlan? = nil
     var onExit: (() -> Void)? = nil
+    /// An online match: the session owns the controller.
+    var online: OnlineMatch? = nil
 
     @Environment(AppStore.self) private var store
     @Environment(\.dismiss) private var dismiss
@@ -23,14 +25,14 @@ struct MatchView: View {
     @State private var boardSettled = false
     /// The picked draft stays up briefly while its card flies to the HUD slots (7a2).
     @State private var lingeringDraft: DraftLinger?
-    /// The pass-and-play curtain waits for the move animation before it slides up (7a2).
-    @State private var curtainShown = false
     @State private var introShown = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var showResult = false
     @State private var confirmClose = false
     @State private var confirmResign = false
     @State private var confirmDraw = false
+    /// An online match is being left: its resignation is recorded, not celebrated.
+    @State private var leaving = false
     @State private var showBoardSettings = false
     @State private var cameraHaptic = 0
     @State private var lastTappedSquare: Square?
@@ -47,6 +49,7 @@ struct MatchView: View {
     @State private var arrivalOver = false
     @State private var flowReport: String?
     @State private var moments = MatchMoments()
+    @State private var effectVeil = EffectVeilState()
     /// Runs from the end of the game to the result screen.
     @State private var finishTask: Task<Void, Never>?
 
@@ -65,6 +68,11 @@ struct MatchView: View {
     private var showsCard: Bool { landed || trip?.arrival != .flight }
     private var boardAllowed: Bool { boardMounted || trip == nil }
 
+    /// The 2D board is up.
+    private var isFlat: Bool {
+        (controller?.settings ?? store.profile.settings).boardView == .topDown
+    }
+
     private var boardTheme: BoardTheme {
         BoardTheme(rawValue: store.profile.boardTheme) ?? .courtyard
     }
@@ -76,9 +84,6 @@ struct MatchView: View {
     var body: some View {
         stage
             .modifier(MatchFeedback(controller: controller, ticker: runSoundTicker))
-            .onChange(of: controller?.passAndPlayCurtainFor, initial: true) { _, who in
-                scheduleCurtain(for: who)
-            }
             .onChange(of: boardReady) { _, ready in
                 if ready { FlowTiming.markBoardReady() }
             }
@@ -94,6 +99,9 @@ struct MatchView: View {
             }
             .sensoryFeedback(.selection, trigger: cameraHaptic) { _, _ in hapticsOn }
             .statusBarHidden(false)
+            // Only the status bar goes light over the green ground; the controls keep their light look.
+            .environment(\.colorScheme, .light)
+            .preferredColorScheme(isFlat && introLifted ? .dark : .light)
     }
 
     /// Board, HUD and intro cover plus the match/intro loops (split from `body` for the type checker).
@@ -118,15 +126,18 @@ struct MatchView: View {
             // Covers the backdrop-only frames, the HUD pop-in and the board load (Phase 6 Fast Flow).
             if !introLifted {
                 introCover(setup: controller?.setup ?? setup, style: themeStyle)
-                    .transition(reduceMotion ? .opacity : .opacity.combined(with: .scale(scale: 1.08)))
+                    // No scaling: the table under the cover is the same table.
+                    .transition(.opacity)
                     .zIndex(10)
             }
+
+            onlineLayer
         }
-        .animation(.easeOut(duration: 0.25), value: introLifted)
+        .animation(.easeInOut(duration: MatchIntroTiming.coverLift), value: introLifted)
         .onAppear {
             FlowTiming.markAppear()
             if controller == nil {
-                controller = FlowTiming.measure(.matchInit) {
+                controller = online?.controller ?? FlowTiming.measure(.matchInit) {
                     MatchController(setup: setup, settings: store.profile.settings)
                 }
             }
@@ -139,19 +150,35 @@ struct MatchView: View {
         }
     }
 
+    @ViewBuilder
+    private var onlineLayer: some View {
+        if let online, let controller {
+            OnlineBannerLayer(session: online.session, friendName: controller.setup.opponentName,
+                              atTop: introLifted && controller.draftOnScreen != nil) { text in
+                withAnimation(.easeOut(duration: 0.25)) { toast = text }
+            }
+            .zIndex(11)
+        }
+    }
+
     // MARK: - Backdrop
 
-    /// The garden at the end of the flight, without its table, under a veil in the theme's colours
-    /// that keeps the HUD readable.
+    /// The garden table at the end of the flight, under a veil in the theme's colours that keeps the
+    /// HUD readable. The 2D board lies on plain green instead.
     private func matchBackdrop(style: BoardThemeStyle) -> some View {
         ZStack {
             themeGradient(style: style)
-            GardenStill(showsTable: false)
+            GardenStill(forMatch: true)
                 .equatable()
+                .modifier(TableCloseUp(fall: isFlat || reduceMotion ? nil : controller?.kingFall,
+                                       viewer: controller?.viewerColor ?? .white))
                 .ignoresSafeArea()
                 .modifier(ResultBackdrop(active: showResult))
             themeGradient(style: style)
                 .opacity(0.4)
+            FlatGround()
+                .opacity(isFlat ? 1 : 0)
+                .animation(.easeInOut(duration: 0.22), value: isFlat)
         }
     }
 
@@ -180,8 +207,23 @@ struct MatchView: View {
         ZStack {
             introBackdrop(style: style)
             if showsCard {
-                introCard(setup: setup)
-                    .transition(.opacity.combined(with: .scale(scale: 0.86)))
+                if let online {
+                    OnlineJoinedCard(setup: setup, entry: online.entry, finished: online.session.phase == .finished)
+                } else {
+                    introCard(setup: setup)
+                        .transition(.opacity.combined(with: .scale(scale: 0.86)))
+                }
+            }
+        }
+        .overlay(alignment: .topLeading) {
+            if let online {
+                GlassIconButton(systemImage: "xmark", tint: Palette.ink, size: 44) {
+                    // Nothing has started yet: nothing to resign.
+                    if online.session.phase == .loading { exitMatch() } else { confirmClose = true }
+                }
+                .accessibilityIdentifier("onlineCoverClose")
+                .accessibilityLabel("Leave match")
+                .padding(16)
             }
         }
         .onAppear { introShown = true }
@@ -207,7 +249,7 @@ struct MatchView: View {
                     .accessibilityIdentifier("skipFlight")
                 }
             } else {
-                GardenStill(showsTable: true)
+                GardenStill(forMatch: false)
                     .equatable()
                     .ignoresSafeArea()
             }
@@ -291,6 +333,7 @@ struct MatchView: View {
 
         ZStack {
             if !isTopDown {
+                if AppFeatures.showsBoardEffects { EffectDuskVeil(state: effectVeil) }
                 ChessBoard3DView(
                     snapshot: snapshot,
                     onTap: { square in
@@ -299,8 +342,11 @@ struct MatchView: View {
                     },
                     onReady: { boardReady = true },
                     revealed: introLifted,
+                    dealsIn: trip == nil,
                     onSettled: { boardSettled = true },
-                    onLanded: { batch, step in land(batch, step: step) }
+                    onLanded: { batch, step in land(batch, step: step) },
+                    veil: effectVeil,
+                    onAnyTap: { if controller.isFinished, !showResult { moments.resultRequested = true } }
                 )
                 .modifier(ResultBackdrop(active: showResult))
                 .ignoresSafeArea()
@@ -337,16 +383,13 @@ struct MatchView: View {
                     Spacer(minLength: 0)
                 }
 
-                if let pendingMove = controller.pendingConfirmMove,
-                   controller.pendingPromotion == nil,
-                   controller.passAndPlayCurtainFor == nil,
-                   !controller.isFinished {
-                    confirmMoveBar(move: pendingMove, controller: controller)
-                        .padding(.horizontal, 16)
-                        .transition(.move(edge: .bottom).combined(with: .opacity))
-                }
+                moveBar(controller: controller)
 
-                bottomHUD(controller: controller)
+                ownBar(controller: controller)
+                    .onChange(of: snapshot.spokenState) { _, text in
+                        guard !text.isEmpty else { return }
+                        AccessibilityNotification.Announcement(text).post()
+                    }
                     .padding(.horizontal, 16)
                     .opacity(hudOpacity)
 
@@ -360,21 +403,22 @@ struct MatchView: View {
 
             // Modal layer 3: Promotion picker
             if let pending = controller.pendingPromotion,
-               controller.passAndPlayCurtainFor == nil,
                !controller.isFinished {
                 promotionOverlay(pending: pending, controller: controller)
                     .transition(.opacity.combined(with: .scale(scale: 0.96)))
             }
 
-            // Modal layer 2.5: Augment draft (below curtain, above promotion)
-            if controller.setup.augmentsEnabled, lingeringDraft != nil || controller.activeDraftView != nil {
+            // Modal layer 2.5: Augment draft (above promotion)
+            // Online the draft waits for the joined card to go: a card under it must not be pickable.
+            if controller.setup.augmentsEnabled, online == nil || introLifted,
+               lingeringDraft != nil || controller.draftOnScreen != nil {
                 DraftOverlayView(controller: controller, linger: lingeringDraft) { view, pick in
-                    beginDraftLinger(view, pick: pick, passAndPlay: controller.isPassAndPlay)
+                    beginDraftLinger(view, pick: pick)
                 }
                 .transition(.opacity)
             }
 
-            // Toast layer: draft notices (below curtain)
+            // Toast layer: draft notices
             if let toast {
                 VStack {
                     MatchToast(text: toast) { withAnimation(.easeOut(duration: 0.25)) { self.toast = nil } }
@@ -386,21 +430,18 @@ struct MatchView: View {
                 .transition(.move(edge: .top).combined(with: .opacity))
             }
 
-            // Modal layer 2: Pass-and-Play privacy curtain
-            if !showResult,
-               !controller.isFinished,
-               controller.passAndPlayCurtainFor != nil,
-               curtainShown {
-                PassAndPlayCurtainView(controller: controller)
-                    .transition(reduceMotion ? .opacity : .move(edge: .bottom).combined(with: .opacity))
-            }
-
             // Modal layer 1: Match Result ceremony
             if showResult, controller.isFinished {
                 MatchResultView(
                     controller: controller,
                     playAgainTitle: QuickStart.nextTitle(for: controller.setup.mode),
-                    onPlayAgain: { startRematch(from: controller) },
+                    rematch: online.map {
+                        OnlineRematchState.of($0.session.rematch, friendName: controller.setup.opponentName,
+                                              connected: $0.session.connection == .connected)
+                    },
+                    onPlayAgain: {
+                        if let online { online.session.offerRematch() } else { startRematch(from: controller) }
+                    },
                     onHome: exitMatch
                 )
                 .transition(reduceMotion ? .opacity : .move(edge: .bottom).combined(with: .opacity))
@@ -408,41 +449,57 @@ struct MatchView: View {
         }
         .animation(.easeInOut(duration: 0.22), value: isTopDown)
         .animation(.easeOut(duration: 0.22), value: controller.pendingPromotion != nil)
-        .animation(.easeOut(duration: 0.22), value: lingeringDraft != nil || controller.activeDraftView != nil)
+        .animation(.easeOut(duration: 0.22), value: lingeringDraft != nil || controller.draftOnScreen != nil)
         .confirmationDialog("Leave Match?", isPresented: $confirmClose, titleVisibility: .visible) {
-            Button("Leave Match", role: .destructive) { exitMatch() }
+            Button(online == nil ? "Leave Match" : "Leave and resign", role: .destructive) { exitMatch() }
             Button("Stay", role: .cancel) {}
         } message: {
-            Text("Your progress in this match will not be saved.")
+            Text(leaveMessage(controller))
         }
         .confirmationDialog("Resign Match?", isPresented: $confirmResign, titleVisibility: .visible) {
-            Button("Resign Match", role: .destructive) {
+            Button(online == nil ? "Resign Match" : "Resign", role: .destructive) {
                 controller.resign()
             }
             Button("Cancel", role: .cancel) {}
         } message: {
-            Text("This will immediately end the match as a resignation.")
+            Text(resignMessage(controller))
         }
         .confirmationDialog("Offer Draw?", isPresented: $confirmDraw, titleVisibility: .visible) {
-            Button("Accept Draw") {
+            Button(online == nil ? "Accept Draw" : "Offer Draw") {
                 controller.agreeDraw()
             }
-            Button("Decline", role: .cancel) {}
+            Button(online == nil ? "Decline" : "Cancel", role: .cancel) {}
         } message: {
-            Text("Pass the device to \(controller.playerName(for: controller.activeHumanColor.opponent)) to accept the draw.")
+            Text(drawMessage(controller))
         }
         .sheet(isPresented: $showBoardSettings) {
             MatchBoardSettingsSheet(controller: controller)
                 .presentationDetents([.medium, .large])
                 .presentationDragIndicator(.visible)
+                .preferredColorScheme(.light)
         }
+    }
+
+    private func leaveMessage(_ controller: MatchController) -> String {
+        if online != nil { return OnlineMatchCopy.leaveMessage(controller.setup.opponentName) }
+        return "Your progress in this match will not be saved."
+    }
+
+    private func resignMessage(_ controller: MatchController) -> String {
+        if online != nil { return OnlineMatchCopy.resignMessage(controller.setup.opponentName) }
+        return "This will immediately end the match as a resignation."
+    }
+
+    private func drawMessage(_ controller: MatchController) -> String {
+        if online != nil { return OnlineMatchCopy.drawMessage(controller.setup.opponentName) }
+        let other = controller.playerName(for: controller.activeHumanColor.opponent)
+        return "\(other) taps Accept Draw to agree."
     }
 
     private func makeSnapshot(for controller: MatchController) -> BoardSnapshot {
         let inputLocked = !controller.isHumanTurn
             || controller.botThinking
             || controller.isFinished
-            || controller.passAndPlayCurtainFor != nil
             || controller.pendingPromotion != nil
 
         return BoardSnapshot(
@@ -451,6 +508,7 @@ struct MatchView: View {
             hints: controller.moveHints,
             selected: controller.selectedSquare,
             pendingTo: controller.pendingConfirmMove?.to,
+            stagedStep: controller.twinStep?.first,
             batch: controller.animationBatch,
             viewer: controller.viewerColor,
             boardView: controller.settings.boardView,
@@ -460,7 +518,10 @@ struct MatchView: View {
             showLegalMoves: controller.settings.showLegalMoves,
             inputLocked: inputLocked,
             rejectSequence: controller.rejectedTaps,
-            finish: controller.kingFall
+            finish: controller.kingFall,
+            effectsHeld: lingeringDraft != nil || controller.draftOnScreen != nil,
+            effectSetting: controller.settings.effects,
+            lastingID: controller.lastingID
         )
     }
 
@@ -479,7 +540,6 @@ struct MatchView: View {
         let hud = controller.hud(for: color)
         let isBotSide = !controller.isPassAndPlay && color == controller.setup.opponentColor
         let showThinking = isBotSide && controller.botThinking
-        let clockMs = controller.liveClockMs(for: color)
 
         return HStack(spacing: 10) {
             GlassIconButton(systemImage: "xmark", tint: Palette.ink, size: 42) {
@@ -511,7 +571,7 @@ struct MatchView: View {
                                   let rank = playerRank(for: color, controller: controller) {
                             compactRankPill(rank: rank)
                         } else {
-                            Text(color == .white ? "White" : "Black")
+                            Text(sideLabel(color, controller: controller))
                                 .font(.system(size: 11.5, weight: .semibold))
                                 .foregroundStyle(Palette.ink2)
                         }
@@ -528,8 +588,8 @@ struct MatchView: View {
 
                 Spacer(minLength: 4)
 
-                if let clockMs {
-                    ClockBadge(ms: clockMs, running: hud.clockRunning, style: .plain)
+                if hud.clockMs != nil {
+                    LiveClock(controller: controller, color: color, style: .plain)
                 }
             }
             .padding(.horizontal, 12)
@@ -571,10 +631,59 @@ struct MatchView: View {
 
     // MARK: - Bottom Player HUD
 
+    @ViewBuilder
+    private func ownBar(controller: MatchController) -> some View {
+        if let online {
+            onlineHUD(controller: controller, session: online.session)
+        } else {
+            bottomHUD(controller: controller)
+        }
+    }
+
+    /// The mock-up's bar (name over status, clock at the end), with the augment slots on their
+    /// own line: beside them there is no room for the time.
+    private func onlineHUD(controller: MatchController, session: OnlineSession) -> some View {
+        let color = controller.bottomColor
+
+        return VStack(alignment: .trailing, spacing: 8) {
+            HStack(spacing: 8) {
+                playerAvatar(for: color, controller: controller, size: 42)
+
+                VStack(alignment: .leading, spacing: 4) {
+                    HStack(spacing: 6) {
+                        Text(controller.playerName(for: color))
+                            .font(.system(size: 15.5, weight: .semibold))
+                            .foregroundStyle(Palette.ink)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.85)
+
+                        if controller.hud(for: color).kingCapturable {
+                            checkChip
+                        }
+                    }
+                    OnlineOwnStatus(session: session, controller: controller)
+                }
+
+                Spacer(minLength: 0)
+
+                LiveClock(controller: controller, color: color, style: .capsule)
+                    .fixedSize()
+            }
+
+            if AppFeatures.augmentDrafts, controller.setup.augmentsEnabled {
+                AugmentSlotsRow(controller: controller, color: color)
+            }
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 10)
+        .background(hudGlassSurface)
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("hudBottom")
+    }
+
     private func bottomHUD(controller: MatchController) -> some View {
         let color = controller.bottomColor
         let hud = controller.hud(for: color)
-        let clockMs = controller.liveClockMs(for: color)
         let isTurn = controller.projection.sideToMove == color && !controller.isFinished
 
         return HStack(spacing: 12) {
@@ -593,8 +702,8 @@ struct MatchView: View {
                     }
                 }
 
-                if let clockMs {
-                    ClockBadge(ms: clockMs, running: hud.clockRunning, style: .capsule)
+                if hud.clockMs != nil {
+                    LiveClock(controller: controller, color: color, style: .capsule)
                 } else {
                     HStack(spacing: 5) {
                         Circle()
@@ -691,9 +800,15 @@ struct MatchView: View {
                     Button("Offer Draw", systemImage: "equal.circle") {
                         confirmDraw = true
                     }
+                    .disabled(online.map { !$0.session.canOfferDraw } ?? false)
                 }
                 Button("Resign", systemImage: "flag", role: .destructive) {
                     confirmResign = true
+                }
+                if online != nil {
+                    Button("Leave match", systemImage: "rectangle.portrait.and.arrow.right") {
+                        confirmClose = true
+                    }
                 }
             } label: {
                 GlassIcon(systemImage: "gearshape.fill", tint: Palette.ink, size: 44)
@@ -705,9 +820,51 @@ struct MatchView: View {
 
     // MARK: - Confirm Move Bar & Promotion Picker
 
+    /// The strip above the player's HUD: the confirm bar, else the Twin Step prompt and pill.
+    @ViewBuilder
+    private func moveBar(controller: MatchController) -> some View {
+        if controller.pendingPromotion == nil,
+           !controller.isFinished {
+            if let pendingMove = controller.pendingConfirmMove {
+                confirmMoveBar(move: pendingMove, controller: controller)
+                    .padding(.horizontal, 16)
+                    .transition(.move(edge: .bottom).combined(with: .opacity))
+            } else if let input = controller.twinStep {
+                HStack(spacing: 8) {
+                    twinStepPrompt(input.first == nil ? "Move the first pawn" : "Move a second pawn")
+                    TwinStepPill(controller: controller)
+                }
+            } else if controller.twinStepAvailable {
+                TwinStepPill(controller: controller)
+            }
+        }
+    }
+
+    private func twinStepPrompt(_ text: String) -> some View {
+        Text(text)
+            .font(.system(size: 14.5, weight: .semibold))
+            .foregroundStyle(Palette.ink)
+            .padding(.horizontal, 14)
+            .padding(.vertical, 10)
+            .background(hudGlassSurface)
+            .accessibilityIdentifier("twinStepPrompt")
+            .transition(.opacity)
+    }
+
+    private func confirmTitle(for move: MoveHint) -> String {
+        switch move.action {
+        case .multiMove:
+            return "Move both pawns?"
+        case .move(let step) where step.flag == .quickCastle:
+            return "Castle?"
+        default:
+            return "Move to \(move.to.name.uppercased())?"
+        }
+    }
+
     private func confirmMoveBar(move: MoveHint, controller: MatchController) -> some View {
         HStack(spacing: 10) {
-            Text("Move to \(move.to.name.uppercased())?")
+            Text(confirmTitle(for: move))
                 .font(.system(size: 14.5, weight: .semibold))
                 .foregroundStyle(Palette.ink)
                 .lineLimit(1)
@@ -851,6 +1008,12 @@ struct MatchView: View {
         )
     }
 
+    private func sideLabel(_ color: PlayerColor, controller: MatchController) -> String {
+        guard let online else { return color == .white ? "White" : "Black" }
+        let theirTurn = !controller.isFinished && controller.state.draft == nil && controller.state.sideToMove == color
+        return OnlineMatchCopy.friendStatus(color, theirTurn: theirTurn, away: online.session.friend == .away)
+    }
+
     @ViewBuilder
     private func playerAvatar(for color: PlayerColor, controller: MatchController, size: CGFloat) -> some View {
         if controller.isPassAndPlay {
@@ -907,7 +1070,8 @@ struct MatchView: View {
             let now = clock.now
             let elapsed = lastTick.duration(to: now)
             lastTick = now
-            guard boardSettled, introLifted else { continue }
+            // Online clocks are the referee's: they run while this board still loads.
+            guard online != nil || (boardSettled && introLifted) else { continue }
             let ms = Int(elapsed.components.seconds) * 1000
                 + Int(elapsed.components.attoseconds / 1_000_000_000_000_000)
             if ms > 0 {
@@ -963,13 +1127,19 @@ struct MatchView: View {
     private func handleMatchFinished(_ finished: Bool) {
         finishTask?.cancel()
         finishTask = nil
-        guard finished, let controller, let reason = controller.endReason else { return }
+        guard finished, !leaving, let controller, let reason = controller.endReason else { return }
         controller.recordIfFinished(into: store)
         let sequence = FinishSequence(reason: reason, steps: controller.animationBatch.events.count,
-                                      reduceMotion: reduceMotion)
+                                      reduceMotion: reduceMotion, fullEffects: showsFullEffects(controller))
         finishTask = Task { @MainActor in
             await playFinish(sequence, of: controller)
         }
+    }
+
+    /// The 3D board is on screen and draws its effects at the full level.
+    private func showsFullEffects(_ controller: MatchController) -> Bool {
+        AppFeatures.showsBoardEffects && controller.settings.boardView == .threeD && !EffectMemory.shared.isRough
+            && EffectLevel.now(setting: controller.settings.effects, reduceMotion: reduceMotion) == .full
     }
 
     /// Final landing → flash, sound and rumble → result. Cancelled by a rematch or leaving the match.
@@ -977,7 +1147,8 @@ struct MatchView: View {
     private func playFinish(_ sequence: FinishSequence, of finished: MatchController) async {
         let clock = ContinuousClock()
         let deadline = clock.now.advanced(by: .seconds(sequence.landingTimeout))
-        while !moments.finalLanding, clock.now < deadline {
+        func tapped() -> Bool { sequence.tapOpensResult && moments.resultRequested }
+        while !moments.finalLanding, !tapped(), clock.now < deadline {
             try? await clock.sleep(for: .milliseconds(16))
             if Task.isCancelled { return }
         }
@@ -994,7 +1165,12 @@ struct MatchView: View {
                 if Task.isCancelled { return }
             }
         }
-        try? await clock.sleep(until: landed.advanced(by: .seconds(sequence.resultDelay)), tolerance: nil)
+        let opening = landed.advanced(by: .seconds(sequence.resultDelay))
+        while sequence.tapOpensResult, !tapped(), clock.now < opening {
+            try? await clock.sleep(for: .milliseconds(16))
+            if Task.isCancelled { return }
+        }
+        if !tapped() { try? await clock.sleep(until: opening, tolerance: nil) }
         guard !Task.isCancelled, controller === finished else { return }
         sound?.play(resultCue(for: finished))
         withAnimation(reduceMotion ? Motion.fade : Motion.hero) { showResult = true }
@@ -1004,39 +1180,33 @@ struct MatchView: View {
         switch controller.matchResult {
         case .draw?: .draw
         case .win?: .win
-        default: controller.setup.mode == .duel ? .win : .loss
+        default: controller.isPassAndPlay ? .win : .loss
         }
     }
 
     /// Keeps the picked draft on screen: pop + glow, hold 0.45 s, fly to the slots, fade.
-    /// Pass-and-play skips it (the curtain follows the pick).
-    private func beginDraftLinger(_ view: DraftView, pick: AugmentID, passAndPlay: Bool) {
-        guard !passAndPlay else { return }
-        lingeringDraft = DraftLinger(view: view, pick: pick)
+    /// Runs before the pick reaches the controller, so the active player is still the picker.
+    /// In Same phone the next player's cards follow once it is done.
+    private func beginDraftLinger(_ view: DraftView, pick: AugmentID) {
+        guard let picker = controller?.activeHumanColor else { return }
+        lingeringDraft = DraftLinger(view: view, pick: pick, picker: picker)
         let setupID = controller?.setup.id
         Task { @MainActor in
             try? await Task.sleep(for: .milliseconds(reduceMotion ? 250 : 450))
+            // Online the card stays until the referee has the pick and the friend has chosen.
+            while controller?.setup.id == setupID, controller?.draftPickHeld == true {
+                try? await Task.sleep(for: .milliseconds(100))
+            }
             guard controller?.setup.id == setupID, lingeringDraft?.pick == pick else { return }
+            // A pick that never arrived: the cards open again.
+            if online != nil, controller?.activeDraftView != nil {
+                lingeringDraft = nil
+                return
+            }
             withAnimation(reduceMotion ? Motion.fade : Motion.settle) { lingeringDraft?.flying = true }
             if !reduceMotion { try? await Task.sleep(for: .milliseconds(320)) }
             guard controller?.setup.id == setupID else { return }
             withAnimation(.easeOut(duration: 0.2)) { lingeringDraft = nil }
-        }
-    }
-
-    /// Shows the curtain only after the move that triggered it has animated (hides at once).
-    private func scheduleCurtain(for who: PlayerColor?) {
-        guard who != nil, let controller else {
-            curtainShown = false
-            return
-        }
-        let moves = controller.animationBatch.events.count
-        let delay = reduceMotion || moves == 0 ? 0 : Double(moves) * 0.5 + 0.15
-        let setupID = controller.setup.id
-        Task { @MainActor in
-            if delay > 0 { try? await Task.sleep(for: .seconds(delay)) }
-            guard self.controller?.setup.id == setupID, self.controller?.passAndPlayCurtainFor != nil else { return }
-            withAnimation(reduceMotion ? Motion.fade : Motion.hero) { curtainShown = true }
         }
     }
 
@@ -1050,7 +1220,6 @@ struct MatchView: View {
         finishTask = nil
         moments = MatchMoments()
         lingeringDraft = nil
-        curtainShown = false
         boardSettled = false
         arrivalOver = true
         introLifted = false
@@ -1080,11 +1249,18 @@ struct MatchView: View {
             if Task.isCancelled { return }
             boardMounted = true
         }
-        let floor: TimeInterval = skipsIntroFloor ? 0 : MatchIntroTiming.readableFloor
+        let floor: TimeInterval = skipsIntroFloor || online?.skipsCardFloor == true ? 0 : MatchIntroTiming.readableFloor
+        var reported = false
         while !Task.isCancelled {
             let elapsed = Double(PhaseTimeline.ms(start.duration(to: clock.now))) / 1000
-            if MatchIntroTiming.canLift(elapsed: elapsed, boardReady: boardReady, floor: floor,
-                                        heldBoard: heldBoard) { break }
+            if let online {
+                let boardIn = MatchIntroTiming.canLift(elapsed: elapsed, boardReady: boardReady, floor: 0,
+                                                       heldBoard: heldBoard)
+                if online.started(boardIn: boardIn, reported: &reported), elapsed >= floor { break }
+            } else if MatchIntroTiming.canLift(elapsed: elapsed, boardReady: boardReady, floor: floor,
+                                               heldBoard: heldBoard) {
+                break
+            }
             try? await clock.sleep(for: .milliseconds(50))
         }
         guard !Task.isCancelled else { return }
@@ -1147,6 +1323,10 @@ struct MatchView: View {
 
     private func exitMatch() {
         finishTask?.cancel()
+        if let online {
+            leaving = true
+            online.leave(into: store)
+        }
         if let onExit {
             onExit()
         } else {
@@ -1156,6 +1336,20 @@ struct MatchView: View {
 }
 
 // MARK: - Clock Badge
+
+/// Reads the running clock on its own. It changes ten times a second; read in `MatchView`, every
+/// change rebuilt the whole screen, the open match menu included.
+private struct LiveClock: View {
+    let controller: MatchController
+    let color: PlayerColor
+    let style: ClockBadge.Style
+
+    var body: some View {
+        if let ms = controller.liveClockMs(for: color) {
+            ClockBadge(ms: ms, running: controller.hud(for: color).clockRunning, style: style)
+        }
+    }
+}
 
 private struct ClockBadge: View {
     enum Style { case plain, capsule }

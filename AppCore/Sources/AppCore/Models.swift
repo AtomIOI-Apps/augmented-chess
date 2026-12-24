@@ -11,6 +11,13 @@ public enum GameMode: String, Codable, Sendable, CaseIterable, Identifiable {
         case .duel: "Duel"
         }
     }
+
+    /// The one switch for Ranked. Off hides the mode, rank and Elo everywhere a player can reach;
+    /// the rating logic and saved Ranked matches stay.
+    public static let rankedEnabled = false
+
+    /// The modes a player can pick, in picker order.
+    public static var playable: [GameMode] { allCases.filter { $0 != .ranked || rankedEnabled } }
 }
 
 public enum MatchResult: String, Codable, Sendable {
@@ -85,10 +92,12 @@ public struct TimeControl: Codable, Hashable, Sendable, Identifiable {
 
 /// Tier ladder for the three draft stages.
 public enum DraftStyle: String, Codable, Sendable, CaseIterable, Identifiable {
-    case classic, goldRush, prismaticChaos
+    /// Declaration order is the order of the Casual setup list.
+    case silverRush, classic, goldRush, prismaticChaos
     public var id: String { rawValue }
     public var title: String {
         switch self {
+        case .silverRush: "Silver Rush"
         case .classic: "Classic Ladder"
         case .goldRush: "Gold Rush"
         case .prismaticChaos: "Prismatic Chaos"
@@ -96,6 +105,7 @@ public enum DraftStyle: String, Codable, Sendable, CaseIterable, Identifiable {
     }
     public var tiers: [AugmentTier] {
         switch self {
+        case .silverRush: [.silver, .silver, .silver]
         case .classic: [.silver, .gold, .prismatic]
         case .goldRush: [.gold, .gold, .gold]
         case .prismaticChaos: [.prismatic, .prismatic, .prismatic]
@@ -127,6 +137,15 @@ public struct MatchScenario: Hashable, Sendable {
     }
 }
 
+/// Who sits across the board.
+public enum OpponentKind: Hashable, Sendable {
+    case bot
+    /// Two people, one device.
+    case samePhone
+    /// A friend on another device, through the referee.
+    case remote
+}
+
 /// Configuration handed from the lobby (or rematch) into a live match.
 public struct MatchSetup: Identifiable, Hashable, Sendable {
     public let id: UUID
@@ -142,6 +161,9 @@ public struct MatchSetup: Identifiable, Hashable, Sendable {
     public var augmentsEnabled: Bool
     /// Nil for every real match; rematches and next matches never carry it over.
     public private(set) var scenario: MatchScenario?
+    /// An online match against a friend. Rematches and next matches never carry it over: the
+    /// referee starts those.
+    public var isRemote = false
 
     public init(id: UUID = UUID(), mode: GameMode, opponent: BotProfile?, opponentName: String,
                 playerName: String, timeControl: TimeControl, draftStyle: DraftStyle,
@@ -156,6 +178,11 @@ public struct MatchSetup: Identifiable, Hashable, Sendable {
         self.playedWhite = playedWhite
         self.seed = seed
         self.augmentsEnabled = augmentsEnabled
+    }
+
+    public var opponentKind: OpponentKind {
+        if isRemote { return .remote }
+        return mode == .duel || opponent == nil ? .samePhone : .bot
     }
 
     /// The draft schedule this match actually uses.
@@ -187,6 +214,13 @@ public struct MatchSetup: Identifiable, Hashable, Sendable {
         return setup
     }
 
+    /// The draft UI-test match in the Silver Rush style (`-uiTestSilver`).
+    public static var uiTestSilver: MatchSetup {
+        var setup = uiTestDraft
+        setup.draftStyle = .silverRush
+        return setup
+    }
+
     /// Ranked UI-test match two moves from a win (`-uiTestMate`), used by `BigMomentsUITests`:
     /// Qh5xf7 gives check, Black answers a7-a6, Qf7xe8 takes the king.
     public static var uiTestMate: MatchSetup {
@@ -195,6 +229,15 @@ public struct MatchSetup: Identifiable, Hashable, Sendable {
         setup.timeControl = .ranked
         setup.scenario = MatchScenario(startFEN: "r1b1kb1r/pp1p1ppp/1qp2n2/4p2Q/2B1P3/2N5/PPPP1PPP/R1B1K1NR w KQkq - 4 5",
                                        replies: ["a7a6"])
+        return setup
+    }
+
+    /// A fixed match with this moment's board, for the effect gallery.
+    public static func effectGallery(_ freeze: EffectFreeze) -> MatchSetup {
+        var setup = uiTest
+        if let fen = EffectRegistry.cards[freeze.card]?.demo.fen {
+            setup.scenario = MatchScenario(startFEN: fen.contains(" ") ? fen : fen + " w - - 0 1", replies: [])
+        }
         return setup
     }
 }
@@ -216,11 +259,13 @@ public struct MatchRecord: Codable, Identifiable, Hashable, Sendable {
     public var playerAugments: [String]
     public var opponentAugments: [String]
     public var stageTiers: [AugmentTier]
+    /// True for a match against a friend online; nil otherwise (and in older saves).
+    public var online: Bool?
 
     public init(id: UUID = UUID(), date: Date, mode: GameMode, opponentName: String, opponentBotID: String?,
                 playedWhite: Bool, result: MatchResult, ratingBefore: Int?, ratingAfter: Int?, turns: Int,
                 durationSeconds: Int, endReason: EndReason, timeControl: TimeControl,
-                playerAugments: [String], opponentAugments: [String], stageTiers: [AugmentTier]) {
+                playerAugments: [String], opponentAugments: [String], stageTiers: [AugmentTier], online: Bool? = nil) {
         self.id = id
         self.date = date
         self.mode = mode
@@ -237,6 +282,7 @@ public struct MatchRecord: Codable, Identifiable, Hashable, Sendable {
         self.playerAugments = playerAugments
         self.opponentAugments = opponentAugments
         self.stageTiers = stageTiers
+        self.online = online
     }
 
     public var ratingDelta: Int? {
@@ -246,6 +292,14 @@ public struct MatchRecord: Codable, Identifiable, Hashable, Sendable {
 
     /// "Ranked · 12m ago".
     public func meta(now: Date) -> String { "\(mode.title) · \(Format.relative(date, now: now))" }
+
+    /// What a match row shows: a mode that is switched off is not named.
+    public func rowMeta(now: Date) -> String {
+        GameMode.playable.contains(mode) ? meta(now: now) : Format.relative(date, now: now)
+    }
+
+    /// The rating change a match row shows: none while Ranked is off.
+    public var rowRatingDelta: Int? { GameMode.rankedEnabled ? ratingDelta : nil }
 }
 
 public enum BoardView: String, Codable, Sendable, CaseIterable {
@@ -261,10 +315,13 @@ public struct GameSettings: Codable, Equatable, Sendable {
     public var autoQueen = true
     public var soundVolume = 0.7
     public var haptics = true
-    /// "Hide board between turns" in Friend Duel. Off by default: the curtain still appears
-    /// before private draft picks (D10).
-    public var passAndPlayCurtain = false
     public var turnBoardToPlayer = true
+    /// "3D effects". Optional so saves from older builds still decode; use `effects`.
+    public var effects3D: EffectSetting?
+    public var effects: EffectSetting {
+        get { effects3D ?? .full }
+        set { effects3D = newValue }
+    }
     public init() {}
 }
 

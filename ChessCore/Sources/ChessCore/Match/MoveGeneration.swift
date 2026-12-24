@@ -40,6 +40,13 @@ extension ChessEngine {
         rules.enforceCheckLegality || !rules.castlingIgnoresAttackedSquares
     }
 
+    /// Where Quick Castling puts the two pieces: g/f files for a Rook on the King's right,
+    /// c/d files for one on its left.
+    public static func quickCastleDestinations(king: Square, rook: Square) -> (king: Square, rook: Square) {
+        let right = rook.file > king.file
+        return (Square(file: right ? 6 : 2, rank: king.rank)!, Square(file: right ? 5 : 3, rank: king.rank)!)
+    }
+
     // MARK: Stage 1 — base geometry
 
     func baseMoves(piece: Piece, at sq: Square, state s: MatchState, includeCastling: Bool, into moves: inout [Move]) {
@@ -134,7 +141,7 @@ extension ChessEngine {
     // MARK: Stages 1–3 — pseudo-legal moves (no check legality, no anti-frustration ban)
 
     public func pseudoMoves(_ s: MatchState, for color: PlayerColor, includeCastling: Bool = true) -> [Move] {
-        let owned = s[player: color].augments.compactMap { catalog.behavior($0.id) }
+        let owned = moveModifiers(color, s)
         var all: [Move] = []
         all.reserveCapacity(48)
         var piecesMoves: [Move] = []
@@ -156,19 +163,24 @@ extension ChessEngine {
     /// Pseudo moves of the piece on `sq` only (UI move hints).
     public func pseudoMoves(_ s: MatchState, from sq: Square) -> [Move] {
         guard let piece = s.position[sq] else { return [] }
-        let owned = s[player: piece.color].augments.compactMap { catalog.behavior($0.id) }
+        let owned = moveModifiers(piece.color, s)
         var moves: [Move] = []
         baseMoves(piece: piece, at: sq, state: s, includeCastling: true, into: &moves)
         for b in owned { b.modifyMoves(piece: piece, at: sq, owner: piece.color, state: s, moves: &moves) }
         return stage3Filter(moves, mover: piece.color, state: s, hadModifiers: !owned.isEmpty)
     }
 
+    private func moveModifiers(_ c: PlayerColor, _ s: MatchState) -> [any AugmentBehavior] {
+        s[player: c].augments.compactMap { catalog.behavior($0.id) }.filter(\.modifiesMoves)
+    }
+
     func stage3Filter(_ input: [Move], mover: PlayerColor, state s: MatchState, hadModifiers: Bool) -> [Move] {
         var moves = input
-        // Tier 2: universal movement overrides — never land on void/ghost or own pieces.
+        // Tier 2: universal movement overrides — never land on void/ghost or own pieces
+        // (Quick Castling targets its own Rook on purpose).
         moves.removeAll { m in
             if s.tiles[m.to.index].blocksMovement { return true }
-            if let p = s.position[m.to], p.color == mover { return true }
+            if let p = s.position[m.to], p.color == mover, m.flag != .quickCastle { return true }
             return false
         }
         if hadModifiers {

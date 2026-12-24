@@ -18,9 +18,11 @@ public struct BotPlayer: Sendable {
 
     /// Picks a legal action for `color` in either `.draft` or `.play`, or nil if none exist.
     public func chooseAction(in state: MatchState, for color: PlayerColor, salt: UInt64 = 0) -> Action? {
-        let actions = engine.legalActions(state, for: color)
+        // Optional multi-step turns are only weighed here, at the root (see `choosePlayAction`).
+        let actions = engine.legalActions(state, for: color, includingOptionalMultiMoves: false)
+        let extras = engine.optionalMultiMoves(state, for: color)
         guard !actions.isEmpty else { return nil }
-        if actions.count == 1 { return actions[0] }
+        if actions.count == 1, extras.isEmpty { return actions[0] }
 
         var rng = SplitMix64(seed: state.config.seed.value
             ^ UInt64(truncatingIfNeeded: state.turnsTaken &* 0x9E37_79B9)
@@ -31,7 +33,7 @@ public struct BotPlayer: Sendable {
         case .draft(let draft):
             return chooseDraftAction(actions: actions, draft: draft, state: state, color: color, rng: &rng)
         case .play:
-            return choosePlayAction(actions: actions, state: state, color: color, rng: &rng)
+            return choosePlayAction(actions: actions, extras: extras, state: state, color: color, rng: &rng)
         case .over:
             return nil
         }
@@ -78,7 +80,15 @@ public struct BotPlayer: Sendable {
         case "knightlyMajesty": return 88
         case "sixfoldCheck": return 84
         case "forwardMarch": return 72
-        case "doubleTime", "twinStep", "ascendedMonarch": return 90
+        case "reinforcements": return 80
+        case "sanctuaryTiles": return 74
+        case "crossover": return 72
+        case "flankGuard": return 70
+        case "sidestep": return 66
+        case "quickCastling": return 60
+        case "bountyHunter": return 55
+        case "doubleTime", "ascendedMonarch": return 90
+        case "twinStep": return 74
         case "ricochetBishops", "vanguardSwap", "heirApparent": return 80
         default: return 65
         }
@@ -86,14 +96,30 @@ public struct BotPlayer: Sendable {
 
     // MARK: - Play search
 
+    /// Optional multi-step turns searched at the root.
+    private static let multiMoveCandidates = 6
+    /// Centipawns by which such a turn must beat the best ordinary action.
+    private static let multiMoveMargin = 40
+
     private func choosePlayAction(
         actions: [Action],
+        extras: [MultiMove],
         state: MatchState,
         color: PlayerColor,
         rng: inout SplitMix64
     ) -> Action {
+        // A few optional multi-step turns join the search on top of the ordinary candidates.
+        // There can be hundreds, so each is rated once rather than inside a sort's comparisons.
+        let multiCandidates = extras.enumerated()
+            .map { (index: $0.offset, priority: quickPriority(.multiMove($0.element), in: state)) }
+            .sorted { ($0.priority, $1.index) > ($1.priority, $0.index) }
+            .prefix(Self.multiMoveCandidates)
+            .map { Action.multiMove(extras[$0.index]) }
+        // Only Sixfold Check lets a turn that cannot capture the King win outright.
+        let winners = state.owned("sixfoldCheck", by: color) == nil ? [] : extras.map { Action.multiMove($0) }
+
         // Immediate winning action (King capture or Sixfold Check win).
-        for action in actions {
+        for action in actions + winners {
             if let next = try? engine.applying(action, by: color, elapsedMs: 0, to: state),
                let outcome = next.outcome, outcome.winner == color {
                 if strength > 1 || rng.nextInt(bound: 100) < 88 {
@@ -121,31 +147,51 @@ public struct BotPlayer: Sendable {
         default: 0
         }
 
+        /// Search value of `action`, before noise.
+        func search(_ action: Action) -> Int? {
+            guard let next = try? engine.applying(action, by: color, elapsedMs: 0, to: state) else { return nil }
+            guard searchDepth == 1 else {
+                return -minimax(next, perspective: color.opponent, depth: searchDepth - 1,
+                                alpha: -900_000, beta: 900_000, replyLimit: strength >= 5 ? 28 : 20)
+            }
+            var score = evaluate(next, perspective: color)
+            // Strength 2 checks if our king is left immediately capturable.
+            if strength == 2, next.kingCaptureBanTurns == 0, engine.isInCheck(next, color) {
+                score -= 14_000
+            }
+            return score
+        }
+        func noise() -> Int {
+            noiseRadius > 0 ? rng.nextInt(bound: noiseRadius * 2 + 1) - noiseRadius : 0
+        }
+
         var bestAction = candidates[0]
         var bestScore = Int.min
+        var bestRaw: Int?
 
         for action in candidates {
-            guard let next = try? engine.applying(action, by: color, elapsedMs: 0, to: state) else { continue }
-            var score: Int
-            if searchDepth == 1 {
-                score = evaluate(next, perspective: color)
-                // Strength 2 checks if our king is left immediately capturable.
-                if strength == 2, next.kingCaptureBanTurns == 0, engine.isInCheck(next, color) {
-                    score -= 14_000
-                }
-            } else {
-                score = -minimax(next, perspective: color.opponent, depth: searchDepth - 1,
-                                 alpha: -900_000, beta: 900_000, replyLimit: strength >= 5 ? 28 : 20)
-            }
-            if noiseRadius > 0 {
-                score += rng.nextInt(bound: noiseRadius * 2 + 1) - noiseRadius
-            }
+            guard let raw = search(action) else { continue }
+            bestRaw = max(bestRaw ?? raw, raw)
+            let score = raw + noise()
             if score > bestScore {
                 bestScore = score
                 bestAction = action
             }
         }
-        return bestAction
+
+        // A once-per-match turn is spent only when it clearly beats the best ordinary action.
+        var bestMulti: Action?
+        var bestMultiScore = Int.min
+        for action in multiCandidates {
+            guard let raw = search(action) else { continue }
+            if let bestRaw, raw < bestRaw + Self.multiMoveMargin { continue }
+            let score = raw + noise()
+            if score > bestMultiScore {
+                bestMultiScore = score
+                bestMulti = action
+            }
+        }
+        return bestMulti ?? bestAction
     }
 
     private func minimax(
@@ -169,7 +215,9 @@ public struct BotPlayer: Sendable {
             return quiescence(state, perspective: perspective)
         }
 
-        let actions = orderActions(engine.legalActions(state, for: perspective), in: state, for: perspective)
+        let actions = orderActions(
+            engine.legalActions(state, for: perspective, includingOptionalMultiMoves: false),
+            in: state, for: perspective)
         guard !actions.isEmpty else { return evaluate(state, perspective: perspective) }
 
         var alpha = initialAlpha
@@ -188,7 +236,7 @@ public struct BotPlayer: Sendable {
         let standPat = evaluate(state, perspective: perspective)
         guard strength >= 4, state.phase == .play else { return standPat }
 
-        let actions = engine.legalActions(state, for: perspective)
+        let actions = engine.legalActions(state, for: perspective, includingOptionalMultiMoves: false)
         var best = standPat
         var checked = 0
         for action in actions {
@@ -205,7 +253,8 @@ public struct BotPlayer: Sendable {
     private func isTactical(_ action: Action, in state: MatchState) -> Bool {
         switch action {
         case .move(let m):
-            return m.flag == .enPassant || m.promotion != nil || state.position[m.to] != nil
+            // A quick castle targets its own Rook, so an occupied square is not a capture there.
+            return m.flag == .enPassant || m.promotion != nil || (m.flag != .quickCastle && state.position[m.to] != nil)
         case .multiMove, .ability:
             return true
         case .draftPick, .draftReroll:
@@ -223,7 +272,7 @@ public struct BotPlayer: Sendable {
         switch action {
         case .move(let m):
             var p = 0
-            if let victim = state.position[m.to] {
+            if m.flag != .quickCastle, let victim = state.position[m.to] {
                 let attacker = state.position[m.from]?.kind ?? .pawn
                 p += pieceValue(victim.kind) * 10 - pieceValue(attacker)
             } else if m.flag == .enPassant {
@@ -235,8 +284,15 @@ public struct BotPlayer: Sendable {
             return p
         case .multiMove(let mm):
             var p = 250
-            for step in mm.steps {
-                if let victim = state.position[step.to] { p += pieceValue(victim.kind) * 8 }
+            for step in mm.steps where step.flag != .quickCastle {
+                // A later step may enter a square an earlier one left, so own pieces don't count.
+                if let victim = state.position[step.to], victim.color != state.sideToMove {
+                    p += pieceValue(victim.kind) * 8
+                } else if step.flag == .enPassant {
+                    p += 800
+                }
+                if let promo = step.promotion { p += pieceValue(promo) * 8 }
+                p += centerBonus(step.to)
             }
             return p
         case .ability:
