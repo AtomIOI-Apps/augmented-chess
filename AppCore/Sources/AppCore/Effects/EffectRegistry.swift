@@ -9,7 +9,8 @@ import ChessCore
 //  4. A clip that carries the moving piece itself sets `lands` and poses `stage.mover(cue)` from
 //     `piece.x0/z0` to `stage.xz(cue.to!)`. A castling Rook is then the clip's job too; a captured
 //     piece is knocked away by the board at `lands`.
-//  5. Gallery: `demo.stills` lists (moment, second). They show up in `-fxGallery` in this order, and any
+//  5. Gallery: `demo.stills` lists (moment, second). They show up in `-fxGallery` in this order
+//     (`-fxGallery 2/3` shows the second third of the cards), and any
 //     other second opens with `-fxFreeze <card>:<moment>:<second>`.
 // Write from the owner's seat, but turn steps along the ranks with `stage.forward`: the opponent's
 // cards are seen from the other side. `EffectCardTests` checks every card in the list by itself.
@@ -35,6 +36,14 @@ public enum EffectRegistry {
     /// False when the layer draws its own sign for everything this square's plain halo stands for.
     public static func keepsHalo(heir: Bool, badges: [AugmentID]) -> Bool {
         heir || badges.contains { cards[$0]?.owned == nil }
+    }
+
+    /// One share of the gallery, whole cards only: "2/3" is the second of three. Anything else is all of it.
+    public static func gallery(part: String?) -> [EffectFreeze] {
+        let numbers = (part ?? "").split(separator: "/").compactMap { Int($0) }
+        guard numbers.count == 2, numbers[1] > 0, (1...numbers[1]).contains(numbers[0]) else { return gallery }
+        let ids = Set(list.indices.filter { $0 * numbers[1] / list.count == numbers[0] - 1 }.map { list[$0].id })
+        return gallery.filter { ids.contains($0.card) }
     }
 
     /// Every gallery picture, in order.

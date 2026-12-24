@@ -2,15 +2,27 @@ import AppCore
 import SwiftUI
 
 /// Frozen effect moments for screenshots. UI-test launches only:
-/// `-fxFreeze <card>:<moment>:<seconds>` shows one, `-fxGallery` steps through `EffectRegistry.gallery`.
+/// `-fxFreeze <card>:<moment>:<seconds>` shows one, `-fxGallery` steps through `EffectRegistry.gallery`,
+/// `-fxGallery 2/3` through one share of it.
 struct EffectGalleryView: View {
     private struct Item {
+        let number: Int
         let freeze: EffectFreeze
         let controller: MatchController
     }
 
-    @State private var items: [Item] = Self.makeItems()
-    @State private var index = 0
+    private static let pictures: [EffectFreeze] = {
+        let args = ProcessInfo.processInfo.arguments
+        func value(after flag: String) -> String? {
+            args.firstIndex(of: flag).flatMap { $0 + 1 < args.count ? args[$0 + 1] : nil }
+        }
+        if let one = value(after: "-fxFreeze").flatMap({ EffectFreeze($0) }) { return [one] }
+        return EffectRegistry.gallery(part: value(after: "-fxGallery"))
+    }()
+
+    /// Only the picture on screen has a match; building all of them takes long.
+    @State private var item: Item?
+    @State private var boardReady = false
     @State private var veil = EffectVeilState()
 
     var body: some View {
@@ -18,28 +30,42 @@ struct EffectGalleryView: View {
             GardenStill(forMatch: true)
                 .ignoresSafeArea()
             EffectDuskVeil(state: veil)
-            if index < items.count {
-                ChessBoard3DView(snapshot: snapshot(items[index]), onTap: { _ in }, dealsIn: false, veil: veil)
+            if let item {
+                ChessBoard3DView(snapshot: snapshot(item), onTap: { _ in }, onReady: { boardReady = true }, dealsIn: false, veil: veil)
                     .ignoresSafeArea()
                 VStack {
-                    Text(items[index].freeze.text)
-                        .font(.caption2)
-                        .accessibilityIdentifier("fx.name")
+                    HStack(spacing: 8) {
+                        Text(item.freeze.text)
+                            .accessibilityIdentifier("fx.name")
+                        Text("\(item.number)/\(Self.pictures.count)")
+                            .accessibilityIdentifier("fx.count")
+                    }
+                    .font(.caption2)
                     Spacer()
-                    Button("Next") { index = min(index + 1, items.count - 1) }
-                        .opacity(0.02)
+                    if boardReady {
+                        Button { show(item.number + 1) } label: {
+                            Text("Next")
+                                .font(.headline)
+                                .frame(width: 120, height: 48)
+                                .background(.thinMaterial, in: Capsule())
+                                .contentShape(Capsule())
+                        }
+                        .buttonStyle(.plain)
                         .accessibilityIdentifier("fx.next")
+                        .padding(.bottom, 12)
+                    }
                 }
+                .zIndex(1)
             }
         }
+        .onAppear { if item == nil { show(1) } }
     }
 
-    private static func makeItems() -> [Item] {
-        let args = ProcessInfo.processInfo.arguments
-        var list = EffectRegistry.gallery
-        if let flag = args.firstIndex(of: "-fxFreeze"), flag + 1 < args.count, let one = EffectFreeze(args[flag + 1]) { list = [one] }
-        let settings = AppStore.demo().profile.settings
-        return list.map { Item(freeze: $0, controller: MatchController(setup: .effectGallery($0), settings: settings)) }
+    private func show(_ number: Int) {
+        guard Self.pictures.indices.contains(number - 1) else { return }
+        let freeze = Self.pictures[number - 1]
+        item = Item(number: number, freeze: freeze,
+                    controller: MatchController(setup: .effectGallery(freeze), settings: AppStore.demo().profile.settings))
     }
 
     private func snapshot(_ item: Item) -> BoardSnapshot {
