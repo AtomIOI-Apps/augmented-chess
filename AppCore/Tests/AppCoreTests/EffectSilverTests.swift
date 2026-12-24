@@ -137,7 +137,7 @@ final class EffectSilverTests: XCTestCase {
         for (id, squares) in [("flankGuard", [("d1", "d6")]), ("quickCastling", [("f1", "g1"), ("h1", "f1")])] as [(AugmentID, [(String, String)])] {
             for moment in [EffectMoment.use, .echo] {
                 let clip = try XCTUnwrap(try card(id).clips[moment]), lands = try XCTUnwrap(clip.lands)
-                // The ordinary hop takes about 0.24 s.
+                // An ordinary Rook move over two squares lands after 0.21 s; castling hops King and Rook in turn, about 0.5 s.
                 XCTAssertLessThanOrEqual(lands, id == "flankGuard" ? 0.39 : 0.42)
                 for black in [false, true] {
                     for viewer in [PlayerColor.white, .black] {
