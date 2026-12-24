@@ -29,9 +29,10 @@ enum TwinStepEffects {
         }
         k.ribbon(SilverLook.satin(), from: tail, to: u, steps: 44, up: SilverLook.waving, width: { 0.034 * min(1, ($0 - tail) * 12 + 0.1) }, path: way)
         k.ribbon(SilverLook.shine(0.5, add: 0.3), from: tail, to: u, steps: 24, up: SilverLook.waving, width: { _ in 0.055 }) { way($0) + [0, 0.003, 0] }
-        dots(&k, stage) { Fx.seg(t, 0.38 + 0.3 * $0.order, 0.56 + 0.3 * $0.order) }
+        // The page lets the last pawns finish at 0.86 s; here everything stands when the clip ends.
+        dots(&k, stage) { Fx.seg(t, 0.38 + 0.3 * $0.order, min(0.8, 0.56 + 0.3 * $0.order)) }
         for i in stage.ownIndices(.pawn) {
-            let p = stage.pieces[i], v = Fx.seg(t, 0.34 + 0.3 * p.order, 0.56 + 0.3 * p.order)
+            let p = stage.pieces[i], v = Fx.seg(t, 0.34 + 0.3 * p.order, min(0.8, 0.56 + 0.3 * p.order))
             stage.pieces[i].y = 0.016 * Fx.bell(v)
             k.glint(p.x, 0.02, p.z + 0.04 * near, v, 0.09)
         }

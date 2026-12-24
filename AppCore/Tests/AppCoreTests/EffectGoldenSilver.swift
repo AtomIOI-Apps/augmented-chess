@@ -1,6 +1,7 @@
 /// What the approved page draws for the Silver cards, one frame per line:
 /// `card moment seconds black | mesh copies alpha add sum; ... | x0 z0 x y z rx rz scale scaleY glow; ...`
 /// The sum is the weighted sum of all copy transforms (see EffectGolden.swift). Poses are the owner's moved pieces.
+/// One frame is left out: at 0.042 s a chip of Sidestep starts on that very instant, and rounding decides.
 let silverGolden = """
 forwardMarch pick 0.108 0|arrow 1 1 0 2.2976;arrow 1 1 0 2.29581;strip 26 0.95 0.25 108.55134;strip 14 0.8 0.4 66.20366;quad 1 0.9 0.4 2.80435;quad 2 1 0.55 5.01996|-0.42 0.3 -0.42 0.00705 0.3 0 0 1 1 0.20572
 forwardMarch pick 0.27 0|arrow 3 1 0 7.61321;arrow 3 1 0 7.60575;strip 26 0.95 0.25 115.87917;strip 14 0.8 0.4 71.8891;quad 1 0.9 0.4 3.14438;quad 4 1 0.55 10.92647|-0.42 0.3 -0.42 0.00459 0.3 0 0 1 1 0.13394;-0.3 0.3 -0.3 0.01175 0.3 0 0 1 1 0.34262;-0.18 0.3 -0.18 0.00864 0.3 0 0 1 1 0.25207
@@ -37,7 +38,6 @@ sidestep pick 0.21 0|dash 10 1 0 28.5325;dash 10 1 0 28.52048;quad 4 0.8 0.15 22
 sidestep pick 0.35 0|dash 14 1 0 44.85141;dash 14 1 0 44.8282;quad 2 0.3 0.15 10.52548;quad 12 1 0.55 41.29827;quad 2 0.1 0.15 9.93192;quad 2 0.2 0.15 10.45992;quad 2 0.4 0.15 12.04392;quad 2 0.5 0.15 12.57192;quad 2 0.6 0.15 13.09992|0.06 0.06 0.06 0 0.06 0 -0.00494 1 1 0;-0.3 0.3 -0.3 0 0.3 0 0.00776 1 1 0;-0.18 0.3 -0.18 0 0.3 0 0.03401 1 1 0;0.18 0.3 0.18 0 0.3 0 -0.07673 1 1 0;0.3 0.3 0.3 0 0.3 0 -0.1123 1 1 0;0.42 0.3 0.42 0 0.3 0 -0.06057 1 1 0
 sidestep pick 0.49 0|dash 14 1 0 44.85141;dash 14 1 0 44.8282;quad 6 1 0.55 23.92671;quad 2 0.1 0.15 12.57192;quad 2 0.2 0.15 13.09992|0.18 0.3 0.18 0 0.3 0 0.00091 1 1 0;0.3 0.3 0.3 0 0.3 0 0.02188 1 1 0;0.42 0.3 0.42 0 0.3 0 0.04224 1 1 0
 sidestep pick 0.644 0|dash 14 1 0 44.85141;dash 14 1 0 44.8282|
-sidestep use 0.042 0|dash 14 1 0 44.9945;dash 14 1 0 44.97128;chip 3 1 0 8.43196;strip 6 0.7 0.25 28.81453|0.06 0.06 0.09252 0 0.06 0 0.14227 1 1 0
 sidestep use 0.105 0|dash 14 1 0 45.25741;dash 14 1 0 45.23419;chip 13 1 0 36.45176;quad 6 0.72593 0 18.56847;strip 6 0.7 0.25 29.29757|0.06 0.06 0.15227 0 0.06 0 0.4084 1 1 0
 sidestep use 0.175 0|dash 14 1 0 45.36579;dash 14 1 0 45.34258;chip 18 1 0 50.15515;quad 6 0.51852 0 19.22639;strip 6 0.7 0.25 29.4967|0.06 0.06 0.17691 0 0.06 0 0.27277 1 1 0
 sidestep use 0.245 0|dash 14 1 0 45.37941;dash 14 1 0 45.3562;chip 10 1 0 27.87424;quad 6 0.31111 0 19.60002;strip 6 0.43235 0.25 29.52172|0.06 0.06 0.18 0 0.06 0 0 1 1 0

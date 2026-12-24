@@ -17,7 +17,12 @@ extension EffectStage {
     var near: Float { -forward }
     /// The owner's pieces of these kinds that are on the board.
     func own(_ kinds: PieceKind...) -> [EffectPiece] { pieces.filter { $0.color == owner && kinds.contains($0.kind) && $0.show } }
-    func ownIndices(_ kinds: PieceKind...) -> [Int] { pieces.indices.filter { pieces[$0].color == owner && kinds.contains(pieces[$0].kind) } }
+    /// In the order of the page: the owner's far rows first, then from the a-file on.
+    func ownIndices(_ kinds: PieceKind...) -> [Int] {
+        let side: Float = viewer == .white ? 1 : -1
+        func place(_ i: Int) -> Float { pieces[i].z0 * near * 100 + pieces[i].x0 * side }
+        return pieces.indices.filter { pieces[$0].color == owner && kinds.contains(pieces[$0].kind) }.sorted { place($0) < place($1) }
+    }
     /// False once a card that works once per match has been used.
     func isUnused(_ card: AugmentID) -> Bool { facts.usesLeft[owner]?[card] != 0 }
 }

@@ -18,7 +18,7 @@ enum SidestepEffects {
         dashes(&k, stage) { Fx.seg(t, 0.22 * $0.order + 0.04, 0.22 * $0.order + 0.32) }
         for i in stage.ownIndices(.pawn) {
             let p = stage.pieces[i], start = 0.22 * p.order, u = Fx.seg(t, start, start + 0.34), v = Fx.out(u)
-            let style = SilverLook.shine((10 * (1 - u)).rounded() / 10, add: 0.15)
+            let style = SilverLook.shine((10 * (1 - u) + 1e-4).rounded() / 10, add: 0.15)
             stage.pieces[i].rz = 0.22 * Fx.sine(u * Fx.tau * 1.5) * (1 - u)
             for side: Float in [-1, 1] {
                 if u > 0 {

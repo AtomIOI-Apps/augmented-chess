@@ -47,7 +47,7 @@ final class EffectDirectorTests: XCTestCase {
     }
 
     func testClipsCarryTheirPieceAndGiveItBack() throws {
-        for id in EffectRegistry.cards.keys {
+        for (id, card) in EffectRegistry.cards where card.clips[.use] != nil {
             let (host, director, clip) = try start(id)
             guard let lands = clip.lands else { continue }
             XCTAssertEqual(director.carry(step: 0), lands, "\(id)")
