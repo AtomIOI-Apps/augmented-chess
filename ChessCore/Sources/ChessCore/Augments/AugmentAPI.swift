@@ -282,6 +282,15 @@ public struct AugmentCatalog: Sendable {
                 KnightlyMajesty(), RicochetBishops(),
                 SixfoldCheck(), AscendedMonarch(),
             ])
+        case 2:
+            AugmentCatalog([
+                ForwardMarch(), FlankGuard(), Sidestep(), Crossover(),
+                BountyHunter(), SanctuaryTiles(), QuickCastling(), Reinforcements(),
+                TwinStep(),
+                KnightlyMajesty(), RicochetBishops(),
+                SixfoldCheck(), AscendedMonarch(),
+                PhantomCavalry(), HeirApparent(),
+            ])
         default:
             nil
         }
@@ -294,5 +303,6 @@ public struct AugmentCatalog: Sendable {
         TwinStep(),
         KnightlyMajesty(), RicochetBishops(),
         SixfoldCheck(), AscendedMonarch(),
+        PhantomCavalry(), HeirApparent(),
     ])
 }

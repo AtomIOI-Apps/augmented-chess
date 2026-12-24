@@ -15,6 +15,16 @@ func makeState(
     return s
 }
 
+/// Gives `color` a card as a draft would: adds it and runs `onAcquire` with a seeded generator.
+func acquire(
+    _ id: AugmentID, by color: PlayerColor, state: inout MatchState, engine: ChessEngine = ChessEngine(),
+    seed: UInt64 = 1
+) {
+    state[player: color].augments.append(OwnedAugment(id: id, stage: 0))
+    var rng = DeterministicRNG(seed: MatchSeed(seed), purpose: .augmentAcquire, color.rawValue, 0, id.stableHash)
+    engine.catalog.behavior(id)?.onAcquire(owner: color, state: &state, rng: &rng)
+}
+
 func moves(_ e: ChessEngine, _ s: MatchState, from: String) -> [Move] {
     e.legalActions(s, for: s.sideToMove).compactMap {
         if case .move(let m) = $0, m.from == sq(from) { return m }

@@ -116,6 +116,9 @@ final class Phone: @unchecked Sendable {
         return closed
     }
 
+    /// What this phone announces when it resumes.
+    var resumeVersions = Versions.current
+
     func create(initialMs: Int = 300_000) async {
         link.send(.create(versions: .current, name: "Zebediah", clock: ClockConfig(initialMs: initialMs, incrementMs: 0)))
         await wait("for a seat") { !$0.token.isEmpty || !$0.refusals.isEmpty }
@@ -136,7 +139,7 @@ final class Phone: @unchecked Sendable {
         link = ClientLink(url: url, headers: headers)
         closed = false
         received = []
-        link.send(.resume(versions: .current, roomID: roomID, token: token))
+        link.send(.resume(versions: resumeVersions, roomID: roomID, token: token))
         await wait("to resume") { phone in
             phone.received.contains { if case .snapshot = $0 { true } else { false } } || !phone.refusals.isEmpty
         }

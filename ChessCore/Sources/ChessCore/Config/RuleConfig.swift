@@ -4,7 +4,7 @@
 
 /// Online play requires both phones and the referee to share this number. Raise it with every change
 /// to how ChessCore behaves or to the augment list (adding, removing or reordering cards).
-public let rulesVersion = 1
+public let rulesVersion = 2
 
 public enum ShieldBounceRule: String, Hashable, Sendable, Codable {
     /// Ruling 5 (default): sliders stop on the last empty square before the target; steppers and

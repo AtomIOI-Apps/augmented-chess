@@ -68,13 +68,13 @@ final class MessageTests: XCTestCase {
 
 final class RulesVersionTests: XCTestCase {
     func testTheAugmentListIsPinnedToTheRulesNumber() {
-        XCTAssertEqual(rulesVersion, 1, "update the list below together with rulesVersion")
+        XCTAssertEqual(rulesVersion, 2, "update the list below together with rulesVersion")
         XCTAssertEqual(
             AugmentCatalog.standard.ids.map(\.rawValue),
             [
                 "forwardMarch", "flankGuard", "sidestep", "crossover", "bountyHunter", "sanctuaryTiles",
                 "quickCastling", "reinforcements", "twinStep", "knightlyMajesty", "ricochetBishops", "sixfoldCheck",
-                "ascendedMonarch",
+                "ascendedMonarch", "phantomCavalry", "heirApparent",
             ],
             "The augment list changed: raise rulesVersion in ChessCore, then update this list")
     }

@@ -56,7 +56,7 @@ public struct BotPlayer: Sendable {
         guard !picks.isEmpty else { return actions[0] }
 
         let scored = picks.map { item -> (Action, Int, Int) in
-            let base = augmentWeight(item.2)
+            let base = augmentWeight(item.2, state: state, color: color)
             let jitter = strength >= 4 ? rng.nextInt(bound: 8) : rng.nextInt(bound: 28)
             return (item.0, item.1, base + jitter)
         }
@@ -75,8 +75,13 @@ public struct BotPlayer: Sendable {
         return scored.max(by: { $0.2 < $1.2 })?.0 ?? picks[0].0
     }
 
-    private func augmentWeight(_ id: AugmentID) -> Int {
+    private func augmentWeight(_ id: AugmentID, state: MatchState, color: PlayerColor) -> Int {
+        func owns(_ kind: PieceKind) -> Bool {
+            Square.all.contains { state.position[$0].map { $0.color == color && $0.kind == kind } == true }
+        }
         switch id.rawValue {
+        case "phantomCavalry": return owns(.knight) ? 62 : 20
+        case "heirApparent": return owns(.pawn) ? 78 : 20
         case "knightlyMajesty": return 88
         case "sixfoldCheck": return 84
         case "forwardMarch": return 72
@@ -89,7 +94,7 @@ public struct BotPlayer: Sendable {
         case "bountyHunter": return 55
         case "doubleTime", "ascendedMonarch": return 90
         case "twinStep": return 74
-        case "ricochetBishops", "vanguardSwap", "heirApparent": return 80
+        case "ricochetBishops", "vanguardSwap": return 80
         default: return 65
         }
     }
@@ -304,6 +309,8 @@ public struct BotPlayer: Sendable {
 
     // MARK: - Static evaluation (centipawns)
 
+    private static let heirRankBonus = 25
+
     public func evaluate(_ state: MatchState, perspective: PlayerColor) -> Int {
         if let outcome = state.outcome {
             if outcome.winner == perspective { return 100_000 }
@@ -322,7 +329,11 @@ public struct BotPlayer: Sendable {
             var val = pieceValue(piece.kind) + positionalBonus(piece, on: sq, knightKing: piece.color == .white ? hasKnightKing.white : hasKnightKing.black)
             if let st = state.statuses[piece.id] {
                 val += st.shield * 140
-                if st.isHeir { val += 220 }
+                if st.isHeir {
+                    // Plus a little for each rank the Heir has advanced from its start.
+                    let advanced = piece.color == .white ? sq.rank - 1 : 6 - sq.rank
+                    val += 220 + max(0, advanced) * Self.heirRankBonus
+                }
             }
             score += (piece.color == perspective ? val : -val)
         }

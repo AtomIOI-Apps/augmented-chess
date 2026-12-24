@@ -382,7 +382,11 @@ public struct ChessEngine: Sendable {
                 ev.capturedOn = csq
             }
             var moved = piece
-            if let promo = m.promotion { moved.kind = promo }
+            if let promo = m.promotion {
+                moved.kind = promo
+                // An Heir's mark ends with its promotion, also when this move ends the match.
+                s.updateStatus(moved.id) { $0.isHeir = false }
+            }
             let home = mover.homeRank
             if m.flag == .quickCastle {
                 // `m.to` holds our own Rook: both pieces are lifted before either lands.

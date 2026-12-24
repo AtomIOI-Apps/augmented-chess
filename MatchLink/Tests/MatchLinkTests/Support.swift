@@ -127,7 +127,9 @@ struct Table {
     mutating func resume(_ seat: Seat, file: StaticString = #filePath, line: UInt = #line) {
         phones[seat] = Phone()
         let token = seat == .host ? "host-token" : "guest-token"
-        let message = throughJSON(ClientMessage.resume(versions: .current, roomID: "room", token: token))
+        // A phone resumes with the room's number; a room saved without one is number 1.
+        let versions = Versions(protocolNumber: protocolVersion, rulesNumber: room.rulesNumber ?? 1)
+        let message = throughJSON(ClientMessage.resume(versions: versions, roomID: "room", token: token))
         switch room.resume(message, now: now) {
         case .success(let resumed):
             XCTAssertEqual(resumed.seat, seat, file: file, line: line)

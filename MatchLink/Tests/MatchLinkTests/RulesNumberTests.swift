@@ -1,5 +1,5 @@
-// Old and new card lists served side by side. Number 2 is a made-up list of filler cards that the
-// tests inject.
+// Old and new card lists served side by side. `second` is the first number this build does not
+// ship, served with a made-up list of filler cards that the tests inject.
 
 import ChessCore
 import ChessCoreTestSupport
@@ -9,7 +9,7 @@ import XCTest
 @testable import MatchLink
 
 private let first = 1
-private let second = 2
+private let second = 3
 private let secondList = AugmentCatalog(TestAugments.fillers(perTier: 4))
 
 private func versions(_ rules: Int, protocolNumber: Int = protocolVersion) -> Versions {
@@ -60,7 +60,13 @@ final class CardListTests: XCTestCase {
                 "ascendedMonarch",
             ])
         XCTAssertNil(AugmentCatalog.forRules(0))
-        XCTAssertNil(AugmentCatalog.forRules(2))
+        XCTAssertNil(AugmentCatalog.forRules(3))
+    }
+
+    func testNumberTwoAddsTheGoldCardsAfterNumberOne() throws {
+        let one = try XCTUnwrap(AugmentCatalog.forRules(1)).ids.map(\.rawValue)
+        XCTAssertEqual(
+            try XCTUnwrap(AugmentCatalog.forRules(2)).ids.map(\.rawValue), one + ["phantomCavalry", "heirApparent"])
     }
 
     func testTheAppPlaysTheCurrentNumber() throws {
@@ -133,7 +139,7 @@ final class RulesNumberRoomTests: XCTestCase {
 
     func testAnUnservedNumberIsRefusedBeforeAnythingElse() throws {
         var room = try open(first)
-        for bad in [versions(2), versions(1, protocolNumber: protocolVersion + 1)] {
+        for bad in [versions(second), versions(1, protocolNumber: protocolVersion + 1)] {
             XCTAssertThrowsError(
                 try Room.open(
                     .create(versions: bad, name: "Ada", clock: nil), roomID: "r", code: "c", token: "t", seed: 1,
@@ -171,7 +177,7 @@ final class RulesNumberRoomTests: XCTestCase {
     func testASavedRoomWithoutANumberContinues() throws {
         let data = try Data(contentsOf: recordedFolder.appendingPathComponent("room-without-rules-number.json"))
         XCTAssertFalse(String(decoding: data, as: UTF8.self).contains("rulesNumber"))
-        var table = Table()
+        var table = Table(rules: first)
         table.room = try JSONDecoder().decode(Room.self, from: data)
         XCTAssertNil(table.room.rulesNumber)
         let count = table.state.log.count

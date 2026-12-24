@@ -60,7 +60,10 @@ public struct BoardPicture: Equatable, Sendable {
             pieces[ev.landedOn] = piece
             return
         }
-        if let kind = m.promotion { piece.kind = kind }
+        if let kind = m.promotion {
+            piece.kind = kind
+            heirs.remove(piece.id)
+        }
         let rank = ev.mover.homeRank
         func square(_ file: Int) -> Square { Square(file: file, rank: rank)! }
         switch m.flag {
