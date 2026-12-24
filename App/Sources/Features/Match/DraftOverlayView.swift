@@ -134,7 +134,9 @@ struct DraftOverlayView: View {
 
     @ViewBuilder
     private func footer(_ draft: DraftView) -> some View {
-        if draft.locked && !draft.opponentLocked && linger == nil {
+        if controller.waitingForFriendDraft && linger == nil {
+            OnlineDraftWait(controller: controller)
+        } else if draft.locked && !draft.opponentLocked && linger == nil {
             HStack(spacing: 8) {
                 ProgressView().controlSize(.small)
                 Text("Waiting for \(controller.playerName(for: controller.activeHumanColor.opponent))…")

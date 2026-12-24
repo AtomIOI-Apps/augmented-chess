@@ -26,6 +26,15 @@ public struct LocalFriend: Sendable {
     }
 }
 
+/// What the friend does instead of its next move, for UI tests.
+public enum LocalFriendEvent: Hashable, Sendable {
+    case move, offerDraw, resign, leave, offerRematch
+    /// The friend's phone drops off and stays away.
+    case goAway
+    /// This phone's link breaks and cannot come back for a few seconds.
+    case dropYou
+}
+
 @MainActor
 public final class LocalReferee {
     /// Milliseconds. Only `advance` moves it.
@@ -46,6 +55,16 @@ public final class LocalReferee {
     /// With `autoDelayMs`: how long the friend takes to join, so the code screen can be seen.
     /// Nil joins at once.
     public var friendJoinDelayMs: Int?
+    /// The friend's board takes this long.
+    public var friendReadyDelayMs: Int?
+    /// The friend drafts only this long after you have locked.
+    public var friendDraftDelayMs: Int?
+    public var friendEvents: [LocalFriendEvent] = []
+    static let dropMs = 5_000
+
+    private var friendIsAway = false
+    private var friendHolds = false
+    private var friendDraftDue: Int?
 
     private var friend: LocalFriend?
     private var friendSeat: Seat?
@@ -147,24 +166,82 @@ public final class LocalReferee {
     /// The friend does one thing, if there is anything to do.
     @discardableResult
     public func friendStep() -> Bool {
-        guard let friend, let replica = friendReplica else { return false }
+        guard !friendIsAway, let friend, let replica = friendReplica else { return false }
         let other = replica.color.opponent
         if replica.isOver {
+            if let event = friendEvents.first, event == .leave || event == .offerRematch {
+                friendEvents.removeFirst()
+                friendSends(event == .leave ? .leave : .offerRematch(game: replica.game))
+                return true
+            }
             guard friend.acceptsRematch, replica.rematchOffers.contains(other),
                   !replica.rematchOffers.contains(replica.color) else { return false }
             friendSends(.offerRematch(game: replica.game))
         } else if !replica.started {
             guard friendReadyGame != replica.game else { return false }
             friendReadyGame = replica.game
-            friendSends(.ready(game: replica.game))
+            let ready = ClientMessage.ready(game: replica.game)
+            guard let delay = friendReadyDelayMs else { friendSends(ready); return true }
+            friendLater(delay) { $0.friendSends(ready) }
         } else if replica.drawOffer == other {
             friendSends(.answerDraw(game: replica.game, accept: friend.acceptsDraw))
         } else {
-            guard engine.actors(replica.state).contains(replica.color), let action = friendAction(replica)
-            else { return false }
+            guard !(friendHolds && replica.drawOffer == replica.color),
+                  engine.actors(replica.state).contains(replica.color) else { return false }
+            if replica.state.draft != nil, let delay = friendDraftDelayMs { return draftAfterYou(replica, delay) }
+            if let event = friendEvents.first {
+                friendEvents.removeFirst()
+                return play(event, replica)
+            }
+            guard let action = friendAction(replica) else { return false }
             friendSends(replica.act(action))
         }
         return true
+    }
+
+    private func draftAfterYou(_ replica: Replica, _ delay: Int) -> Bool {
+        guard room?.state?.draft?[replica.color.opponent].locked == true,
+              friendDraftDue != replica.state.log.count else { return false }
+        friendDraftDue = replica.state.log.count
+        friendLater(delay) { referee in
+            guard let current = referee.friendReplica else { return }
+            referee.friendSends(current.act(.draftPick(slot: 0)))
+        }
+        return false
+    }
+
+    private func play(_ event: LocalFriendEvent, _ replica: Replica) -> Bool {
+        switch event {
+        case .move:
+            guard let action = friendAction(replica) else { return false }
+            friendSends(replica.act(action))
+        case .offerDraw:
+            friendHolds = true
+            friendSends(.offerDraw(game: replica.game))
+        case .resign: friendSends(.resign(game: replica.game))
+        case .leave: friendSends(.leave)
+        case .offerRematch: friendSends(.offerRematch(game: replica.game))
+        case .goAway:
+            guard let friendSeat else { return false }
+            friendIsAway = true
+            send(room?.disconnected(friendSeat, now: now) ?? [])
+        case .dropYou:
+            guard let friendSeat else { return false }
+            blocked = [friendSeat.other]
+            drop(friendSeat.other)
+            friendLater(Self.dropMs) { $0.blocked = [] }
+            return false
+        }
+        return true
+    }
+
+    private func friendLater(_ milliseconds: Int, _ then: @escaping @MainActor (LocalReferee) -> Void) {
+        Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .milliseconds(milliseconds))
+            guard let self else { return }
+            then(self)
+            self.schedulePump()
+        }
     }
 
     private func friendAction(_ replica: Replica) -> Action? {

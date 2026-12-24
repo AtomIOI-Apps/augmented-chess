@@ -82,6 +82,22 @@ public struct OnlineService {
     static let uiTestJoinCode = "X2WM2B2C"
     static let uiTestDelayMs = 500
     static let uiTestJoinDelayMs = 10_000
+    static let uiTestReadyDelayMs = 3_000
+
+    /// With `-uiTestOnlineMatch`: you play White, the friend joins at once, drafts after you and
+    /// answers your moves. `-uiTestOnlineFriend-<event>` arguments queue what it does instead.
+    private static func scriptMatch(_ referee: LocalReferee, arguments: [String]) {
+        referee.friendJoinDelayMs = 1_000
+        referee.friendDraftDelayMs = 3_000
+        let events: [String: LocalFriendEvent] = [
+            "move": .move, "offerDraw": .offerDraw, "resign": .resign, "leave": .leave, "offerRematch": .offerRematch,
+            "goAway": .goAway, "dropYou": .dropYou,
+        ]
+        referee.friendEvents = arguments.compactMap { argument in
+            guard argument.hasPrefix("-uiTestOnlineFriend-") else { return nil }
+            return events[String(argument.dropFirst("-uiTestOnlineFriend-".count))]
+        }
+    }
 
     /// `-uiTestOnline` turns online play on against an in-app referee, never the real server:
     /// add `-uiTestOnlineJoin` for a friend's open game, `-uiTestOnlineRejoin` for a saved seat,
@@ -90,9 +106,13 @@ public struct OnlineService {
     public static func make(enabled: Bool, arguments: [String], address: String?,
                             settings: GameSettings) -> OnlineService? {
         if arguments.contains("-uiTestOnline") {
-            let referee = LocalReferee(friend: LocalFriend(name: "Alex"))
+            let scripted = arguments.contains("-uiTestOnlineMatch")
+            let referee = LocalReferee(hostPlaysWhite: scripted ? true : nil,
+                                       friend: LocalFriend(name: "Alex", playsRandomly: true))
             referee.autoDelayMs = uiTestDelayMs
             referee.friendJoinDelayMs = uiTestJoinDelayMs
+            referee.friendReadyDelayMs = uiTestReadyDelayMs
+            if scripted { scriptMatch(referee, arguments: arguments) }
             if arguments.contains("-uiTestOnlineJoin") { _ = referee.friendCreates(.blitz3) }
             referee.isUnreachable = arguments.contains("-uiTestOnlineOffline")
             if arguments.contains("-uiTestOnlineOutdated") { referee.refuseNext = .wrongVersion }

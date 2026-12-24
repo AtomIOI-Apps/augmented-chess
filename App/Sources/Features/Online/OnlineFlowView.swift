@@ -22,6 +22,15 @@ struct OnlineFlowView: View {
     @State private var copies = 0
     @State private var copied = false
     @FocusState private var focused: Bool
+    /// The match on screen. It stays here while the screen closes, after the session let go of it.
+    @State private var match: MatchController?
+
+    private var boardMatch: MatchController? {
+        switch session.phase {
+        case .loading, .playing, .finished: session.controller
+        case .idle, .connecting, .waitingForFriend, .failed: nil
+        }
+    }
 
     private var timeControl: TimeControl { store.profile.prefs.duel.onlineTimeControl }
     private var connecting: Bool { session.phase == .connecting }
@@ -50,7 +59,7 @@ struct OnlineFlowView: View {
         }
     }
 
-    var body: some View {
+    private var entryScreens: some View {
         NavigationStack {
             ScrollView {
                 VStack(spacing: 14) { content }
@@ -68,18 +77,36 @@ struct OnlineFlowView: View {
                 }
             }
         }
+    }
+
+    var body: some View {
+        // A ZStack, so the modifiers below apply once, not to each screen.
+        ZStack {
+            if let match {
+                MatchView(setup: match.setup, onExit: onClose, online: OnlineMatch(session: session, entry: entry, controller: match))
+                    .id(match.setup.id)
+            } else {
+                entryScreens
+            }
+        }
+        .onChange(of: boardMatch?.setup.id) { _, _ in
+            if let boardMatch { match = boardMatch }
+        }
         .onAppear {
             name = store.profile.prefs.duel.onlineName(profileName: store.profile.name)
+            match = boardMatch
             if entry == .rejoin { return session.rejoin() }
             // A game that ended while its screen was closed is not shown again.
             if case .failed = session.phase { session.cancel() }
             if session.phase == .finished { leaveFinished() }
+            match = boardMatch
         }
         .alert(alertCopy?.title ?? "", isPresented: Binding(get: { alertCopy != nil }, set: { _ in }),
                presenting: alertCopy) { copy in
             switch copy.action {
             case .tryAgain:
-                Button("Try again") { retry() }
+                // Over a match, trying again would open a new game.
+                if match == nil { Button("Try again") { retry() } }
                 Button("Back to Play", role: .cancel) { close() }
             case .update:
                 Button("Update the app") {
@@ -101,7 +128,8 @@ struct OnlineFlowView: View {
         case .waitingForFriend(let gameCode):
             codeScreen(gameCode)
         case .loading, .playing, .finished:
-            joinedScreen
+            // The match screen takes over at once.
+            EmptyView()
         case .idle, .connecting, .failed:
             switch entry {
             case .create: createForm
@@ -286,45 +314,6 @@ struct OnlineFlowView: View {
             .accessibilityIdentifier("rejoining")
     }
 
-    @ViewBuilder
-    private var joinedScreen: some View {
-        if let setup = session.controller?.setup {
-            let white = setup.humanColor == .white
-            let friend = setup.opponentName
-            VStack(spacing: 12) {
-                Text("\(entry == .create ? "\(friend) joined" : entry == .join ? "You joined" : "Rejoined") · Friend Duel · \(setup.timeControl.label)")
-                    .capsStyle()
-                    .multilineTextAlignment(.center)
-                    .accessibilityIdentifier("friendJoined")
-                player(friend, white: !white, hue: 0.08)
-                Text("VS").font(Typo.section).foregroundStyle(Palette.goldDeep)
-                player("\(setup.playerName) (you)", white: white, hue: 0.33)
-                Text(session.phase == .finished ? "This match has ended." : "Starting when both boards are ready")
-                    .font(.footnote)
-                    .foregroundStyle(Palette.ink2)
-            }
-            .frame(maxWidth: .infinity)
-            .padding(22)
-            .cardSurface()
-        }
-    }
-
-    private func player(_ name: String, white: Bool, hue: Double) -> some View {
-        VStack(spacing: 4) {
-            Avatar(content: .monogram(String(name.prefix(1)).uppercased(), hue: hue), size: 76)
-            Text(name)
-                .font(.system(size: 22, weight: .bold))
-                .foregroundStyle(Palette.ink)
-                .lineLimit(1)
-                .minimumScaleFactor(0.6)
-            Text(white ? "White" : "Black").font(.subheadline.weight(.semibold)).foregroundStyle(Palette.ink2)
-            if session.phase != .finished {
-                Text("Loading board…").font(.footnote).foregroundStyle(Palette.ink2)
-            }
-        }
-        .accessibilityElement(children: .combine)
-    }
-
     // MARK: - Pieces
 
     private func note(_ text: String) -> some View {
@@ -368,6 +357,6 @@ struct OnlineFlowView: View {
     }
 
     private func leaveFinished() {
-        if let record = session.leave()?.recordedMatch { store.record(record) }
+        OnlineMatch(session: session, entry: entry, controller: session.controller).leave(into: store)
     }
 }

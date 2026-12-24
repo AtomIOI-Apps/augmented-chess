@@ -6,5 +6,5 @@ enum AppFeatures {
     /// draft styles and unplayable catalog entries show a "Coming soon" tag.
     static let augmentDrafts = true
     /// Online friend duels. Off until the match screen lands; `-uiTestOnline` turns it on.
-    static let onlineDuel = false
+    static let onlineDuel = true
 }
