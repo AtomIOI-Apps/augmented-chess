@@ -9,6 +9,9 @@ public struct PhantomCavalry: AugmentBehavior {
 
     public init() {}
 
+    /// Only places tiles, so move generation keeps its fast path.
+    public var modifiesMoves: Bool { false }
+
     /// Only a `.normal` square gets a Ghost, so a Sanctuary stays. A bounce back to the same
     /// square leaves none.
     public func afterStep(_ event: StepEvent, owner: PlayerColor, state: inout MatchState) {
@@ -31,6 +34,9 @@ public struct HeirApparent: AugmentBehavior {
         badgeIcon: "crown", params: ["heirs": 2, "promotionRank": 6])
 
     public init() {}
+
+    /// Only rewrites moves in `filterMoves`, which runs for every owned card.
+    public var modifiesMoves: Bool { false }
 
     /// True if `square` is on or beyond the promotion rank, counted from `color`'s own side.
     private func promotes(on square: Square, color: PlayerColor) -> Bool {
@@ -62,11 +68,18 @@ public struct HeirApparent: AugmentBehavior {
     /// whatever order the cards were picked in.
     public func filterMoves(mover: PlayerColor, owner: PlayerColor, state: MatchState, moves: inout [Move]) {
         guard mover == owner else { return }
+        // This runs for every move list the bot builds: find the Heirs once and stop if none is left.
+        var heirs: UInt64 = 0
+        for i in 0..<64 {
+            if let p = state.position.board[i], p.color == owner, p.kind == .pawn, state.status(of: p.id).isHeir {
+                heirs |= 1 << i
+            }
+        }
+        guard heirs != 0 else { return }
+        let first = definition.param("promotionRank", default: 6) - 1
         func isEarlyPromotion(_ m: Move) -> Bool {
-            guard m.promotion == nil, promotes(on: m.to, color: owner), let p = state.position[m.from],
-                p.kind == .pawn
-            else { return false }
-            return state.status(of: p.id).isHeir
+            heirs & (1 << m.from.index) != 0 && m.promotion == nil
+                && (owner == .white ? m.to.rank : 7 - m.to.rank) >= first
         }
         guard moves.contains(where: isEarlyPromotion) else { return }
         moves = moves.flatMap { m -> [Move] in

@@ -40,7 +40,8 @@ final class CavalryHeirBotTests: XCTestCase {
         }
     }
 
-    /// Release only (`BOT_BENCH=1`): the same positions searched with and without the cards.
+    /// Release only (`BOT_BENCH=1`): the same positions searched with the cards, with no card, and
+    /// with one ordinary card (Sidestep) instead, which is what a real match is like after a draft.
     func testBotTimePerMoveWithAndWithoutTheCards() throws {
         try XCTSkipUnless(ProcessInfo.processInfo.environment["BOT_BENCH"] == "1", "set BOT_BENCH=1 to measure")
         let engine = ChessEngine()
@@ -49,6 +50,7 @@ final class CavalryHeirBotTests: XCTestCase {
             for owned in [[PhantomCavalry.id], [HeirApparent.id], cards] {
                 var with = Duration.zero
                 var without = Duration.zero
+                var ordinary = Duration.zero
                 var count = 0
                 for seed in UInt64(1)...6 {
                     // The line is the one the bot plays with the cards.
@@ -57,17 +59,23 @@ final class CavalryHeirBotTests: XCTestCase {
                         var plain = s
                         for color in PlayerColor.allCases { plain[player: color].augments = [] }
                         plain.statuses = [:]
+                        var usual = plain
+                        for color in PlayerColor.allCases {
+                            usual[player: color].augments = [OwnedAugment(id: Sidestep.id, stage: 0)]
+                        }
                         let color = s.sideToMove
                         var action: Action?
                         with += ContinuousClock().measure { action = bot.chooseAction(in: s, for: color) }
                         without += ContinuousClock().measure { _ = bot.chooseAction(in: plain, for: color) }
+                        ordinary += ContinuousClock().measure { _ = bot.chooseAction(in: usual, for: color) }
                         count += 1
                         try engine.apply(try XCTUnwrap(action), by: color, to: &s)
                     }
                 }
                 print(
                     "bench strength \(strength) \(owned.map(\.rawValue)): \(with / count) with, "
-                        + "\(without / count) without, ratio \(with / without), \(count) moves")
+                        + "\(without / count) without (ratio \(with / without)), "
+                        + "\(ordinary / count) with sidestep (ratio \(with / ordinary)), \(count) moves")
             }
         }
     }
