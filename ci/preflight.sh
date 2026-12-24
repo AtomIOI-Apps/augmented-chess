@@ -3,8 +3,9 @@
 #   1) Parse-check all App/ Swift files on Linux (catches syntax errors in <1s)
 #   2) Static guard checks (known RealityKit footguns & public-repo hygiene)
 #   3) Run ChessCore, MatchLink and AppCore unit tests with a scratch dir outside the repo
+#   4) With --referee, also build and test the Referee server package (slow the first time)
 #
-# Usage: ci/preflight.sh [--app-only] [--filter <Regex>] [--no-tests]
+# Usage: ci/preflight.sh [--app-only] [--filter <Regex>] [--no-tests] [--referee]
 set -euo pipefail
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -12,14 +13,16 @@ cd "$REPO_ROOT"
 
 APP_ONLY=0
 NO_TESTS=0
+REFEREE=0
 FILTER=""
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --app-only) APP_ONLY=1; shift ;;
     --no-tests) NO_TESTS=1; shift ;;
+    --referee)  REFEREE=1; shift ;;
     --filter)   FILTER="$2"; shift 2 ;;
     -h|--help)
-      sed -n '2,8p' "$0"
+      sed -n '2,9p' "$0"
       exit 0 ;;
     *) echo "unknown option: $1" >&2; exit 2 ;;
   esac
@@ -48,7 +51,7 @@ if grep -rn 'TextureResource\.generate(' App/Sources >/dev/null 2>&1; then
   grep -rn 'TextureResource\.generate(' App/Sources >&2
   exit 1
 fi
-if grep -rnE --exclude=preflight.sh '/mnt/vault/|/root/\.secrets/' App/ AppCore/Sources/ ChessCore/Sources/ MatchLink/Sources/ ci/ >/dev/null 2>&1; then
+if grep -rnE --exclude=preflight.sh '/mnt/vault/|/root/\.secrets/' App/ AppCore/Sources/ ChessCore/Sources/ MatchLink/Sources/ Referee/Sources/ ci/ >/dev/null 2>&1; then
   echo "error: local host path found in tracked source directory" >&2
   exit 1
 fi
@@ -73,7 +76,10 @@ run_pkg_tests() {
   shift
   local t0 t1 out rc=0
   t0=$(date +%s)
-  out=$("$SWIFT" test --package-path "$pkg" --scratch-path "$SCRATCH_ROOT/$pkg" "$@" 2>&1) || rc=$?
+  local scratch="$SCRATCH_ROOT/$pkg"
+  # The server's dependencies are big; REFEREE_SCRATCH reuses an existing build of them.
+  if [[ $pkg == Referee && -n "${REFEREE_SCRATCH:-}" ]]; then scratch="$REFEREE_SCRATCH"; fi
+  out=$("$SWIFT" test --package-path "$pkg" --scratch-path "$scratch" "$@" 2>&1) || rc=$?
   t1=$(date +%s)
   if [[ $rc -ne 0 ]]; then
     echo "[fail] $pkg tests ($((t1 - t0))s):" >&2
@@ -93,4 +99,7 @@ if [[ -n "$FILTER" ]]; then
   run_pkg_tests AppCore --filter "$FILTER"
 else
   run_pkg_tests AppCore
+fi
+if [[ $REFEREE -eq 1 ]]; then
+  run_pkg_tests Referee
 fi

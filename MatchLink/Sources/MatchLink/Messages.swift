@@ -61,6 +61,8 @@ public enum RefusalReason: String, Error, Codable, Hashable, Sendable {
     case drawLimit
     case noDrawOffer
     case opponentLeft
+    /// A server limit: too many tries, rooms or connections.
+    case tryLater
 }
 
 public enum ManualReason: String, Codable, Hashable, Sendable {
