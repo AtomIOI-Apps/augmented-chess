@@ -66,7 +66,7 @@ final class CardListTests: XCTestCase {
     func testNumberTwoAddsTheGoldCardsAfterNumberOne() throws {
         let one = try XCTUnwrap(AugmentCatalog.forRules(1)).ids.map(\.rawValue)
         XCTAssertEqual(
-            try XCTUnwrap(AugmentCatalog.forRules(2)).ids.map(\.rawValue), one + ["phantomCavalry", "heirApparent"])
+            try XCTUnwrap(AugmentCatalog.forRules(2)).ids.map(\.rawValue), one + ["phantomCavalry", "heirApparent", "necromancersToll", "vanguardSwap"])
     }
 
     func testTheAppPlaysTheCurrentNumber() throws {

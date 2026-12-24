@@ -74,7 +74,7 @@ final class RulesVersionTests: XCTestCase {
             [
                 "forwardMarch", "flankGuard", "sidestep", "crossover", "bountyHunter", "sanctuaryTiles",
                 "quickCastling", "reinforcements", "twinStep", "knightlyMajesty", "ricochetBishops", "sixfoldCheck",
-                "ascendedMonarch", "phantomCavalry", "heirApparent",
+                "ascendedMonarch", "phantomCavalry", "heirApparent", "necromancersToll", "vanguardSwap",
             ],
             "The augment list changed: raise rulesVersion in ChessCore, then update this list")
     }

@@ -94,7 +94,9 @@ public struct BotPlayer: Sendable {
         case "bountyHunter": return 55
         case "doubleTime", "ascendedMonarch": return 90
         case "twinStep": return 74
-        case "ricochetBishops", "vanguardSwap": return 80
+        case "ricochetBishops": return 80
+        case "necromancersToll": return 72
+        case "vanguardSwap": return 68
         default: return 65
         }
     }
@@ -105,6 +107,20 @@ public struct BotPlayer: Sendable {
     private static let multiMoveCandidates = 6
     /// Centipawns by which such a turn must beat the best ordinary action.
     private static let multiMoveMargin = 40
+
+    /// Swaps searched at the root, on top of the ordinary candidates.
+    private static let swapCandidates = 6
+
+    private static func isSwap(_ action: Action) -> Bool {
+        if case .ability(let ability) = action { return ability.source == VanguardSwap.id }
+        return false
+    }
+
+    /// `actions` without the swaps, unless there is nothing else to do.
+    private static func withoutSwaps(_ actions: [Action]) -> [Action] {
+        let others = actions.filter { !isSwap($0) }
+        return others.isEmpty ? actions : others
+    }
 
     private func choosePlayAction(
         actions: [Action],
@@ -133,7 +149,8 @@ public struct BotPlayer: Sendable {
             }
         }
 
-        let ordered = orderActions(actions, in: state, for: color)
+        let ordinary = Self.withoutSwaps(actions)
+        let ordered = orderActions(ordinary, in: state, for: color)
         let searchDepth = strength >= 3 ? 2 : 1
         let candidateLimit: Int = switch strength {
         case 1: 18
@@ -142,7 +159,19 @@ public struct BotPlayer: Sendable {
         case 4: 32
         default: 40
         }
-        let candidates = Array(ordered.prefix(candidateLimit))
+        var candidates = Array(ordered.prefix(candidateLimit))
+        if ordinary.count < actions.count {
+            // Rated once each by the position they leave; the best few are searched.
+            let swaps = actions.filter(Self.isSwap)
+            candidates += swaps.enumerated()
+                .map { item -> (index: Int, value: Int) in
+                    let next = try? engine.applying(item.element, by: color, elapsedMs: 0, to: state)
+                    return (item.offset, next.map { evaluate($0, perspective: color) } ?? Int.min)
+                }
+                .sorted { ($0.value, $1.index) > ($1.value, $0.index) }
+                .prefix(Self.swapCandidates)
+                .map { swaps[$0.index] }
+        }
 
         let noiseRadius: Int = switch strength {
         case 1: 240
@@ -220,8 +249,9 @@ public struct BotPlayer: Sendable {
             return quiescence(state, perspective: perspective)
         }
 
+        // Swaps are only weighed at the root.
         let actions = orderActions(
-            engine.legalActions(state, for: perspective, includingOptionalMultiMoves: false),
+            Self.withoutSwaps(engine.legalActions(state, for: perspective, includingOptionalMultiMoves: false)),
             in: state, for: perspective)
         guard !actions.isEmpty else { return evaluate(state, perspective: perspective) }
 
@@ -260,8 +290,10 @@ public struct BotPlayer: Sendable {
         case .move(let m):
             // A quick castle targets its own Rook, so an occupied square is not a capture there.
             return m.flag == .enPassant || m.promotion != nil || (m.flag != .quickCastle && state.position[m.to] != nil)
-        case .multiMove, .ability:
+        case .multiMove:
             return true
+        case .ability:
+            return !Self.isSwap(action)
         case .draftPick, .draftReroll:
             return false
         }
@@ -310,6 +342,8 @@ public struct BotPlayer: Sendable {
     // MARK: - Static evaluation (centipawns)
 
     private static let heirRankBonus = 25
+    /// Per capture towards Necromancer's Toll, while a piece can return.
+    private static let soulValue = 40
 
     public func evaluate(_ state: MatchState, perspective: PlayerColor) -> Int {
         if let outcome = state.outcome {
@@ -336,6 +370,14 @@ public struct BotPlayer: Sendable {
                 }
             }
             score += (piece.color == perspective ? val : -val)
+        }
+
+        for color in PlayerColor.allCases {
+            guard let toll = state.owned(NecromancersToll.id, by: color),
+                state[player: color.opponent].captured.contains(where: { NecromancersToll.returnable.contains($0.kind) })
+            else { continue }
+            let souls = toll.counter(NecromancersToll.soulsKey) * Self.soulValue
+            score += color == perspective ? souls : -souls
         }
 
         // King Capture threat awareness (when anti-frustration ban is not active).

@@ -6,6 +6,7 @@ import XCTest
 
 final class CavalryHeirBotTests: XCTestCase {
     private let cards = [PhantomCavalry.id, HeirApparent.id]
+    private let newer = [NecromancersToll.id, VanguardSwap.id]
 
     /// A position with no drafts in which both players acquired `owned`.
     private func match(_ engine: ChessEngine, _ owned: [AugmentID], seed: UInt64, maxPlies: Int) throws -> MatchState {
@@ -25,7 +26,7 @@ final class CavalryHeirBotTests: XCTestCase {
 
     func testBotsAtEveryStrengthFinishLegalMatchesWithEachCard() throws {
         let engine = ChessEngine()
-        for card in cards {
+        for card in cards + newer {
             for strength in 1...5 {
                 let bot = BotPlayer(strength: strength, engine: engine)
                 var s = try match(engine, [card], seed: UInt64(strength), maxPlies: 40)
@@ -40,6 +41,34 @@ final class CavalryHeirBotTests: XCTestCase {
         }
     }
 
+    func testAReadySwapDoesNotHideAWinningCapture() throws {
+        let engine = ChessEngine()
+        var s = try engine.newMatch(
+            MatchConfig(seed: MatchSeed(3), draft: .none, startFEN: "7k/8/8/3q4/8/2N5/8/1NB3K1 w - - 0 1"))
+        s[player: .white].augments = [OwnedAugment(id: VanguardSwap.id, stage: 0)]
+        for strength in 3...5 {
+            let action = BotPlayer(strength: strength, engine: engine).chooseAction(in: s, for: .white)
+            guard case .move(let move) = action else { return XCTFail("strength \(strength): \(action as Any)") }
+            XCTAssertEqual(move.to, Square.named("d5"), "strength \(strength)")
+        }
+    }
+
+    func testAPositionWithOnlySwapsStillGetsAnAction() throws {
+        let engine = ChessEngine()
+        // White's King and Pawns cannot move; only the two back-rank neighbours can change places.
+        var s = try engine.newMatch(
+            MatchConfig(seed: MatchSeed(3), draft: .none, startFEN: "7k/8/8/8/6p1/5pPp/5P1P/6BK w - - 0 1"))
+        s.placeTile(TileState(.void), at: Square.named("g2"), owner: .white)
+        s[player: .white].augments = [OwnedAugment(id: VanguardSwap.id, stage: 0)]
+        let legal = engine.legalActions(s, for: .white)
+        XCTAssertTrue(legal.allSatisfy { if case .ability = $0 { true } else { false } }, "\(legal)")
+        XCTAssertFalse(legal.isEmpty)
+        for strength in 1...5 {
+            let action = try XCTUnwrap(BotPlayer(strength: strength, engine: engine).chooseAction(in: s, for: .white))
+            XCTAssertTrue(legal.contains(action), "strength \(strength)")
+        }
+    }
+
     /// Release only (`BOT_BENCH=1`): the same positions searched with the cards, with no card, and
     /// with one ordinary card (Sidestep) instead, which is what a real match is like after a draft.
     func testBotTimePerMoveWithAndWithoutTheCards() throws {
@@ -47,7 +76,7 @@ final class CavalryHeirBotTests: XCTestCase {
         let engine = ChessEngine()
         for strength in [2, 3, 5] {
             let bot = BotPlayer(strength: strength, engine: engine)
-            for owned in [[PhantomCavalry.id], [HeirApparent.id], cards] {
+            for owned in [[PhantomCavalry.id], [HeirApparent.id], cards, [NecromancersToll.id], [VanguardSwap.id], newer] {
                 var with = Duration.zero
                 var without = Duration.zero
                 var ordinary = Duration.zero
