@@ -31,6 +31,9 @@ struct BoardSnapshot: Equatable, Sendable {
     var finish: KingFall? = nil
     /// The draft panel covers the board: effects of new cards wait.
     var effectsHeld = false
+    var effectSetting = EffectSetting.full
+    /// The match across a rejoin, for "first use in full".
+    var lastingID: UUID? = nil
     /// One frozen effect moment (gallery).
     var moment: EffectFreeze? = nil
 

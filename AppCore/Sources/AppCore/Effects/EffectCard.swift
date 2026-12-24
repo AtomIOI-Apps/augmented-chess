@@ -8,7 +8,7 @@ public enum EffectMoment: Hashable, Sendable {
     case owned
     /// The card did its work.
     case use
-    /// The short form of `use` for Calm.
+    /// The short form of `use`, for repeats and for Calm.
     case echo
     /// Anything else, by the page's id ("break", "late", "waiting", "sixth").
     case extra(String)

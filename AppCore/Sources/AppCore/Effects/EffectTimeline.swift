@@ -17,8 +17,9 @@ public struct EffectTimeline: Sendable {
         var length: Double
     }
     private var runs: [Run] = []
-    public let calm: Bool
-    public let reduceMotion: Bool
+    /// Change these only while nothing runs.
+    public internal(set) var calm: Bool
+    public internal(set) var reduceMotion: Bool
 
     private let cards: [AugmentID: CardEffects]
 

@@ -518,7 +518,9 @@ struct MatchView: View {
             inputLocked: inputLocked,
             rejectSequence: controller.rejectedTaps,
             finish: controller.kingFall,
-            effectsHeld: lingeringDraft != nil || controller.draftOnScreen != nil
+            effectsHeld: lingeringDraft != nil || controller.draftOnScreen != nil,
+            effectSetting: controller.settings.effects,
+            lastingID: controller.lastingID
         )
     }
 

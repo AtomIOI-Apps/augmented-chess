@@ -316,6 +316,12 @@ public struct GameSettings: Codable, Equatable, Sendable {
     public var soundVolume = 0.7
     public var haptics = true
     public var turnBoardToPlayer = true
+    /// "3D effects". Optional so saves from older builds still decode; use `effects`.
+    public var effects3D: EffectSetting?
+    public var effects: EffectSetting {
+        get { effects3D ?? .full }
+        set { effects3D = newValue }
+    }
     public init() {}
 }
 
