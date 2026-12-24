@@ -43,6 +43,9 @@ public final class LocalReferee {
     public private(set) var received: [ClientMessage] = []
     /// Delivers by itself and lets the friend act, this many ms apart. Nil: call `run`.
     public var autoDelayMs: Int?
+    /// With `autoDelayMs`: how long the friend takes to join, so the code screen can be seen.
+    /// Nil joins at once.
+    public var friendJoinDelayMs: Int?
 
     private var friend: LocalFriend?
     private var friendSeat: Seat?
@@ -203,7 +206,7 @@ public final class LocalReferee {
             case .success(let deliveries):
                 attach(link, to: .host)
                 send(deliveries)
-                if friend != nil, autoDelayMs != nil { friendJoins() }
+                if friend != nil, autoDelayMs != nil { scheduleFriendJoin() }
             case .failure(let reason):
                 refuse(link, reason)
             }
@@ -288,6 +291,14 @@ public final class LocalReferee {
             friendReplica = try? Replica(snapshot: snapshot)
         } else {
             friendReplica?.receive(message)
+        }
+    }
+
+    private func scheduleFriendJoin() {
+        guard let delay = friendJoinDelayMs else { return friendJoins() }
+        Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .milliseconds(delay))
+            self?.friendJoins()
         }
     }
 

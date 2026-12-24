@@ -137,7 +137,6 @@ public struct MatchScenario: Hashable, Sendable {
     }
 }
 
-/// Configuration handed from the lobby (or rematch) into a live match.
 /// Who sits across the board.
 public enum OpponentKind: Hashable, Sendable {
     case bot
@@ -147,6 +146,7 @@ public enum OpponentKind: Hashable, Sendable {
     case remote
 }
 
+/// Configuration handed from the lobby (or rematch) into a live match.
 public struct MatchSetup: Identifiable, Hashable, Sendable {
     public let id: UUID
     public var mode: GameMode

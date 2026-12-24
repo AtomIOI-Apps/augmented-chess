@@ -38,10 +38,22 @@ public struct CasualPrefs: Codable, Equatable, Sendable {
 }
 
 /// Remembered pass-and-play setup. Blank names fall back at match start.
+/// Where a friend duel is played.
+public enum DuelPlace: String, Codable, CaseIterable, Sendable {
+    case samePhone, online
+
+    public var title: String { self == .samePhone ? "Same phone" : "Online" }
+}
+
 public struct DuelPrefs: Codable, Equatable, Sendable {
     public var whiteName: String = ""
     public var blackName: String = ""
     public var timeControl: TimeControl = .blitz5
+    public var place: DuelPlace = .samePhone
+    /// Online is always timed, so it remembers its own.
+    public var onlineTimeControl: TimeControl = .blitz5
+    /// Blank uses the profile name.
+    public var onlineName: String = ""
 
     public init() {}
 
@@ -50,6 +62,15 @@ public struct DuelPrefs: Codable, Equatable, Sendable {
         whiteName = try c.decodeIfPresent(String.self, forKey: .whiteName) ?? ""
         blackName = try c.decodeIfPresent(String.self, forKey: .blackName) ?? ""
         timeControl = try c.decodeIfPresent(TimeControl.self, forKey: .timeControl) ?? .blitz5
+        place = (try? c.decodeIfPresent(DuelPlace.self, forKey: .place)) ?? .samePhone
+        let online = (try? c.decodeIfPresent(TimeControl.self, forKey: .onlineTimeControl)) ?? .blitz5
+        onlineTimeControl = OnlineSession.timeControls.contains(online) ? online : .blitz5
+        onlineName = (try? c.decodeIfPresent(String.self, forKey: .onlineName)) ?? ""
+    }
+
+    public func onlineName(profileName: String) -> String {
+        let typed = onlineName.trimmingCharacters(in: .whitespaces)
+        return typed.isEmpty ? profileName.trimmingCharacters(in: .whitespaces) : typed
     }
 
     /// Names shown and used for the match. Blank white uses the profile name (then "Player 1").

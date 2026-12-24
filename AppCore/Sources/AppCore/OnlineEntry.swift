@@ -1,0 +1,113 @@
+// What the screens in front of an online match need: wording, the code field, and the session
+// the app is built with.
+
+import Foundation
+import MatchLink
+
+/// The longest name the referee keeps.
+public let onlineNameLimit = maxNameLength
+
+extension OnlineCode {
+    /// What the code field holds after typing or pasting: at most 8 letters and digits.
+    public static func entry(_ raw: String) -> String {
+        display(String(normalized(raw).filter { $0.isLetter || $0.isNumber }.prefix(8)))
+    }
+
+    public static func isComplete(_ raw: String) -> Bool { normalized(raw).count == 8 }
+
+    /// Letter by letter, with a pause in the middle, for VoiceOver.
+    public static func spoken(_ code: String) -> String {
+        let letters = normalized(code).map(String.init)
+        guard letters.count == 8 else { return letters.joined(separator: " ") }
+        return letters[0..<4].joined(separator: " ") + ", " + letters[4...].joined(separator: " ")
+    }
+
+    public static func shareText(_ code: String) -> String { "Join my chess game: \(display(code))" }
+}
+
+/// Every reason an online game can stop, in words.
+public struct OnlineFailureCopy: Equatable, Sendable {
+    public enum Action: Equatable, Sendable {
+        /// The code is wrong or spent: shown under the code field.
+        case editCode
+        case tryAgain
+        case back
+        case update
+    }
+
+    public let title: String
+    public let message: String
+    public let action: Action
+
+    /// `whileWaiting`: the game was still waiting for a friend.
+    public static func of(_ failure: OnlineFailure, whileWaiting: Bool = false) -> OnlineFailureCopy {
+        let spent = "That code has expired or was already used. Ask your friend for a new one."
+        return switch failure {
+        case .wrongCode:
+            .init(title: "No such game", message: "No game has that code. Check it and try again.", action: .editCode)
+        case .codeUsed, .codeExpired:
+            .init(title: "Code no longer works", message: spent, action: .editCode)
+        case .updateNeeded:
+            .init(title: "Update the app",
+                  message: "Online play needs the latest version. Both players have to be up to date.",
+                  action: .update)
+        case .busy:
+            .init(title: "Server busy", message: "The game server is busy. Try again in a few minutes.",
+                  action: .tryAgain)
+        case .serverUnreachable:
+            .init(title: "Can\u{2019}t reach the server",
+                  message: "Check your connection and try again. Same phone still works offline.",
+                  action: .tryAgain)
+        case .matchGone where whileWaiting:
+            .init(title: "That game has expired",
+                  message: "A code lasts 1 hour. Create a new game and send the new code.", action: .back)
+        case .matchGone:
+            .init(title: "That game is gone", message: "It has ended or was closed. You can start a new one.",
+                  action: .back)
+        case .outOfSync:
+            .init(title: "Match out of step", message: "This match got out of step and can\u{2019}t continue.",
+                  action: .back)
+        }
+    }
+}
+
+/// The app's one online session, or none when online play is not offered.
+@MainActor
+public struct OnlineService {
+    public let session: OnlineSession
+    /// The stand-in referee of a UI test.
+    let referee: LocalReferee?
+
+    /// The code of the game that is already open with `-uiTestOnlineJoin`.
+    static let uiTestJoinCode = "X2WM2B2C"
+    static let uiTestDelayMs = 500
+    static let uiTestJoinDelayMs = 10_000
+
+    /// `-uiTestOnline` turns online play on against an in-app referee, never the real server:
+    /// add `-uiTestOnlineJoin` for a friend's open game, `-uiTestOnlineRejoin` for a saved seat,
+    /// `-uiTestOnlineOffline`, `-uiTestOnlineOutdated` or `-uiTestOnlineUsed` for those failures.
+    /// Otherwise it needs the feature switch and a valid address.
+    public static func make(enabled: Bool, arguments: [String], address: String?,
+                            settings: GameSettings) -> OnlineService? {
+        if arguments.contains("-uiTestOnline") {
+            let referee = LocalReferee(friend: LocalFriend(name: "Alex"))
+            referee.autoDelayMs = uiTestDelayMs
+            referee.friendJoinDelayMs = uiTestJoinDelayMs
+            if arguments.contains("-uiTestOnlineJoin") { _ = referee.friendCreates(.blitz3) }
+            referee.isUnreachable = arguments.contains("-uiTestOnlineOffline")
+            if arguments.contains("-uiTestOnlineOutdated") { referee.refuseNext = .wrongVersion }
+            if arguments.contains("-uiTestOnlineUsed") { referee.refuseNext = .codeUsed }
+            let seats = SavedSeatStore(fileURL: nil)
+            if arguments.contains("-uiTestOnlineRejoin") {
+                seats.save(SavedSeat(roomID: "ui-test", token: "ui-test", friendName: "Alex"))
+            }
+            return OnlineService(session: OnlineSession(settings: settings, seats: seats,
+                                                        link: { referee.makeLink() }),
+                                 referee: referee)
+        }
+        guard enabled, let address = RefereeAddress(address) else { return nil }
+        return OnlineService(session: OnlineSession(settings: settings, seats: .live(),
+                                                    link: { WebSocketLink(url: address.url) }),
+                             referee: nil)
+    }
+}

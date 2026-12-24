@@ -36,6 +36,10 @@ on:
         description: Only compile the app and UI tests (also set testflight to false)
         type: boolean
         default: false
+      online_check:
+        description: Play a test match against the real referee (also set testflight to false)
+        type: boolean
+        default: false
 
 concurrency:
   # Manual runs on different Macs may wait side by side; a push replaces a default (macos-15) one.
@@ -117,6 +121,8 @@ jobs:
 
       - name: Archive and upload to TestFlight
         if: steps.secrets.outputs.ready == 'true'
+        env:
+          REFEREE_URL: ${{ secrets.REFEREE_URL }}
         run: |
           set -euo pipefail
           KEY_PATH="$RUNNER_TEMP/AuthKey_$ASC_KEY_ID.p8"
@@ -136,6 +142,7 @@ jobs:
           # Must increase on every upload, including re-runs of the same workflow run.
           BUILD_NUMBER=$(( ${{ github.run_number }} * 10 + ${{ github.run_attempt }} ))
 
+          # REFEREE_URL is a secret: never echo it. Empty means the build offers no online play.
           xcodebuild archive \
             -project AugmentedChess.xcodeproj \
             -scheme AugmentedChess \
@@ -144,6 +151,7 @@ jobs:
             -archivePath "$RUNNER_TEMP/AugmentedChess.xcarchive" \
             DEVELOPMENT_TEAM="$APPLE_TEAM_ID" \
             CURRENT_PROJECT_VERSION="$BUILD_NUMBER" \
+            REFEREE_URL="$REFEREE_URL" \
             CODE_SIGNING_ALLOWED=NO | xcbeautify
           # Archive unsigned: automatic signing at archive time wants a development profile,
           # which Apple only issues once a device is registered. The export below signs for
@@ -308,3 +316,23 @@ jobs:
             ARCHS=arm64 \
             CODE_SIGNING_ALLOWED=NO \
             | xcbeautify
+
+  online-check:
+    name: Online check
+    if: github.event_name == 'workflow_dispatch' && inputs.online_check
+    runs-on: ${{ inputs.runner || 'macos-15' }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: maxim-lobanov/setup-xcode@v1
+        with:
+          xcode-version: latest-stable
+
+      - name: Play a match against the referee
+        env:
+          REFEREE_TEST_URL: ${{ secrets.REFEREE_URL }}
+        run: |
+          set -euo pipefail
+          if [ -z "$REFEREE_TEST_URL" ]; then echo "::error::The REFEREE_URL secret is not set"; exit 1; fi
+          swift test --package-path AppCore --filter WebSocketLinkTests

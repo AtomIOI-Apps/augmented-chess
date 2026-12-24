@@ -7,7 +7,7 @@ import ChessCore
 import MatchLink
 
 /// Why a session stopped. The screens word these.
-public enum OnlineFailure: Hashable, Sendable {
+public enum OnlineFailure: Hashable, Sendable, CaseIterable {
     case wrongCode
     case codeUsed
     case codeExpired
@@ -66,7 +66,7 @@ public final class OnlineSession {
     /// Runs `then` after `milliseconds`. Injected so tests drive time by hand.
     public typealias Wait = @MainActor (_ milliseconds: Int, _ then: @escaping @MainActor () -> Void) -> Void
 
-    public static let timeControls: [TimeControl] = [.blitz3, .blitz5, .rapid10]
+    public nonisolated static let timeControls: [TimeControl] = [.blitz3, .blitz5, .rapid10]
     static let retryWaitsMs = [500, 1_000, 2_000, 4_000, 8_000]
     static let answerTimeoutMs = 10_000
 
@@ -82,6 +82,8 @@ public final class OnlineSession {
     public private(set) var controller: MatchController?
     /// Non-nil when there is a match to rejoin.
     public private(set) var savedMatch: SavedSeat?
+    /// The last `matchGone` was a game that nobody had joined.
+    public private(set) var lostWhileWaiting = false
     public var settings: GameSettings {
         didSet { controller?.updateSettings(settings) }
     }
@@ -224,8 +226,10 @@ public final class OnlineSession {
         case .finished:
             // Not recorded yet: keep the seat, so rejoining can still record it.
             if match?.recordedMatch != nil { giveUpSeat() }
-        case .idle, .connecting, .failed:
-            break
+        case .idle, .failed:
+            abandonSavedMatch()
+        case .connecting:
+            if case .resume = opening { abandonSavedMatch() }
         }
         reset()
         return match
@@ -291,6 +295,7 @@ public final class OnlineSession {
         readyGame = nil
         resignGame = nil
         drawOfferTurn = nil
+        lostWhileWaiting = false
     }
 
     private func open() {
@@ -456,6 +461,7 @@ public final class OnlineSession {
         case .codeExpired:
             fail(.codeExpired)
         case .roomClosed, .badToken:
+            lostWhileWaiting = replica == nil && savedMatch?.roomID == roomID && savedMatch?.friendName == nil
             clearSeat()
             // A finished result stays on screen; only the rematch is gone.
             guard phase == .finished else { return fail(.matchGone) }
@@ -585,6 +591,19 @@ public final class OnlineSession {
     /// Only this session's own seat: a failed join leaves an older match rejoinable.
     private func clearSeat() {
         guard let roomID, savedMatch?.roomID == roomID else { return }
+        seats.clear()
+        savedMatch = nil
+    }
+
+    /// Nothing on the board (a fresh launch, or a rejoin still trying): the seat goes at once,
+    /// so an unreachable server cannot lock the player in, and the referee is told if it answers.
+    private func abandonSavedMatch() {
+        guard let seat = savedMatch else { return }
+        let farewell = makeLink()
+        farewell.connect { _ in }
+        farewell.send(.resume(versions: .current, roomID: seat.roomID, token: seat.token))
+        farewell.send(.leave)
+        farewell.close()
         seats.clear()
         savedMatch = nil
     }
