@@ -241,13 +241,16 @@ public final class EffectDirector {
         }
         // A picked card shows nothing before its own clip.
         for cue in picks { live.facts.cards[cue.owner]?.remove(cue.card) }
+        // The sprout stays on the frame until the late clip takes it from there.
+        for cue in waiting + late where cue.moment == .extra("late") { live.facts.waiting[cue.owner, default: []].insert(cue.card) }
         timeline.drawOwned(on: &canvas, live: live, clock: Float(clock.truncatingRemainder(dividingBy: 600)))
         _ = canvas.takeMood()
         let frame = timeline.draw(on: &canvas, at: clock)
 
         var known: Set<PieceID> = []
         var pieces = frame.pieces.reversed().filter { known.insert($0.id).inserted }
-        for cue in picks {
+        // New pieces stay unseen until their clip, also while a draft holds it back.
+        for cue in picks + late {
             guard let i = live.index(cue.piece), known.insert(live.pieces[i].id).inserted else { continue }
             var hidden = live.pieces[i]
             hidden.show = false
