@@ -21,8 +21,8 @@ final class EffectCardTests: XCTestCase {
 
     /// The port draws what the approved page draws, copy by copy. (The page's own flower size.)
     func testMatchesTheApprovedPage() throws {
-        for golden in goldenFrames {
-            let card = golden.card == "sanctuaryTiles" ? SanctuaryEffects.make(bloom: 1) : MonarchEffects.card
+        for golden in goldenFrames + goldenGold {
+            let card = try golden.card == "sanctuaryTiles" ? SanctuaryEffects.make(bloom: 1) : XCTUnwrap(EffectRegistry.cards[AugmentID(golden.card)])
             let moment = EffectMoment(name: golden.moment), name = "\(golden.card):\(golden.moment):\(golden.seconds)"
             var stage = try board(card.demo.fen, viewer: golden.black ? .black : .white), cue = card.demo.cue(moment)
             card.demo.facts(moment, &stage.facts)
