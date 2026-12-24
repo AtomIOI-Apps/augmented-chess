@@ -24,13 +24,17 @@ struct Table {
     var nextSeed: UInt64
 
     static let engine = ChessEngine()
+    /// The phones' engine: the card list of the room's rules number.
+    var engine = Table.engine
 
     /// A room with both players seated; with `start`, both are ready too.
     init(
         seed: UInt64 = 1, clock: ClockConfig = ClockConfig(initialMs: 60_000, incrementMs: 3_000),
-        hostWhite: Bool = true, start: Bool = true, file: StaticString = #filePath, line: UInt = #line
+        hostWhite: Bool = true, start: Bool = true, rules: Int = rulesVersion, file: StaticString = #filePath, line: UInt = #line
     ) {
-        let create = throughJSON(ClientMessage.create(versions: .current, name: "Ada", clock: clock))
+        let versions = Versions(protocolNumber: protocolVersion, rulesNumber: rules)
+        engine = ChessEngine(catalog: RulesLists.catalog(rules)!)
+        let create = throughJSON(ClientMessage.create(versions: versions, name: "Ada", clock: clock))
         let opened = try! Room.open(
             create, roomID: "room", code: "CODE", token: "host-token", seed: seed, hostPlaysWhite: hostWhite,
             now: 1_000_000
@@ -38,7 +42,7 @@ struct Table {
         room = opened.room
         nextSeed = seed &+ 1000
         deliver(opened.deliveries)
-        let join = throughJSON(ClientMessage.join(versions: .current, code: "CODE", name: "Bo"))
+        let join = throughJSON(ClientMessage.join(versions: versions, code: "CODE", name: "Bo"))
         deliver(try! room.join(join, token: "guest-token", now: now).get())
         if start {
             send(.ready(game: 1), from: .host)
@@ -58,7 +62,7 @@ struct Table {
             if phone.replica != nil {
                 phone.replica!.receive(message)
             } else if case .snapshot(let snapshot) = message {
-                phone.replica = try! Replica(snapshot: snapshot)
+                phone.replica = try! Replica(snapshot: snapshot, engine: engine)
             }
             phones[delivery.seat] = phone
         }
@@ -98,7 +102,7 @@ struct Table {
     }
 
     func quietMove(_ color: PlayerColor) -> Action {
-        Self.engine.legalActions(state, for: color).first {
+        engine.legalActions(state, for: color).first {
             if case .move = $0 { return true }
             return false
         }!

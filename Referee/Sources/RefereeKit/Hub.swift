@@ -71,7 +71,7 @@ actor Hub {
             return await create(message, on: socket, address: address)
 
         case .join(let versions, let code, let name):
-            guard versions == .current else { return .failure(.wrongVersion) }
+            guard versions.isServed else { return .failure(.wrongVersion) }
             guard !blocked(address) else { return .failure(.tryLater) }
             let normal = normalizedCode(code)
             guard let id = codes[normal], let host = rooms[id] else {
@@ -86,7 +86,7 @@ actor Hub {
             return .success((host, .guest))
 
         case .resume(let versions, let roomID, _):
-            guard versions == .current else { return .failure(.wrongVersion) }
+            guard versions.isServed else { return .failure(.wrongVersion) }
             guard !blocked(address) else { return .failure(.tryLater) }
             guard let host = rooms[roomID] else {
                 countWrong(address)

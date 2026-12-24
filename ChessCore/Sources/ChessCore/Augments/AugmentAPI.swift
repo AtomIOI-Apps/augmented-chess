@@ -266,6 +266,24 @@ public struct AugmentCatalog: Sendable {
         return c
     }
 
+    /// The card list matches under rules number `number` are played and replayed with; nil if this
+    /// build cannot play that number. Each list is spelled out and never edited once phones have it:
+    /// a new card gets a new number. Draft offers depend on the order.
+    public static func forRules(_ number: Int) -> AugmentCatalog? {
+        switch number {
+        case 1:
+            AugmentCatalog([
+                ForwardMarch(), FlankGuard(), Sidestep(), Crossover(),
+                BountyHunter(), SanctuaryTiles(), QuickCastling(), Reinforcements(),
+                TwinStep(),
+                KnightlyMajesty(), RicochetBishops(),
+                SixfoldCheck(), AscendedMonarch(),
+            ])
+        default:
+            nil
+        }
+    }
+
     /// The shipping set implemented so far.
     public static let standard = AugmentCatalog([
         ForwardMarch(), FlankGuard(), Sidestep(), Crossover(),

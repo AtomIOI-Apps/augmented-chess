@@ -24,6 +24,18 @@ public struct Delivery: Hashable, Sendable {
     }
 }
 
+/// The card lists a server can play, by rules number. Tests add numbers.
+enum RulesLists {
+    @TaskLocal static var catalog: @Sendable (Int) -> AugmentCatalog? = { AugmentCatalog.forRules($0) }
+}
+
+extension Versions {
+    /// A server can talk to this phone: the same protocol, and a card list for its rules number.
+    public var isServed: Bool {
+        protocolNumber == protocolVersion && RulesLists.catalog(rulesNumber) != nil
+    }
+}
+
 public struct Room: Codable, Sendable {
     public static let startTimeoutMs = 20_000
     public static let codeLifetimeMs = 60 * 60 * 1_000
@@ -45,6 +57,8 @@ public struct Room: Codable, Sendable {
     public private(set) var endedAt: Int?
     /// Somebody left before the start.
     public private(set) var isCancelled = false
+    /// The creator's rules number. Rooms saved before it existed have none and are number 1.
+    private(set) var rulesNumber: Int?
 
     // Indexed by Seat.rawValue.
     private var tokens: [String]
@@ -66,7 +80,19 @@ public struct Room: Codable, Sendable {
     /// When each color's draft timer was last charged (draft). Indexed by PlayerColor.rawValue.
     private var draftAnchors = [0, 0]
 
-    private var engine: ChessEngine { ChessEngine() }
+    private var rules: Int { rulesNumber ?? 1 }
+    /// nil if this build has no card list for the room's number: the room is closed.
+    private var engine: ChessEngine? { RulesLists.catalog(rules).map { ChessEngine(catalog: $0) } }
+    private var isClosed: Bool { isCancelled || RulesLists.catalog(rules) == nil }
+
+    /// Why a phone with a seat here cannot continue with its rules number, if it cannot.
+    private func refusalToResume(_ versions: Versions) -> RefusalReason? {
+        if RulesLists.catalog(rules) == nil { return .roomClosed }
+        // A newer phone cannot go back to this list, so it drops the seat. An older one can update.
+        if versions.rulesNumber > rules { return .roomClosed }
+        if versions.rulesNumber < rules { return .wrongVersion }
+        return nil
+    }
 
     // MARK: Entering a room
 
@@ -76,7 +102,7 @@ public struct Room: Codable, Sendable {
         hostPlaysWhite: Bool, now: Int
     ) -> Result<(room: Room, deliveries: [Delivery]), RefusalReason> {
         guard case .create(let versions, let name, let clock) = message else { return .failure(.badRequest) }
-        guard versions == .current else { return .failure(.wrongVersion) }
+        guard versions.isServed else { return .failure(.wrongVersion) }
         guard let clock else { return .failure(.untimed) }
         guard (1...maxInitialMs).contains(clock.initialMs), (0...maxIncrementMs).contains(clock.incrementMs) else {
             return .failure(.badClock)
@@ -84,13 +110,13 @@ public struct Room: Codable, Sendable {
         guard !roomID.isEmpty, !code.isEmpty, !token.isEmpty else { return .failure(.badRequest) }
         let room = Room(
             id: roomID, code: code, clock: clock, createdAt: now, tokens: [token], names: [displayName(name)],
-            hostColor: hostPlaysWhite ? .white : .black, seed: seed)
+            hostColor: hostPlaysWhite ? .white : .black, seed: seed, rulesNumber: versions.rulesNumber)
         return .success((room, [Delivery(.host, .seated(roomID: roomID, token: token, code: code, color: nil))]))
     }
 
     private init(
         id: String, code: String, clock: ClockConfig, createdAt: Int, tokens: [String], names: [String],
-        hostColor: PlayerColor, seed: UInt64
+        hostColor: PlayerColor, seed: UInt64, rulesNumber: Int
     ) {
         self.id = id
         self.code = code
@@ -100,16 +126,18 @@ public struct Room: Codable, Sendable {
         self.names = names
         self.hostColor = hostColor
         self.seed = seed
+        self.rulesNumber = rulesNumber
     }
 
     /// Handles `join`. On success the sender is the guest seat. A code works once.
     public mutating func join(_ message: ClientMessage, token: String, now: Int) -> Result<[Delivery], RefusalReason> {
         guard case .join(let versions, let code, let name) = message else { return .failure(.badRequest) }
-        guard versions == .current else { return .failure(.wrongVersion) }
+        guard versions.isServed else { return .failure(.wrongVersion) }
         guard code == self.code else { return .failure(.unknownCode) }
         guard tokens.count == 1 else { return .failure(.codeUsed) }
-        guard !isCancelled else { return .failure(.roomClosed) }
+        guard !isClosed else { return .failure(.roomClosed) }
         guard now < createdAt + Self.codeLifetimeMs else { return .failure(.codeExpired) }
+        guard versions.rulesNumber == rules else { return .failure(.wrongVersion) }
         guard !token.isEmpty, token != tokens[0], let fresh = newMatch(seed: seed) else { return .failure(.badRequest) }
         tokens.append(token)
         names.append(displayName(name))
@@ -128,9 +156,10 @@ public struct Room: Codable, Sendable {
         _ message: ClientMessage, now: Int
     ) -> Result<(seat: Seat, deliveries: [Delivery]), RefusalReason> {
         guard case .resume(let versions, let roomID, let token) = message else { return .failure(.badRequest) }
-        guard versions == .current else { return .failure(.wrongVersion) }
+        guard versions.isServed else { return .failure(.wrongVersion) }
         guard roomID == id, let index = tokens.firstIndex(of: token), let seat = Seat(rawValue: index), !left[index]
         else { return .failure(.badToken) }
+        if let reason = refusalToResume(versions) { return .failure(reason) }
         let earlier = advance(now: now)
         guard !isCancelled, !isExpired(now: now) else { return .failure(.roomClosed) }
         // The snapshot covers anything `advance` had for this seat.
@@ -157,15 +186,16 @@ public struct Room: Codable, Sendable {
         func refuse(_ reason: RefusalReason) -> [Delivery] { out + [Delivery(seat, .refused(reason))] }
         let me = seat.rawValue
         guard me < tokens.count, !left[me] else { return refuse(.badRequest) }
-        guard !isCancelled else { return refuse(.roomClosed) }
+        guard !isClosed, let engine else { return refuse(.roomClosed) }
 
         switch message {
         case .create, .join:
             return refuse(.badRequest)
 
         case .resume(let versions, let roomID, let token):
-            guard versions == .current else { return refuse(.wrongVersion) }
+            guard versions.isServed else { return refuse(.wrongVersion) }
             guard roomID == id, token == tokens[me] else { return refuse(.badToken) }
+            if let reason = refusalToResume(versions) { return refuse(reason) }
             return out.filter { $0.seat != seat } + welcomeBack(seat, now: now)
 
         case .ready(let number):
@@ -244,7 +274,7 @@ public struct Room: Codable, Sendable {
 
     /// The next moment at which `advance` has something to do.
     public var nextDeadline: Int? {
-        guard !isCancelled, hasGuest, result == nil, let state else { return nil }
+        guard !isClosed, hasGuest, result == nil, let state else { return nil }
         if state.isOver { return nil }
         if !started { return startBy }
         switch state.phase {
@@ -285,7 +315,7 @@ public struct Room: Codable, Sendable {
             } else {
                 color = next.sideToMove
             }
-            guard engine.timeout(color, state: &next) else { break }
+            guard let engine, engine.timeout(color, state: &next) else { break }
             out += commit(next, actor: color, at: due)
         }
         return out
@@ -303,7 +333,7 @@ public struct Room: Codable, Sendable {
 
     /// The host may delete the room.
     public func isExpired(now: Int) -> Bool {
-        if isCancelled { return true }
+        if isClosed { return true }
         if !hasGuest { return now >= createdAt + Self.codeLifetimeMs }
         if let endedAt { return now >= endedAt + Self.finishedLifetimeMs }
         return false
@@ -328,7 +358,7 @@ public struct Room: Codable, Sendable {
     private func newMatch(seed: UInt64) -> MatchState? {
         var draft = DraftConfig()
         draft.tierPatterns = [TierPattern([.silver, .gold, .prismatic], weight: 1)]
-        return try? engine.newMatch(MatchConfig(seed: MatchSeed(seed), clock: clock, draft: draft))
+        return try? engine?.newMatch(MatchConfig(seed: MatchSeed(seed), clock: clock, draft: draft))
     }
 
     private mutating func start(at time: Int) -> [Delivery] {
