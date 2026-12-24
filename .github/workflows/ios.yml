@@ -157,6 +157,19 @@ jobs:
           # which Apple only issues once a device is registered. The export below signs for
           # App Store distribution (cloud-managed certificate) with the API key.
 
+          # The build must hold the referee address it was given, or online play is silently missing.
+          # Never print either value: the repo's logs are public.
+          APP=$(find "$RUNNER_TEMP/AugmentedChess.xcarchive/Products/Applications" -maxdepth 1 -name '*.app' | head -1)
+          BUILT_URL=$(/usr/libexec/PlistBuddy -c 'Print :RefereeURL' "$APP/Info.plist" 2>/dev/null || true)
+          if [ -z "$REFEREE_URL" ]; then
+            echo "::notice::Online play is OFF in this build: no referee address is set."
+          elif [ "$BUILT_URL" = "$REFEREE_URL" ]; then
+            echo "::notice::Online play is ON in this build."
+          else
+            echo "::error::The referee address did not reach the app; not uploading."
+            exit 1
+          fi
+
           sed "s/__TEAM_ID__/$APPLE_TEAM_ID/" ci/ExportOptions.plist > "$RUNNER_TEMP/ExportOptions.plist"
 
           xcodebuild -exportArchive \
