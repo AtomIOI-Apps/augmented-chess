@@ -231,6 +231,15 @@ public struct MatchSetup: Identifiable, Hashable, Sendable {
                                        replies: ["a7a6"])
         return setup
     }
+
+    /// A fixed match with this moment's board, for the effect gallery.
+    public static func effectGallery(_ freeze: EffectFreeze) -> MatchSetup {
+        var setup = uiTest
+        if let fen = EffectRegistry.cards[freeze.card]?.demo.fen {
+            setup.scenario = MatchScenario(startFEN: fen.contains(" ") ? fen : fen + " w - - 0 1", replies: [])
+        }
+        return setup
+    }
 }
 
 public struct MatchRecord: Codable, Identifiable, Hashable, Sendable {

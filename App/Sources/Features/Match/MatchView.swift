@@ -49,6 +49,7 @@ struct MatchView: View {
     @State private var arrivalOver = false
     @State private var flowReport: String?
     @State private var moments = MatchMoments()
+    @State private var effectVeil = EffectVeilState()
     /// Runs from the end of the game to the result screen.
     @State private var finishTask: Task<Void, Never>?
 
@@ -332,6 +333,7 @@ struct MatchView: View {
 
         ZStack {
             if !isTopDown {
+                if AppFeatures.showsBoardEffects { EffectDuskVeil(state: effectVeil) }
                 ChessBoard3DView(
                     snapshot: snapshot,
                     onTap: { square in
@@ -342,7 +344,8 @@ struct MatchView: View {
                     revealed: introLifted,
                     dealsIn: trip == nil,
                     onSettled: { boardSettled = true },
-                    onLanded: { batch, step in land(batch, step: step) }
+                    onLanded: { batch, step in land(batch, step: step) },
+                    veil: effectVeil
                 )
                 .modifier(ResultBackdrop(active: showResult))
                 .ignoresSafeArea()
@@ -514,7 +517,8 @@ struct MatchView: View {
             showLegalMoves: controller.settings.showLegalMoves,
             inputLocked: inputLocked,
             rejectSequence: controller.rejectedTaps,
-            finish: controller.kingFall
+            finish: controller.kingFall,
+            effectsHeld: lingeringDraft != nil || controller.draftOnScreen != nil
         )
     }
 

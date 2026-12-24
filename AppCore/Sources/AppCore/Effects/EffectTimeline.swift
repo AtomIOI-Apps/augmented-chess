@@ -20,19 +20,23 @@ public struct EffectTimeline: Sendable {
     public let calm: Bool
     public let reduceMotion: Bool
 
-    public init(calm: Bool = false, reduceMotion: Bool = false) { (self.calm, self.reduceMotion) = (calm, reduceMotion) }
+    private let cards: [AugmentID: CardEffects]
+
+    public init(calm: Bool = false, reduceMotion: Bool = false, cards: [AugmentID: CardEffects] = EffectRegistry.cards) {
+        (self.calm, self.reduceMotion, self.cards) = (calm, reduceMotion, cards)
+    }
 
     public var isRunning: Bool { !runs.isEmpty }
     /// When the last running clip is over.
     public var end: Double { runs.map { $0.start + $0.length }.max() ?? 0 }
 
-    public func clip(for cue: EffectCue) -> EffectClip? { EffectRegistry.cards[cue.card]?.clip(cue.moment, calm: calm) }
+    public func clip(for cue: EffectCue) -> EffectClip? { cards[cue.card]?.clip(cue.moment, calm: calm) }
 
     /// Starts a cue on the board as it stands. `skip` leaves out the first seconds (a carried move that
     /// another clip has already made). Unknown cards do nothing.
     @discardableResult
     public mutating func start(_ cue: EffectCue, stage: EffectStage, at now: Double, skip: Float = 0) -> Bool {
-        guard let card = EffectRegistry.cards[cue.card], let clip = clip(for: cue) else { return false }
+        guard let card = cards[cue.card], let clip = clip(for: cue) else { return false }
         var stage = stage
         stage.owner = cue.owner
         runs.append(Run(cue: cue, card: card, clip: clip, start: now - Double(reduceMotion ? 0 : skip), stage: stage,

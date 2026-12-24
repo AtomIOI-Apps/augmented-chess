@@ -1,0 +1,274 @@
+import ChessCore
+import XCTest
+@testable import AppCore
+
+@MainActor
+final class EffectDirectorTests: XCTestCase {
+    @MainActor
+    private final class Host: EffectHost {
+        var stage: EffectStage
+        var posed: [PieceID: EffectPiece] = [:]
+        var open: Set<Square> = []
+        var canvas = EffectCanvas()
+        var mood = EffectMood()
+        var clockRuns = false
+        init(_ stage: EffectStage) { self.stage = stage }
+        func effectStage() -> EffectStage? { stage }
+        func effectCamera() -> (eye: SIMD3<Float>, pitch: Float) { ([0, 3.545396, 1.328283], 1.22173) }
+        func effectMarkers() -> [SIMD2<Float>] { [] }
+        func show(_ canvas: EffectCanvas, mood: EffectMood) { (self.canvas, self.mood) = (canvas, mood) }
+        func pose(_ pieces: [EffectPiece], open: Set<Square>) {
+            for piece in pieces { posed[piece.id] = piece }
+            self.open = open
+        }
+        func restore(_ pieces: Set<PieceID>) { for id in pieces { posed[id] = nil } }
+        func runClock(_ on: Bool) { clockRuns = on }
+    }
+
+    private func board(_ freeze: EffectFreeze) -> EffectStage {
+        let controller = MatchController(setup: .effectGallery(freeze), settings: AppStore.demo().profile.settings)
+        var stage = EffectStage(controller.projection, owner: .white, viewer: .white)
+        EffectRegistry.cards[freeze.card]?.demo.facts(freeze.moment, &stage.facts)
+        return stage
+    }
+
+    private func start(_ card: AugmentID, reduceMotion: Bool = false) throws -> (Host, EffectDirector, EffectClip) {
+        let effects = try XCTUnwrap(EffectRegistry.cards[card])
+        let host = Host(board(EffectFreeze(card: card, moment: .use, seconds: 0)))
+        let director = EffectDirector(host: host, reduceMotion: reduceMotion)
+        var cue = effects.demo.cue(.use)
+        cue.step = 0
+        director.play([cue])
+        return (host, director, try XCTUnwrap(effects.clips[.use]))
+    }
+
+    private func run(_ director: EffectDirector, _ seconds: Float) {
+        for _ in 0..<Int((seconds / 0.05).rounded(.up)) { director.tick(0.05) }
+    }
+
+    func testClipsCarryTheirPieceAndGiveItBack() throws {
+        for id in EffectRegistry.cards.keys {
+            let (host, director, clip) = try start(id)
+            guard let lands = clip.lands else { continue }
+            XCTAssertEqual(director.carry(step: 0), lands, "\(id)")
+            run(director, lands / 2)
+            XCTAssertFalse(host.posed.isEmpty, "\(id) should move its piece")
+            run(director, lands)
+            director.landed(step: 0)
+            director.settled(moving: false)
+            run(director, clip.length + 0.1)
+            XCTAssertTrue(host.posed.isEmpty, "\(id) keeps a piece")
+            XCTAssertTrue(host.open.isEmpty)
+            XCTAssertEqual(host.mood, EffectMood(), "\(id) leaves the light changed")
+            XCTAssertFalse(director.isRunning)
+        }
+    }
+
+    func testTapEndsAClipButNotAMoveInTheAir() throws {
+        let (host, director, clip) = try start("sanctuaryTiles")
+        let lands = try XCTUnwrap(clip.lands)
+        XCTAssertNotNil(director.carry(step: 0))
+        run(director, 0.1)
+        director.skip()
+        XCTAssertTrue(director.isRunning)
+        run(director, lands)
+        director.landed(step: 0)
+        director.skip()
+        XCTAssertFalse(director.isRunning)
+        XCTAssertTrue(host.posed.isEmpty)
+    }
+
+    func testPicksWaitForTheDraftPanel() throws {
+        let (host, director, _) = try start("ascendedMonarch")
+        director.play([try XCTUnwrap(EffectRegistry.cards["ascendedMonarch"]).demo.cue(.pick)])
+        director.held = true
+        director.settled(moving: false)
+        XCTAssertFalse(director.isRunning)
+        XCTAssertTrue(host.canvas.batches.isEmpty, "nothing may show before the panel closes")
+        director.held = false
+        director.settled(moving: false)
+        XCTAssertTrue(director.isRunning)
+        XCTAssertTrue(host.clockRuns)
+    }
+
+    func testReduceMotionLeavesTheMoveToTheBoard() throws {
+        let (host, director, _) = try start("ascendedMonarch", reduceMotion: true)
+        XCTAssertNil(director.carry(step: 0))
+        director.landed(step: 0)
+        XCTAssertTrue(director.isRunning)
+        run(director, 0.6)
+        XCTAssertFalse(director.isRunning)
+        XCTAssertTrue(host.posed.isEmpty)
+    }
+
+    func testClearGivesEverythingBackAndStopsTheClock() throws {
+        let (host, director, _) = try start("ascendedMonarch")
+        _ = director.carry(step: 0)
+        run(director, 0.1)
+        director.clear()
+        XCTAssertTrue(host.posed.isEmpty)
+        XCTAssertTrue(host.canvas.batches.isEmpty)
+        XCTAssertFalse(host.clockRuns)
+    }
+
+    func testClipEndsWhenTheFramesStop() async throws {
+        let (host, director, clip) = try start("sanctuaryTiles")
+        _ = director.carry(step: 0)
+        director.tick(0.05)
+        try await Task.sleep(nanoseconds: UInt64((clip.length + 0.6) * 1_000_000_000))
+        XCTAssertFalse(director.isRunning)
+        XCTAssertTrue(host.posed.isEmpty)
+    }
+
+    func testEveryGalleryMomentDrawsAndRepeats() {
+        for freeze in EffectRegistry.gallery {
+            XCTAssertEqual(EffectFreeze(freeze.text), freeze)
+            let host = Host(board(freeze))
+            let director = EffectDirector(host: host)
+            director.frozen = freeze
+            director.settled(moving: false)
+            let first = host.canvas.batches
+            XCTAssertFalse(first.isEmpty, freeze.text)
+            director.tick(0.05)
+            XCTAssertEqual(host.canvas.batches, first, freeze.text)
+        }
+    }
+
+    // MARK: Hidden pieces
+
+    /// A card whose clip hides its piece from start to end.
+    private func hiding() throws -> (Host, EffectDirector, PieceID) {
+        let stage = board(EffectFreeze(card: "ascendedMonarch", moment: .use, seconds: 0))
+        let piece = try XCTUnwrap(stage.pieces.first).id
+        let real = try XCTUnwrap(EffectRegistry.cards["ascendedMonarch"])
+        let clip = EffectClip(length: 0.5, lands: 0.2) { _, stage, cue, _ in
+            if let i = stage.index(cue.piece) { stage.pieces[i].show = false }
+        }
+        let card = CardEffects(id: "ascendedMonarch", owned: nil, clips: [.use: clip, .pick: clip], still: nil, demo: real.demo)
+        let host = Host(stage), director = EffectDirector(host: host, cards: [card.id: card])
+        director.play([EffectCue(card.id, .use, owner: .white, step: 0, piece: piece)])
+        XCTAssertEqual(director.carry(step: 0), 0.2)
+        XCTAssertEqual(host.posed[piece]?.show, false)
+        return (host, director, piece)
+    }
+
+    func testAHiddenPieceComesBackAtTheEnd() throws {
+        let (host, director, piece) = try hiding()
+        run(director, 0.6)
+        XCTAssertNil(host.posed[piece])
+    }
+
+    func testAHiddenPieceComesBackOnATap() throws {
+        let (host, director, piece) = try hiding()
+        director.landed(step: 0)
+        director.skip()
+        XCTAssertNil(host.posed[piece])
+    }
+
+    func testAHiddenPieceComesBackWhenTheBoardStops() throws {
+        let (host, director, piece) = try hiding()
+        director.clear()
+        XCTAssertNil(host.posed[piece])
+    }
+
+    func testAHiddenPieceComesBackWithoutFrames() async throws {
+        let (host, director, piece) = try hiding()
+        try await Task.sleep(nanoseconds: 1_500_000_000)
+        XCTAssertNil(host.posed[piece])
+        XCTAssertFalse(director.isRunning)
+    }
+
+    func testAHiddenPieceComesBackWhenTheAppLeaves() throws {
+        let (host, director, piece) = try hiding()
+        director.suspend()
+        XCTAssertNil(host.posed[piece])
+        XCTAssertFalse(director.isRunning)
+    }
+
+    func testANewPieceStaysHiddenOnlyUntilItsClip() throws {
+        let (host, director, piece) = try hiding()
+        director.play([EffectCue("ascendedMonarch", .pick, owner: .white, piece: piece)])
+        director.held = true
+        director.settled(moving: false)
+        XCTAssertTrue(director.claims(piece))
+        XCTAssertEqual(host.posed[piece]?.show, false)
+        director.held = false
+        director.settled(moving: false)
+        run(director, 0.6)
+        XCTAssertFalse(director.claims(piece))
+        XCTAssertNil(host.posed[piece])
+    }
+
+    // MARK: What is shown and what is only taken over
+
+    private struct Table {
+        let match = UUID(), projection: MatchProjection, events: [StepEvent]
+    }
+
+    private func table(drafting: Bool = false) throws -> Table {
+        let engine = richEngine()
+        let projection = engine.projection(try engine.newMatch(makeConfig(makeSetup(), drafts: drafting)), viewer: .white)
+        XCTAssertEqual(projection.draft != nil, drafting)
+        let square = try XCTUnwrap(projection.squares.first { $0.piece?.kind == .king && $0.piece?.color == .white })
+        let king = try XCTUnwrap(square.piece), to = Square.named("d3")
+        let event = StepEvent(mover: .white, move: Move(from: square.square, to: to, flag: .normal, origin: .augment("ascendedMonarch")),
+                              pieceID: king.id, pieceKind: .king, captured: nil, capturedOn: nil, landedOn: to)
+        return Table(projection: projection, events: [event])
+    }
+
+    /// Sends one snapshot and says whether its move is carried by a clip.
+    private func plays(_ director: EffectDirector, _ table: Table, _ sequence: Int, match: UUID? = nil) -> Bool {
+        director.update(match: match ?? table.match, batch: MoveAnimationBatch(sequence: sequence, events: table.events, mover: .white),
+                        projection: table.projection, held: false)
+        return director.carry(step: 0) != nil
+    }
+
+    func testOnlyTheNextMovePlays() throws {
+        let table = try table(), host = Host(EffectStage(table.projection, owner: .white, viewer: .white))
+        let director = EffectDirector(host: host)
+        XCTAssertFalse(plays(director, table, 3), "first snapshot")
+        XCTAssertTrue(plays(director, table, 4))
+        run(director, 0.4)
+        XCTAssertFalse(host.posed.isEmpty)
+        XCTAssertFalse(plays(director, table, 6), "a jump")
+        XCTAssertFalse(director.isRunning, "taking the board over ends the clip")
+        XCTAssertTrue(host.posed.isEmpty)
+        XCTAssertTrue(plays(director, table, 7))
+        XCTAssertFalse(plays(director, table, 5), "a lower number")
+        XCTAssertTrue(plays(director, table, 6))
+        XCTAssertFalse(plays(director, table, 7, match: UUID()), "another match")
+    }
+
+    func testReturnFromBackgroundReplaysNothing() throws {
+        let table = try table(), host = Host(EffectStage(table.projection, owner: .white, viewer: .white))
+        let director = EffectDirector(host: host)
+        XCTAssertFalse(plays(director, table, 3))
+        XCTAssertTrue(plays(director, table, 4))
+        director.suspend()
+        XCTAssertFalse(director.isRunning)
+        XCTAssertFalse(plays(director, table, 5))
+        XCTAssertTrue(plays(director, table, 6))
+    }
+
+    func testAnOpenDraftShowsNothing() throws {
+        let before = try table(), open = try table(drafting: true)
+        let host = Host(EffectStage(open.projection, owner: .white, viewer: .white)), director = EffectDirector(host: host)
+        XCTAssertFalse(plays(director, before, 3))
+        for _ in 0..<2 {
+            // The last move is still in the list; `held` is false on purpose.
+            director.update(match: before.match, batch: MoveAnimationBatch(sequence: 3, events: before.events, mover: .white),
+                            projection: open.projection, held: false)
+            XCTAssertNil(director.carry(step: 0))
+            director.settled(moving: false)
+            run(director, 0.2)
+            XCTAssertFalse(director.isRunning)
+            XCTAssertTrue(host.canvas.batches.isEmpty)
+            XCTAssertTrue(host.posed.isEmpty)
+        }
+        // Even a pick that is already known waits for the draft to close.
+        director.play([EffectCue("ascendedMonarch", .pick, owner: .white)])
+        director.settled(moving: false)
+        XCTAssertFalse(director.isRunning)
+        XCTAssertTrue(host.canvas.batches.isEmpty)
+    }
+}
