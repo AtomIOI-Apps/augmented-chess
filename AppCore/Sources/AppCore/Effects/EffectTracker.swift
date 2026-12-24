@@ -74,7 +74,11 @@ public struct EffectTracker: Sendable {
             if twin, event.move.origin.augmentID != "twinStep" {
                 cues.append(cue("twinStep", .use, step))
             }
-            if twin, let i = cues.lastIndex(where: { $0.card == "twinStep" }) { cues[i].progress = HUDProgress(value: step + 1, goal: 2) }
+            if twin, let i = cues.lastIndex(where: { $0.card == "twinStep" && $0.step == step }) {
+                cues[i].progress = HUDProgress(value: step + 1, goal: 2)
+                // Where the other Pawn stands during this step.
+                cues[i].squares = [step == 0 ? events[1].move.from : events[0].landedOn]
+            }
         }
 
         for color in PlayerColor.allCases {

@@ -5,6 +5,7 @@ import XCTest
 final class EffectPeakTests: XCTestCase {
     private static let knownDraws = [
         "ascendedMonarch:pick": 44, "ascendedMonarch:use": 14, "ricochetBishops:pick": 17, "ricochetBishops:use": 16,
+        "flankGuard:pick": 15, "sidestep:pick": 18, "crossover:pick": 18, "bountyHunter:pick": 14,
         "sixfoldCheck:pick": 26, "sixfoldCheck:use": 20, "sixfoldCheck:sixth": 19,
     ]
 

@@ -47,7 +47,7 @@ public struct EffectCue: Equatable, Sendable {
     /// The other piece: captured, protected, or the king in check. `otherAt` is its square.
     public var other: PieceID?
     public var otherAt: Square?
-    /// Squares of the effect (new Sanctuaries, the square a shield held).
+    /// Squares of the effect (new Sanctuaries, the square a shield held, the other Pawn of a Twin Step).
     public var squares: [Square]
     /// Counter after it happened (captures, checks). Twin Step: 1 or 2 of 2.
     public var progress: HUDProgress?

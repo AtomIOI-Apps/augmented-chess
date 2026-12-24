@@ -48,6 +48,7 @@ final class EffectTrackerTests: XCTestCase {
         XCTAssertEqual(cues.map(\.card), ["twinStep", "twinStep"])
         XCTAssertEqual(cues.map(\.step), [0, 1])
         XCTAssertEqual(cues.map(\.progress), [HUDProgress(value: 1, goal: 2), HUDProgress(value: 2, goal: 2)])
+        XCTAssertEqual(cues.map(\.squares), [[sq("f2")], [sq("c4")]], "where the other Pawn stands")
     }
 
     func testBountyHunterNeedsTheCounter() {
