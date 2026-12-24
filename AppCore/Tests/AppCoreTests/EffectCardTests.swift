@@ -21,8 +21,8 @@ final class EffectCardTests: XCTestCase {
 
     /// The port draws what the approved page draws, copy by copy. (The page's own flower size.)
     func testMatchesTheApprovedPage() throws {
-        for golden in goldenFrames {
-            let card = golden.card == "sanctuaryTiles" ? SanctuaryEffects.make(bloom: 1) : MonarchEffects.card
+        for golden in goldenFrames + goldenGold {
+            let card = try golden.card == "sanctuaryTiles" ? SanctuaryEffects.make(bloom: 1) : XCTUnwrap(EffectRegistry.cards[AugmentID(golden.card)])
             let moment = EffectMoment(name: golden.moment), name = "\(golden.card):\(golden.moment):\(golden.seconds)"
             var stage = try board(card.demo.fen, viewer: golden.black ? .black : .white), cue = card.demo.cue(moment)
             card.demo.facts(moment, &stage.facts)
@@ -102,6 +102,22 @@ final class EffectCardTests: XCTestCase {
                 XCTAssertFalse(canvas.batches.isEmpty, "\(card.id.rawValue):\(moment.name)")
             }
         }
+    }
+
+    /// The bounce point follows from both ends; with two ways the open one counts.
+    func testTheBishopTurnsAtTheRail() {
+        func turn(_ a: String, _ b: String, blocked: [String] = []) -> String? {
+            RicochetEffects.bounce(from: .named(a), to: .named(b)) { square in !blocked.contains { .named($0) == square } }
+                .map { "\("abcdefgh".map { $0 }[$0.file])\($0.rank + 1)" }
+        }
+        XCTAssertEqual(turn("e2", "f7"), "h5")
+        XCTAssertEqual(turn("f7", "e2"), "h5")
+        XCTAssertEqual(turn("b1", "b3"), "a2")
+        XCTAssertEqual(turn("d1", "e8"), "h5")
+        XCTAssertEqual(turn("d1", "e8", blocked: ["g4"]), "a4")
+        XCTAssertNil(turn("c1", "e3"))
+        // Shortest bounce: 0.185 s for the plain move plus 0.15 s.
+        XCTAssertLessThanOrEqual(RicochetEffects.lands, 0.335)
     }
 
     func testFreezeText() {

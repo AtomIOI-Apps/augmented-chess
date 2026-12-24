@@ -36,22 +36,47 @@ public final class EffectDirector {
     private var watchdog: Task<Void, Never>?
     /// The draft panel still covers the board.
     var held = false
+    private let memory: EffectMemory
+    /// What the setting, the battery, the phone's temperature and Reduce Motion allow now. A change
+    /// during a clip counts from the next one.
+    public var level: EffectLevel {
+        didSet { if level != oldValue, applyLevel() { drawFrame() } }
+    }
     /// Shows one exact moment instead of the match.
     public var frozen: EffectFreeze?
 
-    public init(host: any EffectHost, calm: Bool = false, reduceMotion: Bool = false,
-                cards: [AugmentID: CardEffects] = EffectRegistry.cards) {
+    public init(host: any EffectHost, level: EffectLevel = .full, reduceMotion: Bool = false,
+                memory: EffectMemory = EffectMemory(), cards: [AugmentID: CardEffects] = EffectRegistry.cards) {
         self.host = host
-        timeline = EffectTimeline(calm: calm, reduceMotion: reduceMotion, cards: cards)
+        self.memory = memory
+        self.level = reduceMotion ? .still : level
+        timeline = EffectTimeline(calm: self.level == .calm, reduceMotion: self.level == .still, cards: cards)
     }
 
     // MARK: Policy
 
     /// The one place that decides which cues play and how. Every new cue passes here once.
-    /// Still to come here: the Full / Calm setting, low power and heat, and full-length first use with
-    /// shorter repeats. Until then every cue plays in full.
+    /// The first use of a card by each player plays in full, every later one as its echo. Picks and
+    /// the rare moments (a broken shield, the sixth check) are always full.
     private func admit(_ cues: [EffectCue]) -> [EffectCue] {
-        cues.filter { timeline.clip(for: $0) != nil }
+        let uses = cues.filter { $0.moment == .use }.map { EffectMemory.Use(card: $0.card, owner: $0.owner) }
+        let repeats = memory.repeats(in: uses)
+        return cues.compactMap { cue in
+            var short = cue
+            short.moment = .echo
+            if cue.moment == .use, repeats.contains(EffectMemory.Use(card: cue.card, owner: cue.owner)),
+               timeline.clip(for: short) != nil { return short }
+            return timeline.clip(for: cue) == nil ? nil : cue
+        }
+    }
+
+    /// Never while a clip runs: a piece in the air keeps its way.
+    @discardableResult
+    private func applyLevel() -> Bool {
+        let now = memory.isRough ? min(level, .calm) : level
+        guard !timeline.isRunning, timeline.calm != (now == .calm) || timeline.reduceMotion != (now == .still) else { return false }
+        (timeline.calm, timeline.reduceMotion) = (now == .calm, now == .still)
+        return true
     }
 
     public var isRunning: Bool { timeline.isRunning }
@@ -59,13 +84,16 @@ public final class EffectDirector {
     // MARK: The board's calls, in the order of a move
 
     /// A new snapshot, before the board touches its pieces.
-    public func update(match: UUID, batch: MoveAnimationBatch, projection: MatchProjection, held: Bool) {
+    /// `lasting` names the match across a rejoin.
+    public func update(match: UUID, lasting: UUID? = nil, batch: MoveAnimationBatch, projection: MatchProjection, held: Bool) {
         // An open draft holds everything back, whatever the panel does.
         self.held = held || projection.draft != nil
+        memory.enter(lasting ?? match)
         if batch.sequence != sequence {
             sequence = batch.sequence
             end()
         }
+        applyLevel()
         switch tracker.update(match: match, batch: batch, projection: projection) {
         case .none: break
         case .adopt: end()
@@ -191,7 +219,9 @@ public final class EffectDirector {
 
     public func tick(_ seconds: Double) {
         clock += min(max(seconds, 0), 0.1)
+        if level == .full { memory.frame(seconds, running: timeline.isRunning) }
         _ = timeline.prune(clock)
+        applyLevel()
         drawFrame()
     }
 

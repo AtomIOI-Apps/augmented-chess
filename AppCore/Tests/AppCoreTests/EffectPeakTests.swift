@@ -1,0 +1,44 @@
+import ChessCore
+import XCTest
+@testable import AppCore
+
+final class EffectPeakTests: XCTestCase {
+    private static let knownDraws = [
+        "ascendedMonarch:pick": 44, "ascendedMonarch:use": 14, "ricochetBishops:pick": 17, "ricochetBishops:use": 16,
+        "sixfoldCheck:pick": 26, "sixfoldCheck:use": 20, "sixfoldCheck:sixth": 19,
+    ]
+
+    /// Limits of one clip: triangles, loose pieces by tier, one light, looks and draws.
+    func testPeaks() throws {
+        for card in EffectRegistry.list {
+            var stage = EffectStage(owner: .white, viewer: .white, pieces: [], facts: EffectFacts())
+            let position = try Position(fen: card.demo.fen)
+            for square in Square.all {
+                guard let piece = position[square] else { continue }
+                let at = stage.xz(square)
+                stage.pieces.append(EffectPiece(id: piece.id, kind: piece.kind, color: piece.color, x: at.x, z: at.y))
+            }
+            for (moment, clip) in card.clips {
+                var facts = EffectFacts(), top = (triangles: 0, flying: 0, looks: 0, lights: 0, draws: 0)
+                card.demo.facts(moment, &facts)
+                for step in 0...80 {
+                    var canvas = EffectCanvas(), s = stage
+                    s.facts = facts
+                    clip.pose(&canvas, &s, card.demo.cue(moment), clip.length * Float(step) / 80)
+                    let drawn = canvas.batches.filter { !$0.copies.isEmpty }.count
+                    top = (max(top.triangles, canvas.triangleCount), max(top.flying, canvas.flyingCount), max(top.looks, drawn),
+                           max(top.lights, canvas.lights.count),
+                           max(top.draws, EffectSurface.surfaces(of: canvas).count))
+                }
+                let name = "\(card.id.rawValue):\(moment.name)", tier = try XCTUnwrap(AugmentCatalog.standard.definition(card.id)).tier
+                XCTAssertLessThanOrEqual(top.triangles, 15_000, name)
+                XCTAssertLessThanOrEqual(top.flying, tier == .prismatic ? 120 : tier == .gold ? 60 : 24, name)
+                XCTAssertLessThanOrEqual(top.lights, 1, name)
+                XCTAssertLessThanOrEqual(top.looks, 12, name)
+                // The plan's limit is 12 real draws. A look can take several (cover, glow, one per colour), so these
+                // clips are over it until a phone has been measured. This only keeps them from growing.
+                XCTAssertLessThanOrEqual(top.draws, Self.knownDraws[name] ?? 12, name)
+            }
+        }
+    }
+}

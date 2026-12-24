@@ -27,6 +27,9 @@ public enum EffectRegistry {
         QuickCastlingEffects.card,
         ReinforcementsEffects.card,
         TwinStepEffects.card,
+        MajestyEffects.card,
+        RicochetEffects.card,
+        SixfoldEffects.card,
     ]
 
     /// False when the layer draws its own sign for everything this square's plain halo stands for.

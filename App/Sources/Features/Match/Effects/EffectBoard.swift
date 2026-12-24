@@ -29,13 +29,14 @@ final class EffectBoard: EffectHost {
     private let layer = EffectLayer()
     private let intensities: [Float]
     private let reduceMotion: Bool
-    private(set) lazy var director = EffectDirector(host: self, reduceMotion: reduceMotion)
+    private(set) lazy var director = EffectDirector(host: self, reduceMotion: reduceMotion, memory: .shared)
     private var known: [PieceID: Piece] = [:]
     private var glowing: Set<PieceID> = []
     private var touched: Set<PieceID> = []
     private var openTiles: Set<Square> = []
     private var shownMood = EffectMood()
     private var frames: (any Cancellable)?
+    private var watches: [AnyCancellable] = []
     private static let halfTurn = simd_quatf(angle: .pi, axis: [0, 1, 0])
 
     init(access: EffectBoardAccess, reduceMotion: Bool) {
@@ -48,6 +49,12 @@ final class EffectBoard: EffectHost {
     func start() {
         access.boardRoot.addChild(layer.root)
         if let snapshot = access.snapshot() { update(snapshot) }
+        readLevel()
+        for name in [Notification.Name.NSProcessInfoPowerStateDidChange, ProcessInfo.thermalStateDidChangeNotification] {
+            watches.append(NotificationCenter.default.publisher(for: name).receive(on: DispatchQueue.main).sink { [weak self] _ in
+                self?.readLevel()
+            })
+        }
         Task { [weak self] in
             await self?.layer.prepare()
             self?.director.settled(moving: false)
@@ -60,7 +67,23 @@ final class EffectBoard: EffectHost {
             if let piece = view.piece { known[piece.id] = piece }
         }
         director.frozen = snapshot.moment
-        director.update(match: snapshot.matchID, batch: snapshot.batch, projection: snapshot.projection, held: snapshot.effectsHeld)
+        readLevel()
+        director.update(match: snapshot.matchID, lasting: snapshot.lastingID, batch: snapshot.batch,
+                        projection: snapshot.projection, held: snapshot.effectsHeld)
+    }
+
+    /// Setting, battery and temperature: read with every snapshot and when the system reports a change.
+    private func readLevel() {
+        let phone = ProcessInfo.processInfo
+        let heat: EffectHeat = switch phone.thermalState {
+        case .nominal: .nominal
+        case .fair: .fair
+        case .serious: .serious
+        case .critical: .critical
+        @unknown default: .serious
+        }
+        director.level = EffectLevel.of(setting: access.snapshot()?.effectSetting ?? .full, lowPower: phone.isLowPowerModeEnabled,
+                                        heat: heat, reduceMotion: reduceMotion)
     }
 
     private var isBlack: Bool { access.snapshot()?.viewer == .black }
