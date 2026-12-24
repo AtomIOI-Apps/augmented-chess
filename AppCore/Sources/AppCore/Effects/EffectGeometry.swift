@@ -71,18 +71,33 @@ public struct EffectSurface: Sendable {
                         return SIMD2((column + u) / 4, 1 - (row + 1 - v) / 8)
                     }
                 }
+            case .beam where s.wheel != nil:
+                // Flat rays, each in the colour of its direction, all in one draw. The ramp mirrors itself: soft on both sides.
+                var rays = EffectSurface(look: .rainbow, tint: .one, opacity: alpha, additive: true)
+                rays.buildWheel(batch.mesh, batch.copies, eye: canvas.eye, around: s.wheel ?? .zero, hue: s.hue) { _, _, uv in
+                    Fx.clamp(uv.x, 0.01, 0.99)
+                }
+                result.append(rays)
             case .beam:
                 paint(.beam, tint: s.color, alpha: alpha, add: s.add, batch.mesh, batch.copies, eye: canvas.eye, into: &result) { p, n, uv in
                     let facing = abs(Fx.dot(n, Fx.normal(canvas.eye - p)))
                     return SIMD2(Fx.clamp(facing, 0.01, 0.99), ramp(1 - uv.y))
                 }
             case .glass:
-                var body = EffectSurface(look: .glass, tint: s.color, opacity: alpha)
+                var body = EffectSurface(look: .glass, tint: s.color, opacity: s.wheel == nil ? alpha : alpha * 0.45)
                 body.build(batch.mesh, batch.copies, eye: canvas.eye) { p, n, _ in
                     let g = Glass(p, n, eye: canvas.eye)
                     return SIMD2(s.sparkle ? Fx.clamp(g.glint, 0.01, 0.99) : 0.01, ramp(g.edge))
                 }
                 result.append(body)
+                if let wheel = s.wheel {
+                    // Pale glass with colour laid over it, so any number of petals stays one draw.
+                    var tinted = EffectSurface(look: .rainbow, tint: .one, opacity: alpha)
+                    tinted.buildWheel(batch.mesh, batch.copies, eye: canvas.eye, around: wheel, hue: s.hue) { p, n, _ in
+                        ramp(0.30 + 0.62 * Glass(p, n, eye: canvas.eye).edge)
+                    }
+                    result.append(tinted)
+                }
                 guard s.rim > 0 else { continue }
                 var rim = EffectSurface(look: .rainbow, tint: .one, opacity: min(1, alpha * s.rim), additive: true)
                 rim.build(batch.mesh, batch.copies, eye: canvas.eye) { p, n, _ in
@@ -133,6 +148,26 @@ public struct EffectSurface: Sendable {
             edge = Fx.power(Fx.clamp(1 - d), 1.6)
             let r = n * (2 * d) - v
             glint = Fx.io(Fx.seg(Fx.dot(r, Self.sun), 0.84, 0.95)) + 0.55 * Fx.io(Fx.seg(Fx.dot(r, Self.sky), 0.82, 0.92))
+        }
+    }
+
+    /// Colours by direction around a point, per copy, so that no copy crosses the seam of the wheel.
+    private mutating func buildWheel(_ mesh: EffectMesh, _ copies: [EffectPlace], eye: SIMD3<Float>, around wheel: SIMD2<Float>, hue: Float,
+                                     strength: (SIMD3<Float>, SIMD3<Float>, SIMD2<Float>) -> Float) {
+        let points = EffectGeometry.of(mesh).positions, middle = points.reduce(.zero, +) / Float(max(points.count, 1))
+        (low, high) = (SIMD3(repeating: .infinity), SIMD3(repeating: -.infinity))
+        for copy in copies {
+            let c = copy.basis(middle) + copy.at, x = c.x - wheel.x, z = c.z - wheel.y
+            let own = Fx.angle(z, x) / Fx.tau
+            var one = self
+            one.build(mesh, [copy], eye: eye) { p, n, uv in
+                let px = p.x - wheel.x, pz = p.z - wheel.y
+                let off = Fx.angle(x * pz - z * px, x * px + z * pz) / Fx.tau
+                let turns = own + Fx.clamp(off, -0.12, 0.12) + hue.truncatingRemainder(dividingBy: 1)
+                return SIMD2(Fx.clamp((turns + 3.5) / 8), strength(p, n, uv))
+            }
+            vertices += one.vertices
+            (low, high) = (pointwiseMin(low, one.low), pointwiseMax(high, one.high))
         }
     }
 
