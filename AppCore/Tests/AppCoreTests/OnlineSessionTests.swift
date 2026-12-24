@@ -302,7 +302,6 @@ final class OnlineMatchTests: XCTestCase {
         c.tapSquare(.named("e5"))
         h.referee.run()
         XCTAssertEqual(c.state, h.state)
-        XCTAssertNil(c.passAndPlayCurtainFor)
         host.resign()
         h.referee.run()
         XCTAssertEqual(c.matchResult, .win)

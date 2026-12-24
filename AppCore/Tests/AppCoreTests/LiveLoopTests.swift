@@ -78,7 +78,6 @@ final class LiveLoopTests: XCTestCase {
         c.tapSquare(Square("e4")!)
         XCTAssertFalse(c.needsBotAction)
         XCTAssertEqual(c.state.sideToMove, .black)
-        XCTAssertNil(c.passAndPlayCurtainFor)              // D10: no curtain on plain move handoffs by default
         XCTAssertTrue(c.isHumanTurn)
         XCTAssertEqual(c.bottomColor, .black)
     }

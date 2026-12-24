@@ -119,31 +119,24 @@ final class MatchControllerClockTests: XCTestCase {
 
 @MainActor
 final class MatchControllerPassAndPlayTests: XCTestCase {
-    func testCurtainAppearsAfterEveryHandoff() {
-        let c = duel(settings: settings(curtain: true))
+    func testSamePhoneTurnPassesWithNoBlockedInput() {
+        let c = duel()
         XCTAssertTrue(c.isPassAndPlay)
-        XCTAssertNil(c.passAndPlayCurtainFor)
         XCTAssertTrue(c.isHumanTurn)
 
         tapMove(c, "e2", "e4")
-        XCTAssertEqual(c.passAndPlayCurtainFor, .black)
-        XCTAssertFalse(c.isHumanTurn)
-        c.tapSquare(.named("e7"))
-        XCTAssertNil(c.selectedSquare, "taps are ignored behind the curtain")
-        XCTAssertFalse(c.needsBotAction)
-
-        c.revealCurtain()
-        XCTAssertNil(c.passAndPlayCurtainFor)
+        XCTAssertEqual(c.activeHumanColor, .black)
         XCTAssertTrue(c.isHumanTurn)
-        tapMove(c, "e7", "e5")
-        XCTAssertEqual(c.passAndPlayCurtainFor, .white)
-        c.revealCurtain()
-        c.revealCurtain()                                // idempotent
-        XCTAssertNil(c.passAndPlayCurtainFor)
+        XCTAssertFalse(c.needsBotAction)
+        c.tapSquare(.named("e7"))
+        XCTAssertEqual(c.selectedSquare, .named("e7"), "the next player can tap straight away")
+        c.tapSquare(.named("e5"))
+        XCTAssertEqual(c.activeHumanColor, .white)
+        XCTAssertTrue(c.isHumanTurn)
     }
 
     func testBoardTurnsToTheActivePlayer() {
-        let c = duel(settings: settings(curtain: true, turn: true))
+        let c = duel(settings: settings(turn: true))
         XCTAssertEqual(c.viewerColor, .white)
         XCTAssertEqual(c.bottomColor, .white)
         XCTAssertEqual(c.topColor, .black)
@@ -156,55 +149,26 @@ final class MatchControllerPassAndPlayTests: XCTestCase {
     }
 
     func testBoardStaysPutWhenTurningIsDisabled() {
-        let c = duel(settings: settings(curtain: true, turn: false))
+        let c = duel(settings: settings(turn: false))
         tapMove(c, "e2", "e4")
         XCTAssertEqual(c.activeHumanColor, .black)
         XCTAssertEqual(c.viewerColor, .white)
         XCTAssertEqual(c.bottomColor, .white)
-        c.updateSettings(settings(curtain: true, turn: true))
+        c.updateSettings(settings(turn: true))
         XCTAssertEqual(c.viewerColor, .black)
         XCTAssertEqual(c.projection.viewer, .black)
     }
 
-    func testNoCurtainWhenDisabled() {
-        let c = duel(settings: settings(curtain: false))
-        tapMove(c, "e2", "e4")
-        XCTAssertNil(c.passAndPlayCurtainFor)
-        XCTAssertTrue(c.isHumanTurn)
-        XCTAssertEqual(c.activeHumanColor, .black)
-    }
-
-    func testDisablingCurtainRemovesIt() {
-        let c = duel(settings: settings(curtain: true))
-        tapMove(c, "e2", "e4")
-        XCTAssertNotNil(c.passAndPlayCurtainFor)
-        c.updateSettings(settings(curtain: false))
-        XCTAssertNil(c.passAndPlayCurtainFor)
-        XCTAssertTrue(c.isHumanTurn)
-    }
-
-    func testNoCurtainVersusBot() {
-        let c = vsBot(settings: settings(curtain: true))
-        tapMove(c, "e2", "e4")
-        XCTAssertNil(c.passAndPlayCurtainFor)
-        c.performBotActionIfNeeded()
-        XCTAssertNil(c.passAndPlayCurtainFor)
-    }
-
-    func testNoCurtainAfterGameEnds() {
-        let c = duel(fen: kingCaptureFEN, settings: settings(curtain: true))
+    func testSamePhoneKingCaptureEndsTheMatch() {
+        let c = duel(fen: kingCaptureFEN)
         tapMove(c, "e2", "e8")
         XCTAssertTrue(c.isFinished)
-        XCTAssertNil(c.passAndPlayCurtainFor)
         XCTAssertEqual(c.winnerColor, .white)
     }
 
-    func testClockPausesBehindTheCurtain() {
-        let c = duel(time: .bullet1, settings: settings(curtain: true))
+    func testNextPlayersClockRunsAtOnce() {
+        let c = duel(time: .bullet1)
         tapMove(c, "e2", "e4")
-        c.tick(elapsedMs: 30_000)
-        XCTAssertEqual(c.liveClockMs(for: .black), 60_000)
-        c.revealCurtain()
         c.tick(elapsedMs: 5_000)
         XCTAssertEqual(c.liveClockMs(for: .black), 55_000)
     }

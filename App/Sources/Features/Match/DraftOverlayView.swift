@@ -8,6 +8,8 @@ import ChessCore
 struct DraftLinger: Equatable {
     var view: DraftView
     var pick: AugmentID
+    /// Who picked. In Same phone the next player is already active while the card flies.
+    var picker: PlayerColor
     var flying = false
 }
 
@@ -22,9 +24,20 @@ struct DraftOverlayView: View {
     @State private var pickTick = 0
     @State private var flips: [Int: Double] = [:]
     @State private var detail: AugmentInfo?
-    @State private var cardsIn = false
+    /// Whose cards have been dealt in, and whose may be tapped (Same phone).
+    @State private var dealtFor: PlayerColor?
+    @State private var armedFor: PlayerColor?
     @Environment(\.sound) private var sound
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    /// Same phone: how long freshly dealt cards ignore taps, so a tap meant for the last
+    /// player's move or pick can't choose for the next one.
+    private static let armDelay = Duration.milliseconds(400)
+
+    /// Whose cards are on screen. In Same phone this changes while the overlay stays up.
+    private var picker: PlayerColor { linger?.picker ?? controller.activeHumanColor }
+    private var cardsIn: Bool { dealtFor == picker }
+    private var armed: Bool { !controller.isPassAndPlay || armedFor == picker }
 
     var body: some View {
         ZStack {
@@ -37,18 +50,14 @@ struct DraftOverlayView: View {
             if let draft = linger?.view ?? controller.draftOnScreen {
                 content(draft)
                     .padding(.horizontal, 18)
-            }
-        }
-        .onAppear {
-            withAnimation(reduceMotion ? Motion.fade : Motion.pop) { cardsIn = true }
-            // One rising reveal per card, in step with the flip-in stagger.
-            let count = controller.activeDraftView?.offers.count ?? 0
-            sound?.schedule((0..<count).map {
-                TimedCue(cue: .draftReveal, delay: 0.08 + Double($0) * 0.08, pitch: 1 + Float($0) * 0.06)
-            }, gain: 0.8)
-            // One chord as the first Prismatic card turns to the front.
-            if let slot = controller.activeDraftView?.offers.first(where: { $0.definition.tier == .prismatic })?.slot {
-                sound?.schedule([TimedCue(cue: .promote, delay: flourishDelay(slot: slot))], gain: 0.7)
+                    .onAppear { deal() }
+                    .task {
+                        try? await Task.sleep(for: Self.armDelay)
+                        guard !Task.isCancelled else { return }
+                        armedFor = picker
+                    }
+                    // A new picker gets a new set of cards, dealt in like the first.
+                    .id(picker)
             }
         }
         .accessibilityElement(children: .contain)
@@ -57,6 +66,19 @@ struct DraftOverlayView: View {
         .sheet(item: $detail) { info in
             AugmentDetailSheet(info: info)
                 .preferredColorScheme(.light)
+        }
+    }
+
+    private func deal() {
+        withAnimation(reduceMotion ? Motion.fade : Motion.pop) { dealtFor = picker }
+        // One rising reveal per card, in step with the flip-in stagger.
+        let count = controller.activeDraftView?.offers.count ?? 0
+        sound?.schedule((0..<count).map {
+            TimedCue(cue: .draftReveal, delay: 0.08 + Double($0) * 0.08, pitch: 1 + Float($0) * 0.06)
+        }, gain: 0.8)
+        // One chord as the first Prismatic card turns to the front.
+        if let slot = controller.activeDraftView?.offers.first(where: { $0.definition.tier == .prismatic })?.slot {
+            sound?.schedule([TimedCue(cue: .promote, delay: flourishDelay(slot: slot))], gain: 0.7)
         }
     }
 
@@ -83,6 +105,7 @@ struct DraftOverlayView: View {
                     .frame(maxWidth: draft.offers.count == 1 ? 220 : .infinity)
                 }
             }
+            .allowsHitTesting(armed)
             footer(draft)
         }
         .padding(18)
@@ -92,17 +115,30 @@ struct DraftOverlayView: View {
 
     private func header(_ draft: DraftView) -> some View {
         VStack(spacing: 8) {
-            Text("Stage \(draft.stage + 1) Draft")
+            Text(title(draft))
                 .font(.system(size: 22, weight: .semibold, design: .serif))
                 .foregroundStyle(Palette.titleInk)
+                .lineLimit(1)
+                .minimumScaleFactor(0.6)
+                .accessibilityIdentifier("draftTitle")
             HStack(spacing: 8) {
                 TierGem(tier: draft.tier, size: 16)
                 TierBadge(tier: draft.tier)
             }
-            Text(draft.locked ? "Augment locked in" : "Choose one augment")
+            Text(subtitle(draft))
                 .font(.system(size: 13, weight: .medium))
                 .foregroundStyle(Palette.ink3)
         }
+    }
+
+    /// Both players see the same screen in Same phone, so the title says whose pick it is.
+    private func title(_ draft: DraftView) -> String {
+        controller.isPassAndPlay ? "\(controller.playerName(for: picker))'s Pick" : "Stage \(draft.stage + 1) Draft"
+    }
+
+    private func subtitle(_ draft: DraftView) -> String {
+        let line = draft.locked ? "Augment locked in" : "Choose one augment"
+        return controller.isPassAndPlay ? "Stage \(draft.stage + 1) Draft · \(line)" : line
     }
 
     private func countdown(_ draft: DraftView) -> some View {
@@ -234,7 +270,7 @@ struct DraftOverlayView: View {
         // Linger: the pick pops with a gold glow while the others fall away, then it flies to the HUD slots.
         .shadow(color: Palette.goldLight.opacity(lingering && picked && !flying ? 0.9 : 0), radius: 22)
         .scaleEffect(picked ? (flying ? 0.2 : (lingering ? 1.08 : 1.04)) : 1)
-        .offset(y: picked ? (flying ? 460 : -10) : (lingering && !reduceMotion ? 90 : 0))
+        .offset(y: picked ? (flying ? flight : -10) : (lingering && !reduceMotion ? 90 : 0))
         .opacity((lingering && !picked) || flying ? 0 : (dimmed ? 0.45 : 1))
         .rotation3DEffect(.degrees(flips[offer.slot] ?? 0), axis: (x: 0, y: 1, z: 0), perspective: 0.6)
         .animation(.spring(response: 0.32, dampingFraction: 0.72), value: picked)
@@ -246,6 +282,10 @@ struct DraftOverlayView: View {
         .opacity(cardsIn ? 1 : 0)
         .animation(reduceMotion ? Motion.fade : Motion.pop.delay(0.06 + Double(offer.slot) * 0.08), value: cardsIn)
     }
+
+    /// How far the picked card flies: down to your slots, or up when the board has already
+    /// turned the picker's HUD to the top (Same phone).
+    private var flight: CGFloat { linger?.picker == controller.topColor ? -460 : 460 }
 
     /// When the staggered flip-in of a card is done.
     private func flourishDelay(slot: Int) -> Double { 0.36 + Double(slot) * 0.08 }

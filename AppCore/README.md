@@ -10,7 +10,7 @@ swift test --package-path AppCore      # Swift 6.4 tested
 
 | File | What |
 |---|---|
-| `MatchController.swift` | `@MainActor @Observable` live match. It owns the `MatchState`, turns taps into actions, runs drafts, clocks, bot turns, pass-and-play handoffs, promotion and confirm-move flows, resign and draw, and records the result. |
+| `MatchController.swift` | `@MainActor @Observable` live match. It owns the `MatchState`, turns taps into actions, runs drafts, clocks, bot turns, promotion and confirm-move flows, resign and draw, and records the result. |
 | `BotPlayer.swift` | Tiered search with augment-aware evaluation. `BotPlayer(strength:engine:)` (strength is clamped to 1…5) or `BotPlayer(profile:)`, then `chooseAction(in:for:salt:)`. |
 | `Bots.swift` | `BotProfile` and the `BotRoster` ladder (name, rating, level, strength, persona, portrait, hue). |
 | `Models.swift` | `GameMode`, `MatchResult`, `EndReason`, `TimeControl`, `DraftStyle` (+ `draftConfig`), `MatchSetup` (+ `augmentsEnabled`, `effectiveDraftConfig`, `rematch`, `.uiTest`), `MatchRecord`, `BoardView`, `GameSettings`, `PlayerProfile`, `BoardTheme`, `PieceTheme`. |
@@ -37,7 +37,6 @@ let controller = MatchController(setup: setup, settings: store.profile.settings)
 controller.projection            // board squares, overlays, HUDs (ChessCore MatchProjection)
 controller.moveHints             // legal targets for the selected piece
 controller.activeDraftView       // non-nil → show the draft overlay
-controller.passAndPlayCurtainFor // non-nil → hide the board, "Pass to …"
 controller.animationBatch        // new `sequence` → animate its StepEvents
 controller.isFinished            // → result screen
 
@@ -45,7 +44,7 @@ controller.isFinished            // → result screen
 controller.tapSquare(square)
 controller.pickDraft(slot: 0); controller.rerollDraft(slot: 0)
 controller.choosePromotion(.queen); controller.confirmPendingMove()
-controller.activateAbility(ability); controller.revealCurtain()
+controller.activateAbility(ability)
 controller.resign(); controller.agreeDraw()
 
 // Host loop (about every 100 ms):

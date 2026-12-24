@@ -139,4 +139,61 @@ final class OnlineEntryUITests: XCTestCase {
         while !draft.exists && !menu.exists && Date() < deadline { _ = menu.waitForExistence(timeout: 0.5) }
         XCTAssertTrue(draft.exists || menu.exists, "the pass and play match opens")
     }
+
+    /// Both players draft on one screen, then each moves once. Nothing covers the board in between.
+    func testSamePhoneDraftAndFirstMovesHaveNoHandOff() {
+        launch()
+        chooseOnline()
+        app.buttons["seg-Same phone"].tap()
+        let start = app.buttons["playButton"]
+        appears(start)
+        start.tap()
+        let title = app.staticTexts["draftTitle"].firstMatch
+        let card = app.buttons["draftCard-0"].firstMatch
+        let curtain = app.descendants(matching: .any)["curtain"].firstMatch
+        appears(card)
+        wait(for: app.descendants(matching: .any)["matchIntro"].firstMatch, "exists == false")
+        Thread.sleep(forTimeInterval: 1)
+        let first = title.label
+
+        // The second tap of a double tap must not pick for the other player.
+        card.doubleTap()
+        wait(for: title, "label == 'Player 2\\'s Pick'")
+        XCTAssertNotEqual(first, title.label)
+        Thread.sleep(forTimeInterval: 1.5)
+        XCTAssertEqual(title.label, "Player 2's Pick", "the second player still has to choose")
+        XCTAssertFalse(curtain.exists)
+        shot("122-same-phone-second-draft")
+
+        card.tap()
+        wait(for: app.descendants(matching: .any)["draftOverlay"].firstMatch, "exists == false")
+        Thread.sleep(forTimeInterval: 1.5)
+        move((4, 1), (4, 3), flipped: false)
+        Thread.sleep(forTimeInterval: 1.5)
+        XCTAssertFalse(curtain.exists)
+        shot("123-same-phone-first-move")
+
+        // The board has turned to Black.
+        move((4, 6), (4, 4), flipped: true)
+        wait(for: app.descendants(matching: .any)["turnPill"].firstMatch, "label BEGINSWITH 'Turn 2'")
+        XCTAssertFalse(curtain.exists)
+    }
+
+    private func wait(for element: XCUIElement, _ format: String, file: StaticString = #filePath, line: UInt = #line) {
+        let met = XCTNSPredicateExpectation(predicate: NSPredicate(format: format), object: element)
+        XCTAssertEqual(XCTWaiter().wait(for: [met], timeout: 30), .completed, "\(element) \(format)",
+                       file: file, line: line)
+    }
+
+    private func move(_ from: (Int, Int), _ to: (Int, Int), flipped: Bool) {
+        let board = app.descendants(matching: .any)["board3D"].firstMatch
+        appears(board)
+        for (file, rank) in [from, to] {
+            let at = GardenSeat.squareCentre(file: file, rank: rank, flipped: flipped)
+            guard let p = GardenSeat.screenPoint(boardX: at.x, boardZ: at.z, size: board.frame.size) else {
+                return XCTFail("no screen point for \(file) \(rank)")
+            }
+            board.coordinate(withNormalizedOffset: CGVector(dx: p.x, dy: p.y)).tap()
+        }
+    }
 }

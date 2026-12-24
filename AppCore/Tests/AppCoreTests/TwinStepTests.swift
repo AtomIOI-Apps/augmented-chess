@@ -131,15 +131,13 @@ final class TwinStepInputTests: XCTestCase {
         XCTAssertEqual(c.lastStepEvents.count, 2)
     }
 
-    func testPassAndPlayBothSidesAndCurtain() {
-        let c = duel(settings: settings(curtain: true))
+    func testPassAndPlayBothSides() {
+        let c = duel()
         arm(c, [.white, .black])
         c.beginTwinStep()
         tapMove(c, "e2", "e4")
         tapMove(c, "d2", "d4")
         XCTAssertNil(c.twinStep)
-        XCTAssertFalse(c.twinStepAvailable, "curtain up")
-        c.revealCurtain()
         XCTAssertTrue(c.twinStepAvailable)
         c.beginTwinStep()
         tapMove(c, "e7", "e5")

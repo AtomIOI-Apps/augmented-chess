@@ -88,7 +88,6 @@ final class MatchControllerPlayTests: XCTestCase {
         XCTAssertTrue(c.needsBotAction)
         c.tapSquare(.named("e7"))
         XCTAssertNil(c.selectedSquare, "not the human's turn")
-        XCTAssertNil(c.passAndPlayCurtainFor, "no curtain against a bot")
 
         XCTAssertTrue(c.performBotActionIfNeeded())
         XCTAssertEqual(c.moveSequence, 2)

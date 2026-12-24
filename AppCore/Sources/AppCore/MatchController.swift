@@ -82,7 +82,7 @@ public struct BotSearchRequest: Sendable {
 }
 
 /// Owns one live match: the engine state, the human's input (tap-tap moves, promotion,
-/// confirm-move, draft picks), the bot opponent, clocks, the pass-and-play curtain and
+/// confirm-move, draft picks), the bot opponent, clocks, and
 /// recording the result. UI-free so it is fully testable on Linux.
 @MainActor
 @Observable
@@ -121,7 +121,6 @@ public final class MatchController {
     // MARK: Flow
 
     public private(set) var botThinking: Bool = false
-    public private(set) var passAndPlayCurtainFor: PlayerColor?
     public internal(set) var manualOutcome: ManualOutcome?
     public private(set) var recordedMatch: MatchRecord?
     /// Set when the human's draft timer expires and auto-picks an augment; cleared on manual draft input.
@@ -184,7 +183,7 @@ public final class MatchController {
             preconditionFailure("ChessEngine.newMatch failed for every fallback config")
         }
         state = initial
-        // White always starts: in a duel she already holds the device, so no curtain yet.
+        // White always starts.
         let viewer: PlayerColor = setup.opponentKind == .samePhone ? .white : setup.humanColor
         projection = engine.projection(initial, viewer: viewer)
     }
@@ -216,7 +215,7 @@ public final class MatchController {
     public var topColor: PlayerColor { viewerColor.opponent }
 
     public var isHumanTurn: Bool {
-        !isFinished && passAndPlayCurtainFor == nil && state.phase == .play && !isRemoteInputLocked
+        !isFinished && state.phase == .play && !isRemoteInputLocked
             && (isPassAndPlay || state.sideToMove == setup.humanColor)
     }
 
@@ -226,7 +225,7 @@ public final class MatchController {
 
     /// The draft the active human can still act on (nil once locked, hidden or finished).
     public var activeDraftView: DraftView? {
-        guard !isFinished, projection.phase == .draft, passAndPlayCurtainFor == nil,
+        guard !isFinished, projection.phase == .draft,
               let draft = projection.draft, !draft.locked else { return nil }
         return draft
     }
@@ -291,7 +290,7 @@ public final class MatchController {
     /// this turn; nil for untimed matches.
     public func liveClockMs(for color: PlayerColor) -> Int? {
         guard let base = state[player: color].clockMs else { return nil }
-        guard state.phase == .play, !isFinished, passAndPlayCurtainFor == nil,
+        guard state.phase == .play, !isFinished,
               state.sideToMove == color else { return base }
         return max(0, base - turnElapsedMs)
     }
@@ -308,7 +307,6 @@ public final class MatchController {
     public func updateSettings(_ newSettings: GameSettings) {
         settings = newSettings
         if !newSettings.confirmMoves { pendingConfirmMove = nil }
-        if !newSettings.passAndPlayCurtain, !hasPrivateDraftPick { passAndPlayCurtainFor = nil }
         refreshProjection()
     }
 
@@ -433,40 +431,12 @@ public final class MatchController {
     }
 
     private func humanDraftAction(_ action: Action) {
-        guard !isFinished, passAndPlayCurtainFor == nil, state.draft != nil else { return }
+        guard !isFinished, state.draft != nil else { return }
         if remote != nil { return submit(action) }
         let mover = activeHumanColor
         guard apply(action, by: mover, elapsedMs: draftElapsedMs) else { return }
         draftElapsedMs = 0
         refreshProjection()
-        handOffIfNeeded(from: mover)
-    }
-
-    // MARK: - Pass and play
-
-    /// The next player confirmed they hold the device.
-    public func revealCurtain() {
-        guard passAndPlayCurtainFor != nil else { return }
-        passAndPlayCurtainFor = nil
-        refreshProjection()
-    }
-
-    /// Pass-and-play handoff. The board is public in chess, so the curtain only hides it when
-    /// the next player has a private draft pick to make, or when "Hide board between turns"
-    /// (`passAndPlayCurtain`) asks for it on every handoff.
-    private func handOffIfNeeded(from mover: PlayerColor) {
-        guard isPassAndPlay, !isFinished else { return }
-        let next = activeHumanColor
-        if next != mover, settings.passAndPlayCurtain || hasPrivateDraftPick {
-            passAndPlayCurtainFor = next
-        }
-        refreshProjection()
-    }
-
-    /// A draft is open and still needs a hidden pick.
-    private var hasPrivateDraftPick: Bool {
-        if case .draft = state.phase { return state.draft != nil }
-        return false
     }
 
     // MARK: - Clock
@@ -481,7 +451,7 @@ public final class MatchController {
     /// Advances the running clock (play) or the draft timer by `elapsedMs`.
     public func tick(elapsedMs: Int) {
         if remote != nil { return tickRemote(elapsedMs: elapsedMs) }
-        guard elapsedMs > 0, !isPaused, !isFinished, passAndPlayCurtainFor == nil, !botThinking else { return }
+        guard elapsedMs > 0, !isPaused, !isFinished, !botThinking else { return }
         switch state.phase {
         case .play:
             let side = state.sideToMove
@@ -514,7 +484,6 @@ public final class MatchController {
                     turnElapsedMs = 0
                     clearSelection()
                     refreshProjection()
-                    handOffIfNeeded(from: color)
                 }
             }
         case .over:
@@ -594,7 +563,6 @@ public final class MatchController {
 
     private func finishManually() {
         clearSelection()
-        passAndPlayCurtainFor = nil
         botThinking = false
         refreshProjection()
     }
@@ -674,7 +642,6 @@ public final class MatchController {
             return
         }
         refreshProjection()
-        handOffIfNeeded(from: mover)
     }
 
     /// Applies `action` to the engine state. On success resets per-turn timers, clears input
