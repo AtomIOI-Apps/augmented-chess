@@ -73,6 +73,7 @@ extension ChessEngine {
 
     func applyDraftAction(_ action: Action, by color: PlayerColor, elapsedMs: Int, state s: inout MatchState) {
         guard case .draft(var d) = s.phase else { return }
+        s.effects = nil
         d[color].elapsedMs += elapsedMs
         if d[color].elapsedMs > s.rules.draftTimeLimitMs {
             // Acted after the 25 s timer ran out: the timeout auto-pick stands (ruling 16).
@@ -111,10 +112,17 @@ extension ChessEngine {
             DraftRecord(stage: d.stage, tier: d.tier, picks: d.players.map(\.pick), afterTurns: s.turnsTaken))
         s.phase = .play
         s.kingCaptureBanTurns = max(s.kingCaptureBanTurns, s.rules.antiFrustrationPlayerTurns)
+        // `lastEvents` still holds the move that opened the draft, so draft effects are set to step 0.
+        let first = s.lastEffects.count
         for color in PlayerColor.allCases {
-            guard let id = d[color].pick, let b = catalog.behavior(id) else { continue }
-            var rng = DeterministicRNG(seed: s.config.seed, purpose: .augmentAcquire, d.stage, color.rawValue, id.stableHash)
-            b.onAcquire(owner: color, state: &s, rng: &rng)
+            guard let id = d[color].pick else { continue }
+            s.report(.cardAcquired, owner: color, source: id)
+            if let b = catalog.behavior(id) {
+                var rng = DeterministicRNG(
+                    seed: s.config.seed, purpose: .augmentAcquire, d.stage, color.rawValue, id.stableHash)
+                b.onAcquire(owner: color, state: &s, rng: &rng)
+            }
+            for i in first..<s.lastEffects.count { s.effects?[i].step = 0 }
             if s.isOver { return }
         }
         checkStuck(&s)

@@ -150,6 +150,9 @@ public struct MatchState: Hashable, Sendable, Codable {
     public var kingCaptureBanTurns: Int
     /// Steps of the most recent action (UI last-move highlight, shield bounce feedback).
     public var lastEvents: [StepEvent]
+    /// Storage of `lastEffects`. Optional, and nil rather than empty, so that saved rooms without
+    /// the field still decode and equal states stay equal.
+    var effects: [GameEffect]? = nil
     /// Ordered log; `ChessEngine.replay(config:log:)` rebuilds the identical state from it.
     public var log: [LogEntry]
 

@@ -51,11 +51,13 @@ case "fuzz":
     var picked: [String: Int] = [:]
     var shieldBlocks = 0
     var tileTurns = 0
+    var effects: [String: Int] = [:]
     for g in 0..<games {
         let gameSeed = seed &* 1_000_003 &+ UInt64(g)
         let report = RandomGame.play(engine: engine, seed: gameSeed, maxPlies: maxPlies)
         let s = report.state
         shieldBlocks += report.shieldBlocks
+        for (kind, n) in report.effectCounts { effects[kind.rawValue, default: 0] += n }
         tileTurns += s.tiles.filter { $0.kind != .normal }.count
         for v in report.violations where violations.count < 50 { violations.append("game \(g) seed \(gameSeed): \(v)") }
         totalTurns += s.turnsTaken
@@ -96,6 +98,8 @@ case "fuzz":
     for (k, n) in outcomes.sorted(by: { $0.key < $1.key }) { print("  \(k): \(n)") }
     print("actions:")
     for (k, n) in actionKinds.sorted(by: { $0.key < $1.key }) { print("  \(k): \(n)") }
+    print("effects reported:")
+    for (k, n) in effects.sorted(by: { $0.key < $1.key }) { print("  \(k): \(n)") }
     print("augments owned at end:")
     for (k, n) in picked.sorted(by: { $0.key < $1.key }) { print("  \(k): \(n)") }
     if violations.isEmpty {

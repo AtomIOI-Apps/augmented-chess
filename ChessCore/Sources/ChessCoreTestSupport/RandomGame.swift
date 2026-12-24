@@ -6,6 +6,8 @@ public struct RandomGameReport {
     public var state: MatchState
     public var violations: [String]
     public var shieldBlocks: Int
+    /// How often each effect was reported (only counted when `checkInvariants`).
+    public var effectCounts: [GameEffect.Kind: Int] = [:]
 }
 
 public enum RandomGame {
@@ -26,6 +28,7 @@ public enum RandomGame {
             seed: MatchSeed(seed), rules: rules, clock: timed ? ClockConfig(initialMs: 60_000, incrementMs: 1_000) : nil)
         var violations: [String] = []
         var shieldBlocks = 0
+        var effectCounts: [GameEffect.Kind: Int] = [:]
         var s: MatchState
         do {
             s = try engine.newMatch(config)
@@ -45,6 +48,8 @@ public enum RandomGame {
                 violations.append("not over but no actors")
                 break
             }
+            let before = checkInvariants ? BoardPicture(s) : nil
+            var moved = false
             if s.draft != nil, picker.nextInt(below: 40) == 0 {
                 engine.timeout(actor, state: &s)
             } else {
@@ -60,14 +65,25 @@ public enum RandomGame {
                     violations.append("legal action \(action) rejected: \(error)")
                     break
                 }
+                // A flag fall ends the match before the move, leaving the old `lastEvents`.
+                moved = !action.isDraftAction && s.outcome?.reason != .timeout
                 if !action.isDraftAction { shieldBlocks += s.lastEvents.filter(\.shieldAbsorbed).count }
             }
             if checkInvariants {
+                if var picture = before {
+                    picture.repaint(events: moved ? s.lastEvents : [], effects: s.lastEffects, turnsTaken: s.turnsTaken)
+                    if picture != BoardPicture(s) {
+                        violations.append(
+                            "turn \(s.turnsTaken): repaint differs: \(s.lastEvents.map(\.move)) \(s.lastEffects) | \(s.position.fen)")
+                    }
+                    for effect in s.lastEffects { effectCounts[effect.kind, default: 0] += 1 }
+                }
                 for v in engine.invariantViolations(s) {
                     violations.append("turn \(s.turnsTaken): \(v) | \(s.position.fen)")
                 }
             }
         }
-        return RandomGameReport(state: s, violations: violations, shieldBlocks: shieldBlocks)
+        return RandomGameReport(
+            state: s, violations: violations, shieldBlocks: shieldBlocks, effectCounts: effectCounts)
     }
 }

@@ -52,12 +52,23 @@ public struct MoveHint: Hashable, Sendable, Codable {
     }
 }
 
+/// A card's counter as numbers, e.g. 3 of 6 checks.
+public struct HUDProgress: Hashable, Sendable, Codable {
+    public var value: Int
+    public var goal: Int
+    public init(value: Int, goal: Int) {
+        self.value = value
+        self.goal = goal
+    }
+}
+
 public struct AugmentPill: Hashable, Sendable, Codable {
     public var id: AugmentID
     public var name: String
     public var tier: AugmentTier
     public var summary: String
     public var counterText: String?
+    public var progress: HUDProgress?
     public var cooldown: Int
     public var usesRemaining: Int?
 }
@@ -99,6 +110,8 @@ public struct MatchProjection: Hashable, Sendable, Codable {
     public var draft: DraftView?
     public var kingCaptureBlocked: Bool
     public var fullTurnsCompleted: Int
+    /// `MatchState.lastEffects`; the same for both viewers.
+    public var effects: [GameEffect]
 }
 
 public enum MatchPhaseKind: String, Hashable, Sendable, Codable {
@@ -143,7 +156,8 @@ extension ChessEngine {
                     guard let b = catalog.behavior(owned.id) else { return nil }
                     return AugmentPill(
                         id: owned.id, name: b.definition.name, tier: b.definition.tier, summary: b.definition.summary,
-                        counterText: b.hudCounter(owner: c, state: s), cooldown: owned.cooldown,
+                        counterText: b.hudCounter(owner: c, state: s),
+                        progress: b.hudProgress(owner: c, state: s), cooldown: owned.cooldown,
                         usesRemaining: owned.usesRemaining)
                 },
                 bonusRerolls: s[player: c].bonusRerolls, captured: s[player: c].captured.map(\.kind),
@@ -174,7 +188,7 @@ extension ChessEngine {
         return MatchProjection(
             viewer: viewer, phase: kind, outcome: s.outcome, sideToMove: s.sideToMove, squares: squares,
             players: players, draft: draftView, kingCaptureBlocked: s.kingCaptureBanTurns > 0,
-            fullTurnsCompleted: s.fullTurnsCompleted)
+            fullTurnsCompleted: s.fullTurnsCompleted, effects: s.lastEffects)
     }
 
     /// Legal single-step destinations for the piece on `from` (tap-to-select), classified

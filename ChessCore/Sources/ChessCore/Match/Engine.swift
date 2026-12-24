@@ -253,6 +253,7 @@ public struct ChessEngine: Sendable {
         case .draft(var d):
             guard !d[color].locked else { return false }
             s.log.append(.timeout(color))
+            s.effects = nil
             autoPick(&d, color, s.rules)
             s.phase = .draft(d)
             resolveDraftIfReady(&s)
@@ -260,6 +261,7 @@ public struct ChessEngine: Sendable {
         case .play:
             guard color == s.sideToMove, s[player: color].clockMs != nil else { return false }
             s.log.append(.timeout(color))
+            s.effects = nil
             s[player: color].clockMs = 0
             s.finish(winner: color.opponent, reason: .timeout)
             return true
@@ -277,6 +279,7 @@ public struct ChessEngine: Sendable {
     }
 
     func applyPlayAction(_ action: Action, by mover: PlayerColor, elapsedMs: Int, state s: inout MatchState) {
+        s.effects = nil
         // Clock: charge thinking time; flag fall loses before the move resolves.
         if s.config.clock != nil, var remaining = s[player: mover].clockMs {
             remaining -= elapsedMs
@@ -294,7 +297,10 @@ public struct ChessEngine: Sendable {
         case .move(let m):
             s.lastEvents.append(resolveStep(m, mover: mover, state: &s, runTriggers: true))
         case .multiMove(let mm):
-            for m in mm.steps {
+            for (i, m) in mm.steps.enumerated() {
+                if i > 0 {
+                    s.report(.extraMove, owner: mover, source: mm.source, square: m.from, piece: s.position[m.from])
+                }
                 s.lastEvents.append(resolveStep(m, mover: mover, state: &s, runTriggers: true))
                 if s.isOver { break }
             }
@@ -346,6 +352,7 @@ public struct ChessEngine: Sendable {
         {
             // Tier 3: Capture Shield absorbs. Attacker bounces; its turn still ends normally.
             s.updateStatus(victim.id) { $0.shield -= 1 }
+            s.report(.shieldBroken, owner: victim.color, square: csq, piece: victim)
             var landing = m.from
             if s.rules.shieldBounce == .slidersStopBeforeTarget, m.motion == .slide {
                 let df = (m.to.file - m.from.file).signum()
@@ -359,7 +366,7 @@ public struct ChessEngine: Sendable {
             if landing != m.from {
                 s.position[m.from] = nil
                 s.position[landing] = piece
-                clearCastlingRights(touching: m.from, &s.position)
+                s.position.clearCastlingRights(touching: m.from)
             }
             s.position.enPassant = nil
             s.position.halfmoveClock += 1
@@ -402,8 +409,8 @@ public struct ChessEngine: Sendable {
             }
             s.position.enPassant = m.flag == .doublePush ? m.from.offset(0, dir) : nil
             s.position.halfmoveClock = (piece.kind == .pawn || ev.captured != nil) ? 0 : s.position.halfmoveClock + 1
-            clearCastlingRights(touching: m.from, &s.position)
-            clearCastlingRights(touching: m.to, &s.position)
+            s.position.clearCastlingRights(touching: m.from)
+            s.position.clearCastlingRights(touching: m.to)
         }
 
         // Tier 1: King Capture wins immediately; nothing else resolves.
@@ -420,17 +427,6 @@ public struct ChessEngine: Sendable {
             }
         }
         return ev
-    }
-
-    func clearCastlingRights(touching sq: Square, _ p: inout Position) {
-        for c in PlayerColor.allCases where sq.rank == c.homeRank {
-            switch sq.file {
-            case 4: p.castling.remove(.both(c))
-            case 7: p.castling.remove(.kingside(c))
-            case 0: p.castling.remove(.queenside(c))
-            default: break
-            }
-        }
     }
 
     /// End-of-turn (tier 4): active player's hooks → defender's hooks → environment, then
@@ -454,7 +450,8 @@ public struct ChessEngine: Sendable {
 
         s.turnsTaken += 1
         for i in 0..<64 {
-            if let e = s.tiles[i].expiresAtTurn, s.turnsTaken >= e { s.tiles[i] = .normal }
+            guard let e = s.tiles[i].expiresAtTurn, s.turnsTaken >= e else { continue }
+            s.placeTile(.normal, at: Square(index: i), owner: s.tiles[i].owner ?? mover)
         }
         if s.kingCaptureBanTurns > 0 { s.kingCaptureBanTurns -= 1 }
         s.position.sideToMove = mover.opponent

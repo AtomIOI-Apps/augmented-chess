@@ -204,6 +204,8 @@ public protocol AugmentBehavior: Sendable {
 
     /// UI: counter text on the augment pill (e.g. "3/6").
     func hudCounter(owner: PlayerColor, state: MatchState) -> String?
+    /// The counter as numbers, for cards that fill up towards a goal.
+    func hudProgress(owner: PlayerColor, state: MatchState) -> HUDProgress?
 }
 
 extension AugmentBehavior {
@@ -223,6 +225,7 @@ extension AugmentBehavior {
     public func environmentPhase(mover: PlayerColor, owner: PlayerColor, state: inout MatchState, engine: ChessEngine) {}
     public func pieceBadges(owner: PlayerColor, state: MatchState) -> [PieceBadge] { [] }
     public func hudCounter(owner: PlayerColor, state: MatchState) -> String? { nil }
+    public func hudProgress(owner: PlayerColor, state: MatchState) -> HUDProgress? { nil }
 }
 
 /// Registry of augment behaviours. The engine holds one; replays must use the same catalog.

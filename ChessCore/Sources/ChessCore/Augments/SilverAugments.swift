@@ -107,7 +107,7 @@ public struct SanctuaryTiles: AugmentBehavior {
         let preferences = [empty.filter { (2...5).contains($0) }, empty, normal]
         guard let files = preferences.first(where: { !$0.isEmpty }) else { return }
         for sq in squares(files[rng.nextInt(below: files.count)]) {
-            state.tiles[sq.index] = TileState(.sanctuary, owner: owner, source: Self.id)
+            state.placeTile(TileState(.sanctuary, owner: owner, source: Self.id), at: sq, owner: owner)
         }
     }
 
@@ -119,8 +119,8 @@ public struct SanctuaryTiles: AugmentBehavior {
                 let piece = state.position.board[i], piece.color == owner,
                 state.status(of: piece.id).shield == 0
             else { continue }
-            state.updateStatus(piece.id) { $0.shield += 1 }
-            state.tiles[i] = .normal
+            state.grantShield(Square(index: i), owner: owner, source: Self.id)
+            state.placeTile(.normal, at: Square(index: i), owner: owner)
         }
     }
 }
@@ -207,23 +207,11 @@ public struct Reinforcements: AugmentBehavior {
         (state.owned(Self.id, by: owner)?.counter(Self.waitingKey) ?? 0) > 0 ? "Waiting" : nil
     }
 
-    /// Fewest friendly Pawns on the file, then nearest the centre, then the lower file.
     private func deploy(owner: PlayerColor, state: inout MatchState) {
-        guard (state.owned(Self.id, by: owner)?.counter(Self.waitingKey) ?? 0) > 0 else { return }
-        let rank = owner.homeRank + owner.pawnDirection
-        var pawns = [Int](repeating: 0, count: 8)
-        for (square, piece) in state.position.pieces(of: owner) where piece.kind == .pawn {
-            pawns[square.file] += 1
-        }
-        let free = (0..<8).map { Square(file: $0, rank: rank)! }.filter {
-            state.position[$0] == nil && !state.tiles[$0.index].blocksMovement
-        }
-        guard let target = free.min(by: {
-            (pawns[$0.file], abs(2 * $0.file - 7), $0.file) < (pawns[$1.file], abs(2 * $1.file - 7), $1.file)
-        }) else { return }
-        // `nextPieceID` only grows, so a captured piece's id is never reused.
-        state.position[target] = Piece(.pawn, owner, id: state.position.nextPieceID)
-        state.position.nextPieceID += 1
+        guard (state.owned(Self.id, by: owner)?.counter(Self.waitingKey) ?? 0) > 0,
+            let target = state.reinforcementSquare(for: owner)
+        else { return }
+        state.summon(.pawn, owner: owner, at: target, source: Self.id)
         state.updateAugment(Self.id, owner: owner) { $0.counters[Self.waitingKey] = nil }
     }
 }
