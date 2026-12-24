@@ -77,8 +77,10 @@ public final class AppStore {
         update { change(&$0.prefs) }
     }
 
-    /// Records a finished game and applies its rating and XP to the profile.
+    /// Records a finished game and applies its rating and XP to the profile. A game that is
+    /// already listed (an online match seen again after a rejoin) changes nothing.
     public func record(_ match: MatchRecord) {
+        guard !matches.contains(where: { $0.id == match.id }) else { return }
         var m = match
         if m.mode == .ranked {
             let opponent = m.opponentBotID.flatMap(BotRoster.bot(id:))?.rating ?? profile.rating

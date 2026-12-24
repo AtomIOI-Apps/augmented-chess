@@ -11,9 +11,15 @@ let package = Package(
     ],
     dependencies: [
         .package(path: "../ChessCore"),
+        .package(path: "../MatchLink"),
     ],
     targets: [
-        .target(name: "AppCore", dependencies: [.product(name: "ChessCore", package: "ChessCore")]),
+        .target(
+            name: "AppCore",
+            dependencies: [
+                .product(name: "ChessCore", package: "ChessCore"),
+                .product(name: "MatchLink", package: "MatchLink"),
+            ]),
         .testTarget(name: "AppCoreTests", dependencies: ["AppCore"]),
     ]
 )

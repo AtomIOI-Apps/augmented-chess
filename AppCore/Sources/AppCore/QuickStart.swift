@@ -160,6 +160,8 @@ public enum QuickStart {
 
     /// Prefs updated from a setup the player just started, so the next tap repeats it.
     public static func remembering(_ setup: MatchSetup, in prefs: QuickStartPrefs) -> QuickStartPrefs {
+        // An online match leaves the same-phone duel's remembered setup alone.
+        guard !setup.isRemote else { return prefs }
         var p = prefs
         p.lastMode = setup.mode
         switch setup.mode {

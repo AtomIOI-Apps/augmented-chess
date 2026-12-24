@@ -98,7 +98,7 @@ public final class MatchController {
 
     /// Settable inside the module so tests can hand a match its augments.
     public internal(set) var state: MatchState
-    public private(set) var projection: MatchProjection
+    public internal(set) var projection: MatchProjection
 
     // MARK: Input state
 
@@ -111,10 +111,10 @@ public final class MatchController {
 
     // MARK: Animation
 
-    public private(set) var lastStepEvents: [StepEvent] = []
-    public private(set) var moveSequence: Int = 0
-    public private(set) var lastActionMover: PlayerColor?
-    public private(set) var lastGivesCheck = false
+    public internal(set) var lastStepEvents: [StepEvent] = []
+    public internal(set) var moveSequence: Int = 0
+    public internal(set) var lastActionMover: PlayerColor?
+    public internal(set) var lastGivesCheck = false
     /// Counts taps that tried to move the selected piece somewhere it can't go (drives the "nope" sound).
     public private(set) var rejectedTaps = 0
 
@@ -122,19 +122,30 @@ public final class MatchController {
 
     public private(set) var botThinking: Bool = false
     public private(set) var passAndPlayCurtainFor: PlayerColor?
-    public private(set) var manualOutcome: ManualOutcome?
+    public internal(set) var manualOutcome: ManualOutcome?
     public private(set) var recordedMatch: MatchRecord?
     /// Set when the human's draft timer expires and auto-picks an augment; cleared on manual draft input.
-    public private(set) var lastAutoPickedAugment: AugmentID?
+    public internal(set) var lastAutoPickedAugment: AugmentID?
     /// True while the app is in the background: clocks, draft timers and the bot all stop.
     public private(set) var isPaused: Bool = false
 
     // MARK: Clocks
 
     /// Milliseconds the side to move has spent on the current turn (not yet charged to the engine).
-    private var turnElapsedMs: Int = 0
+    var turnElapsedMs: Int = 0
     /// Milliseconds the active human has spent on the current draft pick.
-    private var draftElapsedMs: Int = 0
+    var draftElapsedMs: Int = 0
+
+    // MARK: Online (see MatchController+Remote.swift)
+
+    /// Set once for a match against a friend online; nil for bot and same-phone matches.
+    @ObservationIgnored var remote: RemoteMatch?
+    /// An action is on its way to the referee; input stays locked until it is answered.
+    public internal(set) var awaitingReferee = false
+    /// The referee has started the clocks.
+    var refereeStarted = false
+    /// The friend's own draft timer, counted for display.
+    var friendDraftElapsedMs = 0
 
     // MARK: Init
 
@@ -174,13 +185,13 @@ public final class MatchController {
         }
         state = initial
         // White always starts: in a duel she already holds the device, so no curtain yet.
-        let viewer: PlayerColor = (setup.mode == .duel || setup.opponent == nil) ? .white : setup.humanColor
+        let viewer: PlayerColor = setup.opponentKind == .samePhone ? .white : setup.humanColor
         projection = engine.projection(initial, viewer: viewer)
     }
 
     // MARK: - Derived: roles
 
-    public var isPassAndPlay: Bool { setup.mode == .duel || setup.opponent == nil }
+    public var isPassAndPlay: Bool { setup.opponentKind == .samePhone }
 
     public var isFinished: Bool { manualOutcome != nil || state.isOver }
 
@@ -205,12 +216,12 @@ public final class MatchController {
     public var topColor: PlayerColor { viewerColor.opponent }
 
     public var isHumanTurn: Bool {
-        !isFinished && passAndPlayCurtainFor == nil && state.phase == .play
+        !isFinished && passAndPlayCurtainFor == nil && state.phase == .play && !isRemoteInputLocked
             && (isPassAndPlay || state.sideToMove == setup.humanColor)
     }
 
     public var needsBotAction: Bool {
-        !isFinished && !isPaused && !isPassAndPlay && engine.actors(state).contains(setup.opponentColor)
+        !isFinished && !isPaused && setup.opponentKind == .bot && engine.actors(state).contains(setup.opponentColor)
     }
 
     /// The draft the active human can still act on (nil once locked, hidden or finished).
@@ -423,6 +434,7 @@ public final class MatchController {
 
     private func humanDraftAction(_ action: Action) {
         guard !isFinished, passAndPlayCurtainFor == nil, state.draft != nil else { return }
+        if remote != nil { return submit(action) }
         let mover = activeHumanColor
         guard apply(action, by: mover, elapsedMs: draftElapsedMs) else { return }
         draftElapsedMs = 0
@@ -461,11 +473,14 @@ public final class MatchController {
 
     /// Stops (true) or resumes (false) clocks, draft timers and bot turns, e.g. while backgrounded.
     public func setPaused(_ paused: Bool) {
+        // The referee's clock runs on whatever this phone does.
+        guard remote == nil else { return }
         isPaused = paused
     }
 
     /// Advances the running clock (play) or the draft timer by `elapsedMs`.
     public func tick(elapsedMs: Int) {
+        if remote != nil { return tickRemote(elapsedMs: elapsedMs) }
         guard elapsedMs > 0, !isPaused, !isFinished, passAndPlayCurtainFor == nil, !botThinking else { return }
         switch state.phase {
         case .play:
@@ -562,6 +577,8 @@ public final class MatchController {
 
     public func resign(by color: PlayerColor? = nil) {
         guard !isFinished else { return }
+        // Online, the match ends when the referee says so.
+        if let remote { return remote.output.resign() }
         let resigning = color ?? (isPassAndPlay ? activeHumanColor : setup.humanColor)
         manualOutcome = ManualOutcome(winner: resigning.opponent, reason: .resignation)
         finishManually()
@@ -569,6 +586,8 @@ public final class MatchController {
 
     public func agreeDraw() {
         guard !isFinished else { return }
+        // Online, this is only an offer: the friend answers it.
+        if let remote { return remote.output.offerDraw() }
         manualOutcome = ManualOutcome(winner: nil, reason: .drawAgreed)
         finishManually()
     }
@@ -598,14 +617,14 @@ public final class MatchController {
 
         let me = setup.humanColor
         var record = MatchRecord(
-            date: now, mode: setup.mode, opponentName: setup.opponentName,
+            id: remote?.recordID ?? UUID(), date: now, mode: setup.mode, opponentName: setup.opponentName,
             opponentBotID: setup.opponent?.id, playedWhite: setup.playedWhite, result: result,
             ratingBefore: before, ratingAfter: after, turns: state.fullTurnsCompleted,
-            durationSeconds: max(0, Int(now.timeIntervalSince(startTime))), endReason: reason,
+            durationSeconds: max(remoteSecondsPlayed, Int(now.timeIntervalSince(startTime))), endReason: reason,
             timeControl: setup.timeControl,
             playerAugments: state[player: me].augments.map(\.id.rawValue),
             opponentAugments: state[player: me.opponent].augments.map(\.id.rawValue),
-            stageTiers: state.tierPattern)
+            stageTiers: state.tierPattern, online: remote == nil ? nil : true)
         store.record(record)
         // The store is the source of truth for the final rating numbers.
         if let stored = store.matches.first(where: { $0.id == record.id }) { record = stored }
@@ -648,6 +667,7 @@ public final class MatchController {
     }
 
     private func commitHuman(_ action: Action) {
+        if remote != nil { return submit(action) }
         let mover = activeHumanColor
         guard apply(action, by: mover, elapsedMs: turnElapsedMs) else {
             clearSelection()
@@ -683,7 +703,7 @@ public final class MatchController {
     }
 
     /// Drops all pending input, the two-Pawn mode included.
-    private func clearSelection() {
+    func clearSelection() {
         twinStep = nil
         deselect()
     }
@@ -695,7 +715,7 @@ public final class MatchController {
         pendingConfirmMove = nil
     }
 
-    private func refreshProjection() {
+    func refreshProjection() {
         // A hot-seat draft must show the offers of whoever is picking, whatever the board orientation.
         let viewer: PlayerColor = (isPassAndPlay && state.draft != nil) ? activeHumanColor : viewerColor
         projection = engine.projection(state, viewer: viewer)

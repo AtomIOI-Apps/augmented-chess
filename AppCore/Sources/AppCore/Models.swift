@@ -138,6 +138,15 @@ public struct MatchScenario: Hashable, Sendable {
 }
 
 /// Configuration handed from the lobby (or rematch) into a live match.
+/// Who sits across the board.
+public enum OpponentKind: Hashable, Sendable {
+    case bot
+    /// Two people, one device.
+    case samePhone
+    /// A friend on another device, through the referee.
+    case remote
+}
+
 public struct MatchSetup: Identifiable, Hashable, Sendable {
     public let id: UUID
     public var mode: GameMode
@@ -152,6 +161,9 @@ public struct MatchSetup: Identifiable, Hashable, Sendable {
     public var augmentsEnabled: Bool
     /// Nil for every real match; rematches and next matches never carry it over.
     public private(set) var scenario: MatchScenario?
+    /// An online match against a friend. Rematches and next matches never carry it over: the
+    /// referee starts those.
+    public var isRemote = false
 
     public init(id: UUID = UUID(), mode: GameMode, opponent: BotProfile?, opponentName: String,
                 playerName: String, timeControl: TimeControl, draftStyle: DraftStyle,
@@ -166,6 +178,11 @@ public struct MatchSetup: Identifiable, Hashable, Sendable {
         self.playedWhite = playedWhite
         self.seed = seed
         self.augmentsEnabled = augmentsEnabled
+    }
+
+    public var opponentKind: OpponentKind {
+        if isRemote { return .remote }
+        return mode == .duel || opponent == nil ? .samePhone : .bot
     }
 
     /// The draft schedule this match actually uses.
@@ -233,11 +250,13 @@ public struct MatchRecord: Codable, Identifiable, Hashable, Sendable {
     public var playerAugments: [String]
     public var opponentAugments: [String]
     public var stageTiers: [AugmentTier]
+    /// True for a match against a friend online; nil otherwise (and in older saves).
+    public var online: Bool?
 
     public init(id: UUID = UUID(), date: Date, mode: GameMode, opponentName: String, opponentBotID: String?,
                 playedWhite: Bool, result: MatchResult, ratingBefore: Int?, ratingAfter: Int?, turns: Int,
                 durationSeconds: Int, endReason: EndReason, timeControl: TimeControl,
-                playerAugments: [String], opponentAugments: [String], stageTiers: [AugmentTier]) {
+                playerAugments: [String], opponentAugments: [String], stageTiers: [AugmentTier], online: Bool? = nil) {
         self.id = id
         self.date = date
         self.mode = mode
@@ -254,6 +273,7 @@ public struct MatchRecord: Codable, Identifiable, Hashable, Sendable {
         self.playerAugments = playerAugments
         self.opponentAugments = opponentAugments
         self.stageTiers = stageTiers
+        self.online = online
     }
 
     public var ratingDelta: Int? {
