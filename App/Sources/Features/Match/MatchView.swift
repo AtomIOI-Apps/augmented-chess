@@ -971,13 +971,13 @@ struct MatchView: View {
         )
     }
 
-    @ViewBuilder
     private func sideLabel(_ color: PlayerColor, controller: MatchController) -> String {
         guard let online else { return color == .white ? "White" : "Black" }
         let theirTurn = !controller.isFinished && controller.state.draft == nil && controller.state.sideToMove == color
         return OnlineMatchCopy.friendStatus(color, theirTurn: theirTurn, away: online.session.friend == .away)
     }
 
+    @ViewBuilder
     private func playerAvatar(for color: PlayerColor, controller: MatchController, size: CGFloat) -> some View {
         if controller.isPassAndPlay {
             if color == (controller.setup.playedWhite ? .white : .black) {

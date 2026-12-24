@@ -74,16 +74,16 @@ final class OnlineMatchUITests: XCTestCase {
 
     func testStartDraftAndFirstMoveWithAnAnswer() {
         startMatch()
-        shot("90-online-joined")
+        shot("110-online-joined")
         tap(app.buttons["draftCard-0"])
         appears(app.descendants(matching: .any)["draftWaiting"].firstMatch)
-        shot("91-online-draft-locked")
+        shot("111-online-draft-locked")
         wait(for: status, "label == 'Your Turn'")
-        shot("92-online-your-turn")
+        shot("112-online-your-turn")
         firstMove()
         wait(for: status, "label BEGINSWITH 'White'")
         wait(for: status, "label == 'Your Turn'")
-        shot("93-online-answered")
+        shot("113-online-answered")
     }
 
     func testDrawDeclinedThenAccepted() {
@@ -91,13 +91,13 @@ final class OnlineMatchUITests: XCTestCase {
         draft()
         firstMove()
         appears(app.buttons["declineDraw"])
-        shot("94-online-draw-offered")
+        shot("114-online-draw-offered")
         app.buttons["declineDraw"].tap()
         wait(for: status, "label == 'Your Turn'")
         move((3, 1), (3, 2))
         tap(app.buttons["acceptDraw"])
         result("Draw")
-        shot("95-online-draw")
+        shot("115-online-draw")
     }
 
     func testReconnecting() {
@@ -105,7 +105,7 @@ final class OnlineMatchUITests: XCTestCase {
         draft()
         firstMove()
         appears(app.staticTexts["Reconnecting…"])
-        shot("96-online-reconnecting")
+        shot("116-online-reconnecting")
         wait(for: app.staticTexts["Reconnecting…"], "exists == false")
         wait(for: status, "label == 'Your Turn'")
     }
@@ -115,11 +115,11 @@ final class OnlineMatchUITests: XCTestCase {
         draft()
         tap(app.buttons["matchClose"])
         appears(app.buttons["Leave and resign"])
-        shot("97-online-leave")
+        shot("117-online-leave")
         app.buttons["Leave and resign"].tap()
         tap(app.tabBars.buttons["History"])
         appears(app.staticTexts["vs Alex"].firstMatch)
-        shot("98-online-history")
+        shot("118-online-history")
     }
 
     func testWinAndYourRematch() {
@@ -127,7 +127,7 @@ final class OnlineMatchUITests: XCTestCase {
         draft()
         firstMove()
         result("You won")
-        shot("99-online-won")
+        shot("119-online-won")
         app.buttons["playAgain"].tap()
         appears(app.buttons["draftCard-0"])
     }
@@ -138,7 +138,7 @@ final class OnlineMatchUITests: XCTestCase {
         resign()
         result("You lost")
         appears(app.staticTexts["Alex wants a rematch"])
-        shot("100-online-lost-rematch-wanted")
+        shot("120-online-lost-rematch-wanted")
         app.buttons["playAgain"].tap()
         appears(app.buttons["draftCard-0"])
     }
@@ -149,7 +149,7 @@ final class OnlineMatchUITests: XCTestCase {
         firstMove()
         appears(app.staticTexts["Alex left"])
         XCTAssertFalse(app.buttons["playAgain"].isEnabled)
-        shot("101-online-friend-left")
+        shot("121-online-friend-left")
         app.buttons["resultHome"].tap()
         appears(app.buttons["createGame"])
     }
