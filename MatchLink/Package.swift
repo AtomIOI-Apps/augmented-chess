@@ -16,6 +16,7 @@ let package = Package(
         .target(name: "MatchLink", dependencies: [.product(name: "ChessCore", package: "ChessCore")]),
         .testTarget(
             name: "MatchLinkTests",
-            dependencies: ["MatchLink", .product(name: "ChessCoreTestSupport", package: "ChessCore")]),
+            dependencies: ["MatchLink", .product(name: "ChessCoreTestSupport", package: "ChessCore")],
+            exclude: ["Recorded"]),
     ]
 )
