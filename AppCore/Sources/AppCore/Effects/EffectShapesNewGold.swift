@@ -37,12 +37,13 @@ extension EffectCanvas {
         }
     }
 
-    /// The four parts of one square's broken stone. `place` gives the offset and the tilt (x, z) of each part.
-    mutating func brokenStone(_ stage: inout EffectStage, _ square: Square, _ place: (Int) -> (offset: SIMD3<Float>, tilt: SIMD2<Float>)) {
+    /// The four parts of one square's broken stone. `place` gives the offset and the tilt (x, z) of each part, nil once it is gone.
+    mutating func brokenStone(_ stage: inout EffectStage, _ square: Square, _ place: (Int) -> (offset: SIMD3<Float>, tilt: SIMD2<Float>)?) {
         let c = stage.xz(square), stone = stage.stone(square)
         stage.openSquares.insert(square)
         for (i, mesh) in [EffectMesh.chunk0, .chunk1, .chunk2, .chunk3].enumerated() {
-            let part = place(i), rest = Self.stoneParts[i]
+            guard let part = place(i) else { continue }
+            let rest = Self.stoneParts[i]
             add(mesh, stone, c.x + rest.x + part.offset.x, part.offset.y, c.y + rest.y + part.offset.z, 1, rx: part.tilt.x, rz: part.tilt.y)
         }
     }
@@ -66,7 +67,7 @@ extension EffectCanvas {
             return (sum / (3 * area) - SIMD2(0.5, 0.5)) * Fx.square
         }
     }()
-    private static func jag(_ a: SIMD2<Float>, _ b: SIMD2<Float>, _ seed: Int) -> [SIMD2<Float>] {
+    static func jag(_ a: SIMD2<Float>, _ b: SIMD2<Float>, _ seed: Int) -> [SIMD2<Float>] {
         let d = b - a
         return [a] + (1..<5).map { i in
             let t = Float(i) / 5, k = (Fx.rnd(seed * 9 + i) - 0.5) * 0.13

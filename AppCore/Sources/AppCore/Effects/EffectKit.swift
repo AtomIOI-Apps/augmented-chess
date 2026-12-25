@@ -115,6 +115,10 @@ public struct EffectStyle: Hashable, Sendable {
         case beam
         /// Thin mist with a golden edge: a piece that is not there.
         case fog
+        /// A split in the stone with light in it; `grow` opens it, `rim` is its light.
+        case crack
+        /// The deep under a missing square; `rim` is the light on its broken edge.
+        case well
     }
     public var kind: Kind
     public var cell: EffectCell = .glow
@@ -173,6 +177,16 @@ public struct EffectStyle: Hashable, Sendable {
         (s.color, s.alpha, s.castsShadow) = ([0.98, 0.93, 0.82], 0.62 * alpha, false)
         return s
     }
+    public static func crack(grow: Float = 1, _ alpha: Float = 1, glow: Float) -> EffectStyle {
+        var s = EffectStyle(kind: .crack)
+        (s.grow, s.alpha, s.rim, s.castsShadow) = (grow, alpha, glow, false)
+        return s
+    }
+    public static func well(glow: Float = 1) -> EffectStyle {
+        var s = EffectStyle(kind: .well)
+        (s.rim, s.castsShadow) = (glow, false)
+        return s
+    }
     public func faded(_ k: Float) -> EffectStyle { var s = self; s.alpha *= k; return s }
 
     private init(kind: Kind) { self.kind = kind }
@@ -202,6 +216,8 @@ public struct EffectCanvas: Sendable {
     public private(set) var lights: [EffectLight] = []
     public private(set) var flyingCount = 0
     public private(set) var figures: [EffectFigure] = []
+    /// Missing squares whose deep is drawn here.
+    public internal(set) var holes: Set<Square> = []
     private var skipped = 0
 
     /// Sudden dusk (Prismatic) and warm light (Gold), 0...1; back to 0 by the end of a clip.

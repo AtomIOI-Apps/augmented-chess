@@ -70,7 +70,10 @@ final class EffectFigures {
         if copy.entity.parent == nil { stone.addChild(copy.entity) }
         let at = figure.at * [sign, 1, sign], entity = copy.entity
         entity.isEnabled = true
-        entity.transform = Transform(scale: SIMD3(repeating: figure.scale), rotation: simd_quatf(angle: figure.turn, axis: [0, 1, 0]), translation: at)
+        // The leaning is meant from the viewer's seat, so for Black both axes turn round.
+        let lean = EffectBasis(rx: figure.tilt.x * sign, ry: 0, rz: figure.tilt.y * sign)
+        let rotation = simd_quatf(simd_float3x3(lean.x, lean.y, lean.z)) * simd_quatf(angle: figure.turn, axis: [0, 1, 0])
+        entity.transform = Transform(scale: SIMD3(repeating: figure.scale), rotation: rotation, translation: at)
         if figure.alpha < 0.999 {
             entity.components.set(OpacityComponent(opacity: figure.alpha))
         } else {

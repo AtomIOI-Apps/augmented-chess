@@ -8,6 +8,8 @@ public struct EffectFigure: Equatable, Sendable {
     public var at: SIMD3<Float>
     /// Extra turn on top of the way such a piece faces.
     public var turn: Float = 0
+    /// Leans about x and z, from its foot.
+    public var tilt: SIMD2<Float> = .zero
     public var scale: Float = 1
     public var alpha: Float = 1
     public var glow: Float = 0
@@ -28,6 +30,17 @@ public struct EffectChange: Equatable, Sendable {
     public init(piece: PieceID? = nil, square: Square, old: PieceKind) { (self.piece, self.square, self.old) = (piece, square, old) }
 }
 
+/// A piece on a square that falls: gone, or a King that leaps to the next square.
+public struct EffectFall: Equatable, Sendable {
+    public var piece: PieceID?
+    public var kind: PieceKind, color: PlayerColor
+    public var from: Square
+    public var to: Square?
+    public init(piece: PieceID? = nil, _ kind: PieceKind, _ color: PlayerColor, from: Square, to: Square? = nil) {
+        (self.piece, self.kind, self.color, self.from, self.to) = (piece, kind, color, from, to)
+    }
+}
+
 /// The first move of a double turn: only previewed, or just played.
 public struct EffectFirstStep: Equatable, Sendable {
     public var owner: PlayerColor, kind: PieceKind
@@ -39,6 +52,7 @@ public struct EffectFirstStep: Equatable, Sendable {
 }
 
 extension EffectStage {
+    func index(_ fall: EffectFall) -> Int? { index(fall.piece) ?? (fall.piece == nil ? index(at: fall.from) : nil) }
     func index(_ change: EffectChange) -> Int? { index(change.piece) ?? index(at: change.square) }
 }
 

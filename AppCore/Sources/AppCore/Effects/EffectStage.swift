@@ -52,6 +52,9 @@ public struct EffectFacts: Equatable, Sendable {
     public var kings: [PlayerColor: PieceID] = [:]
     public var ghosts: [Tile] = []
     public var heirs: Set<PieceID> = []
+    /// Squares that fall next, and squares that are gone.
+    public var cracked: Set<Square> = []
+    public var holes: Set<Square> = []
     /// Turns until a card is ready again.
     public var cooldowns: [PlayerColor: [AugmentID: Int]] = [:]
     /// Cards whose work still waits for room (Reinforcements with a full row).
@@ -66,6 +69,7 @@ public struct EffectFacts: Equatable, Sendable {
         for view in projection.squares {
             if view.tile.kind == .sanctuary, let owner = view.tile.owner { sanctuaries.append(Tile(square: view.square, owner: owner)) }
             if view.tile.kind == .ghost, let owner = view.tile.owner { ghosts.append(Tile(square: view.square, owner: owner)) }
+            if view.tile.kind == .void { holes.insert(view.square) } else if view.isCracked { cracked.insert(view.square) }
             guard let piece = view.piece else { continue }
             if view.isHeir { heirs.insert(piece.id) }
             if (view.status?.shield ?? 0) > 0 { shields.insert(piece.id) }
@@ -97,6 +101,8 @@ public struct EffectStage: Sendable {
     public var facts: EffectFacts
     /// Squares whose stone is gone for a moment (a pit, a lifted lid). Taps still work there.
     public var openSquares: Set<Square> = []
+    /// Squares whose stone stands higher or lower than usual.
+    public var tileHeights: [Square: Float] = [:]
     /// Colours of the board's stone; the page's until the board sets its own.
     public var stones: (light: SIMD3<Float>, dark: SIMD3<Float>) = ([0.85, 0.81, 0.735], [0.455, 0.56, 0.475])
 

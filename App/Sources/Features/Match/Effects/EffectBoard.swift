@@ -32,6 +32,8 @@ struct EffectBoardAccess {
     let pieces: @MainActor () -> [PieceID: Entity]
     let tile: @MainActor (Square) -> Entity?
     let contactShadow: @MainActor (Square) -> Entity?
+    /// The flat floor of a missing square.
+    let voidCap: @MainActor (Square) -> Entity?
     let camera: @MainActor () -> Transform
     let material: @MainActor (PlayerColor) -> PhysicallyBasedMaterial
     let paint: @MainActor (Entity, PhysicallyBasedMaterial) -> Void
@@ -64,6 +66,9 @@ final class EffectBoard: EffectHost {
     private var glowing: Set<PieceID> = []
     private var touched: Set<PieceID> = []
     private var openTiles: Set<Square> = []
+    private var raisedTiles: Set<Square> = []
+    /// Missing squares that show the deep instead of their flat floor.
+    private var deepHoles: Set<Square> = []
     private var shownMood = EffectMood()
     private var shownStones: (theme: BoardTheme, colors: (light: SIMD3<Float>, dark: SIMD3<Float>))?
     private let shade = EffectDuskShade()
@@ -198,6 +203,22 @@ final class EffectBoard: EffectHost {
         openTiles = open
     }
 
+    func raise(_ tiles: [Square: Float]) {
+        for square in raisedTiles.union(tiles.keys) {
+            let y = tiles[square] ?? 0
+            access.tile(square)?.position.y = y - BoardScene.Layout.tileHeight / 2
+            access.contactShadow(square)?.position.y = y + BoardScene.Layout.contactShadowY
+        }
+        raisedTiles = Set(tiles.keys)
+    }
+
+    private func deepen(_ holes: Set<Square>) {
+        guard holes != deepHoles else { return }
+        for square in deepHoles.subtracting(holes) { access.voidCap(square)?.components.remove(OpacityComponent.self) }
+        for square in holes.subtracting(deepHoles) { access.voidCap(square)?.components.set(OpacityComponent(opacity: 0)) }
+        deepHoles = holes
+    }
+
     private func glow(_ entity: Entity, _ piece: EffectPiece) {
         if piece.glow > 0.004 {
             paint(entity, material(piece))
@@ -251,6 +272,7 @@ final class EffectBoard: EffectHost {
             shadeBoard(Self.step(mood.dusk))
         }
         layer.draw(canvas)
+        deepen(canvas.holes)
         figures.draw(canvas, black: isBlack, layer: layer)
     }
 

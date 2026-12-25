@@ -1,7 +1,7 @@
 import ChessCore
 
 extension EffectGeometry {
-    /// The two meshes that are drawn here instead of being packed.
+    /// The meshes that are drawn here instead of being packed.
     static func drawn(_ mesh: EffectMesh) -> EffectGeometry? {
         switch mesh {
         case .cocoon: cocoon(upTo: 1)
@@ -9,6 +9,9 @@ extension EffectGeometry {
         case .gnomon: EffectGeometry(positions: [[-0.045, 0, 0], [0.045, 0, 0], [-0.012, 0, -1], [0.012, 0, -1]],
                                      normals: Array(repeating: [0, 1, 0], count: 4),
                                      uvs: [[0, 0], [1, 0], [0, 1], [1, 1]], indices: [0, 1, 2, 1, 3, 2])
+        case .crack: tileCrack()
+        case .rim: rimCrack()
+        case .well: well()
         default: nil
         }
     }

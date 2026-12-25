@@ -1331,7 +1331,8 @@ final class BoardScene {
         var wanted = Set<PlacedMark>()
         for view in snapshot.drawn where view.tile.kind != .void {
             let index = view.square.index
-            if view.isCracked { wanted.insert(PlacedMark(mark: .crack, square: index)) }
+            // The lit cracks of the effects say the same.
+            if view.isCracked, effects == nil { wanted.insert(PlacedMark(mark: .crack, square: index)) }
         }
         for square in snapshot.swapMarks {
             wanted.insert(PlacedMark(mark: .swap(partner: snapshot.swapChosen), square: square.index))
@@ -2042,6 +2043,7 @@ final class BoardScene {
             pieces: { [unowned self] in self.pieces },
             tile: { [unowned self] square in self.squares.indices.contains(square.index) ? self.squares[square.index] : nil },
             contactShadow: { [unowned self] square in self.contactShadows.indices.contains(square.index) ? self.contactShadows[square.index] : nil },
+            voidCap: { [unowned self] square in self.voidCaps.indices.contains(square.index) ? self.voidCaps[square.index] : nil },
             camera: { [unowned self] in self.restingCamera },
             material: { [unowned self] color in color == .white ? self.whitePieceMaterial : self.blackPieceMaterial },
             paint: { entity, material in Self.applyMaterial(material, to: entity) },

@@ -66,7 +66,7 @@ public struct EffectTracker: Sendable {
 
     /// Cues of an ability: no piece made a step, so they start at once.
     static func quiet(_ effects: [GameEffect]) -> [EffectCue] {
-        effects.compactMap { effect in
+        shattered(effects) + effects.compactMap { effect in
             switch effect.kind {
             case .piecesSwapped where effect.source == VanguardSwap.id:
                 return EffectCue(VanguardSwap.id, .use, owner: effect.owner, from: effect.square, to: effect.toSquare)
@@ -164,6 +164,7 @@ public struct EffectTracker: Sendable {
                 continue
             }
         }
+        cues += shattered(effects, step: last)
         for (step, event) in events.enumerated() {
             // The crown of a taken Heir. The capturing piece is not the card's, so only its way is told.
             guard !event.shieldAbsorbed, let taken = event.captured, before.heirs.contains(taken.id) else { continue }
@@ -171,6 +172,24 @@ public struct EffectTracker: Sendable {
                                   other: taken.id, otherAt: event.capturedOn ?? event.landedOn))
         }
         return cues.enumerated().sorted { ($0.element.step ?? 0, $0.offset) < ($1.element.step ?? 0, $1.offset) }.map(\.element)
+    }
+
+    /// Squares that fall, with what stood on them, and squares that crack. Without a step `from` marks them as no pick.
+    private static func shattered(_ effects: [GameEffect], step: Int? = nil) -> [EffectCue] {
+        PlayerColor.allCases.flatMap { owner in
+            let own = effects.filter { $0.source == ShatteredBoardEffects.id && $0.owner == owner }
+            return [(GameEffect.Kind.tileCollapsed, EffectMoment.use), (.tileCracked, .extra("warning"))].compactMap { kind, moment -> EffectCue? in
+                let squares = own.filter { $0.kind == kind }.compactMap(\.square)
+                guard let first = squares.first else { return nil }
+                var cue = EffectCue(ShatteredBoardEffects.id, moment, owner: owner, step: step, from: step == nil ? first : nil, squares: squares)
+                guard kind == .tileCollapsed else { return cue }
+                cue.falls = own.compactMap { effect in
+                    guard effect.kind == .pieceDestroyed || effect.kind == .kingDisplaced, let piece = effect.piece, let from = effect.square else { return nil }
+                    return EffectFall(piece: piece.id, piece.kind, piece.color, from: from, to: effect.kind == .kingDisplaced ? effect.toSquare : nil)
+                }
+                return cue
+            }
+        }
     }
 
     /// Where the Rook of a plain castling comes from and goes to. (Quick Castling has its own clip.)

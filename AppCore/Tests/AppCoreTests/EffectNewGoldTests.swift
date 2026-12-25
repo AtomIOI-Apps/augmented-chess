@@ -18,6 +18,8 @@ final class EffectNewGoldTests: XCTestCase {
         var kinds: [PieceID: PieceKind] = [:]
         var posed: [PieceID: EffectPiece] = [:]
         var open: Set<Square> = []
+        var raised: [Square: Float] = [:]
+        func raise(_ tiles: [Square: Float]) { raised = tiles }
         var canvas = EffectCanvas(), clockRuns = false
         private var previewed: Move?
 
