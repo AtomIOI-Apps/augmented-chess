@@ -120,6 +120,20 @@ final class EffectCardTests: XCTestCase {
         XCTAssertLessThanOrEqual(RicochetEffects.lands, 0.335)
     }
 
+    /// Rays coloured by direction cover and add, like every other light; together they keep the strength.
+    func testColouredRaysCoverAndAdd() {
+        var canvas = EffectCanvas()
+        var rays = EffectStyle.beam(.one, 0.8, add: 0.45)
+        rays.wheel = [0, 0]
+        canvas.ray(rays, from: [0.2, 0.1, 0], to: [0, 0.1, 0], width: 0.05)
+        let surfaces = EffectSurface.surfaces(of: canvas)
+        XCTAssertEqual(surfaces.map(\.additive), [false, true])
+        XCTAssertEqual(surfaces[0].opacity, 0.8 * 0.55, accuracy: 1e-5)
+        XCTAssertEqual(surfaces[1].opacity, 0.8 * 0.45, accuracy: 1e-5)
+        XCTAssertEqual(surfaces[0].vertices, surfaces[1].vertices)
+        XCTAssertFalse(surfaces[0].vertices.isEmpty)
+    }
+
     func testFreezeText() {
         XCTAssertEqual(EffectFreeze("ascendedMonarch:pick:0.8"), EffectFreeze(card: "ascendedMonarch", moment: .pick, seconds: 0.8))
         XCTAssertEqual(EffectFreeze("sanctuaryTiles:break:0.2")?.moment, .extra("break"))

@@ -72,12 +72,16 @@ public struct EffectSurface: Sendable {
                     }
                 }
             case .beam where s.wheel != nil:
-                // Flat rays, each in the colour of its direction, all in one draw. The ramp mirrors itself: soft on both sides.
-                var rays = EffectSurface(look: .rainbow, tint: .one, opacity: alpha, additive: true)
+                // Flat rays, each in the colour of its direction, one draw to cover and one to add. The ramp
+                // mirrors itself: soft on both sides.
+                var rays = EffectSurface(look: .rainbow, tint: .one, opacity: alpha * (1 - s.add))
                 rays.buildWheel(batch.mesh, batch.copies, eye: canvas.eye, around: s.wheel ?? .zero, hue: s.hue) { _, _, uv in
                     Fx.clamp(uv.x, 0.01, 0.99)
                 }
-                result.append(rays)
+                if rays.opacity > 0.01 { result.append(rays) }
+                rays.opacity = alpha * s.add
+                rays.additive = true
+                if rays.opacity > 0.01 { result.append(rays) }
             case .beam:
                 paint(.beam, tint: s.color, alpha: alpha, add: s.add, batch.mesh, batch.copies, eye: canvas.eye, into: &result) { p, n, uv in
                     let facing = abs(Fx.dot(n, Fx.normal(canvas.eye - p)))
