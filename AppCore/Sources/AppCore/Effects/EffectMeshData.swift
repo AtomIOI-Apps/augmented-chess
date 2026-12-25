@@ -4,9 +4,16 @@
 
 public enum EffectMesh: String, CaseIterable, Sendable {
     case quad, strip, wing, petal, glasspetal, daisy, plum, rod, limb, ball, horse, gem, shard, chip, clod, crown, chevron, arrow, band, wire, hoop, cross, knot, dot, dash, coin, cup, disc, box, dome, beam, shoe, armr, armb
+    // Packed in EffectMeshNewGold.swift.
+    case knight, chunk0, chunk1, chunk2, chunk3
 
     var packed: String {
         switch self {
+        case .knight: EffectMeshNewGold.knight
+        case .chunk0: EffectMeshNewGold.chunk0
+        case .chunk1: EffectMeshNewGold.chunk1
+        case .chunk2: EffectMeshNewGold.chunk2
+        case .chunk3: EffectMeshNewGold.chunk3
         case .quad: "BAAGAAAAAD8BgP9/AAAAAH8AAAD///9//38AAAAAfwD/////AYABgAAAAAB/AAAAAAD/fwGAAAAAAH8A//8AAAAAAgABAAIAAwABAA=="
         case .strip: "BAAGAAAAAD8BgP9/AAAAAH8AAAAAgP9//38AAAAAfwD//wCAAYABgAAAAAB/AAAAAID/fwGAAAAAAH8A//8AgAAAAgABAAIAAwABAA=="
         case .wing: "BAAGAAAAgD8AAAAAAMAAfwAAAAD///9/AAAAwAB/AAD/////AAAAAABAAH8AAAAAAAD/fwAAAEAAfwAA//8AAAAAAgABAAIAAwABAA=="

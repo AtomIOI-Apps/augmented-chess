@@ -33,6 +33,8 @@ public struct EffectTimeline: Sendable {
 
     public func clip(for cue: EffectCue) -> EffectClip? { cards[cue.card]?.clip(cue.moment, calm: calm) }
 
+    func before(_ cue: EffectCue) -> (@Sendable (inout EffectFacts, EffectCue) -> Void)? { cards[cue.card]?.before }
+
     /// Starts a cue on the board as it stands. `skip` leaves out the first seconds (a carried move that
     /// another clip has already made). Unknown cards do nothing.
     @discardableResult

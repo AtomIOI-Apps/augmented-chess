@@ -97,11 +97,11 @@ final class EffectMatchTests: XCTestCase {
         let table = Table(engine.projection(c.state, viewer: viewer), viewer: viewer), log = Log(), match = UUID()
         let spied = EffectRegistry.cards.mapValues { card in
             CardEffects(id: card.id, owned: card.owned, clips: card.clips.mapValues { clip in
-                EffectClip(length: clip.length, lands: clip.lands) { canvas, stage, cue, t in
+                EffectClip(length: clip.length, lands: clip.lands, turns: clip.turns) { canvas, stage, cue, t in
                     log.add(cue)
                     clip.pose(&canvas, &stage, cue, t)
                 }
-            }, still: card.still, demo: card.demo)
+            }, still: card.still, before: card.before, demo: card.demo)
         }
         let director = EffectDirector(host: table, cards: spied)
         director.update(match: match, batch: c.animationBatch, projection: table.projection, held: false)
