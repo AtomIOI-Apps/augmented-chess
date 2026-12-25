@@ -12,17 +12,16 @@ struct EffectGeometry: Sendable {
     static let all: [EffectMesh: EffectGeometry] = Dictionary(uniqueKeysWithValues: EffectMesh.allCases.map { ($0, EffectGeometry($0.packed)) })
     static func of(_ mesh: EffectMesh) -> EffectGeometry { all[mesh]! }
 
-    /// The quad cut into 4 x 4, so that its corners can carry the soft outline of a streak.
-    static let streak = EffectGeometry(cuts: 4)
+    /// The quad cut where the page's streak picture bends, so that its corners can carry that picture.
+    static let streak = EffectGeometry(across: [0, 0.25, 0.36, 0.437, 0.5, 0.563, 0.64, 0.75, 1], along: [0, 0.1, 0.9, 1])
 
-    private init(cuts: Int) {
-        let steps = (0...cuts).map { Float($0) / Float(cuts) }
-        uvs = steps.flatMap { v in steps.map { SIMD2($0, v) } }
+    private init(across: [Float], along: [Float]) {
+        uvs = along.flatMap { v in across.map { SIMD2($0, v) } }
         positions = uvs.map { SIMD3($0.x - 0.5, $0.y - 0.5, 0) }
         normals = uvs.map { _ in SIMD3(0, 0, 1) }
-        let row = cuts + 1
-        indices = (0..<cuts).flatMap { y in
-            (0..<cuts).flatMap { x in
+        let row = across.count
+        indices = (0..<along.count - 1).flatMap { y in
+            (0..<row - 1).flatMap { x in
                 let i = y * row + x
                 return [i, i + 1, i + row + 1, i, i + row + 1, i + row]
             }
@@ -92,8 +91,11 @@ public struct EffectSurface: Sendable {
                 // Streaks, each in the colour of its direction, one draw to cover and one to add.
                 var rays = EffectSurface(look: .rainbow, tint: .one, opacity: alpha * (1 - s.add))
                 rays.buildWheel(.streak, batch.copies, eye: canvas.eye, around: s.wheel ?? .zero, hue: s.hue) { _, _, uv in
-                    // Thin across, fading at both ends. The ramp reaches full strength halfway down.
-                    let across = Fx.power(Fx.clamp(Fx.sine(.pi * uv.x)), 1.7), along = Fx.power(Fx.clamp(Fx.sine(.pi * uv.y)), 0.6)
+                    // The page's streak: a narrow bright core, a soft skirt and short soft ends.
+                    // The ramp reaches full strength halfway down.
+                    let d = min(1, abs(uv.x - 0.5) / 0.488)
+                    let across = min(1, Fx.power(1 - d, 2.6) + (d < 0.13 ? 0.5 : 0))
+                    let along = min(1, min(uv.y, 1 - uv.y) * 10)
                     return max(0.005, across * along / 2)
                 }
                 if rays.opacity > 0.01 { result.append(rays) }
