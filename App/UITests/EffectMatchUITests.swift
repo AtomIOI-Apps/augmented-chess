@@ -131,7 +131,10 @@ final class EffectMatchUITests: XCTestCase {
         XCTAssertTrue(button.exists, "\(card ?? "a card") is offered", line: line)
         let title = button.label.lowercased().filter { !$0.isWhitespace }
         shot("\(film)-pick-tap")
-        button.tap()
+        // Below the card's info button, where a finger goes: on Gold and Prismatic cards a tap on the element misses.
+        let info = app.buttons[button.identifier.replacingOccurrences(of: "Card", with: "Info")].firstMatch
+        print("card \(button.identifier): frame \(button.frame), info button \(info.frame), window \(app.frame)")
+        info.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).withOffset(CGVector(dx: -40, dy: 90)).tap()
         Thread.sleep(forTimeInterval: 6)
         shot("\(film)-look")
         var shown = ""
