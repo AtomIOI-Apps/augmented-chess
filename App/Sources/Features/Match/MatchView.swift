@@ -39,6 +39,8 @@ struct MatchView: View {
     @State private var toast: String?
     /// The intro cover is down: the board is ready and the player has seen who they're playing.
     @State private var introLifted = false
+    /// The lifted cover has faded out and can be unmounted.
+    @State private var coverGone = false
     /// When a tap cut the flight short in this view.
     @State private var skippedAt: Date?
     /// The camera has reached the table and the card comes in.
@@ -60,7 +62,7 @@ struct MatchView: View {
         && !ProcessInfo.processInfo.arguments.contains("-uiTestFlight")
     /// `-uiTestSlowCover`: only the intro cover fades slowly, so a UI test can tap during the fade.
     private let slowsCover = ProcessInfo.processInfo.arguments.contains("-uiTestSlowCover")
-    private var coverFade: Animation { .easeInOut(duration: slowsCover ? 8 : MatchIntroTiming.coverLift) }
+    private var coverSeconds: TimeInterval { slowsCover ? 8 : MatchIntroTiming.coverLift }
 
     /// The trip that is opening this match, `nil` once it is over or when there is none.
     private var trip: GardenFlightPlan? {
@@ -127,10 +129,15 @@ struct MatchView: View {
             FinishFlash(trigger: moments.flashes)
 
             // Covers the backdrop-only frames, the HUD pop-in and the board load (Phase 6 Fast Flow).
-            if !introLifted {
+            // It fades while still mounted: a view that is being removed can go on taking taps.
+            if !(introLifted && coverGone) {
                 introCover(setup: controller?.setup ?? setup, style: themeStyle)
+                    .allowsHitTesting(!introLifted)
+                    .accessibilityHidden(introLifted)
                     // No scaling: the table under the cover is the same table.
-                    .transition(slowsCover ? AnyTransition.opacity.animation(coverFade) : .opacity)
+                    .opacity(introLifted ? 0 : 1)
+                    .animation(.easeInOut(duration: coverSeconds), value: introLifted)
+                    .transition(.asymmetric(insertion: .opacity, removal: .identity))
                     .zIndex(10)
             }
 
@@ -148,6 +155,12 @@ struct MatchView: View {
             }
         }
         .animation(.easeInOut(duration: MatchIntroTiming.coverLift), value: introLifted)
+        .task(id: introLifted) {
+            coverGone = false
+            guard introLifted else { return }
+            try? await Task.sleep(for: .seconds(coverSeconds))
+            if !Task.isCancelled { coverGone = true }
+        }
         .onAppear {
             FlowTiming.markAppear()
             if controller == nil {
