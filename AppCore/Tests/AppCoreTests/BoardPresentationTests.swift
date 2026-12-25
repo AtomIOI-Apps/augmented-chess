@@ -128,6 +128,14 @@ final class BoardPresentationTests: XCTestCase {
         let rebuild = try match("rebuild")
         let offered = try XCTUnwrap(rebuild.draftOnScreen).offers.map(\.definition.id)
         XCTAssertEqual(Set(offered), [Recombobulator.id, GlassCannon.id])
+        for offer in try XCTUnwrap(rebuild.draftOnScreen).offers {
+            let picked = try match("rebuild")
+            let shown = try XCTUnwrap(picked.draftOnScreen).offers.first { $0.definition.id == offer.definition.id }
+            var state = picked.state
+            try picked.engine.apply(.draftPick(slot: 0), by: .black, to: &state)
+            try picked.engine.apply(.draftPick(slot: try XCTUnwrap(shown).slot), by: .white, to: &state)
+            XCTAssertEqual(state[player: .white].augments.map(\.id), [offer.definition.id])
+        }
     }
 
     func testFixedMatchesShowTheirCardsAndPlainOnesNoMarks() throws {

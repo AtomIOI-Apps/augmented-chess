@@ -1168,7 +1168,12 @@ final class BoardScene {
                   entity.parent === boardRoot, entity.isEnabled,
                   simd_distance(entity.position, Self.squarePosition(view.square)) < 0.001,
                   simd_distance(entity.scale, [1, 1, 1]) < 0.01, abs(entity.orientation.angle) < 0.01
-            else { wrong.append(view.square.name); continue }
+            else {
+                let entity = pieces[piece.id]
+                let off = entity.map { simd_distance($0.position, Self.squarePosition(view.square)) } ?? -1
+                wrong.append("\(view.square.name)(off \(off), scale \(entity?.scale.y ?? 0), turn \(entity?.orientation.angle ?? 0))")
+                continue
+            }
         }
         if pieces.count != latestSnapshot.drawn.filter({ $0.piece != nil }).count { wrong.append("extra") }
         return wrong.isEmpty ? "ok" : wrong.joined(separator: " ")
@@ -1467,6 +1472,10 @@ final class BoardScene {
         defer {
             if animationGeneration == generation {
                 isAnimating = false
+                // The end of a landing may still run and would overwrite the resting pose.
+                for event in batch.events {
+                    if let entity = pieces[event.pieceID], entity !== fallenKing { stopLanding(entity) }
+                }
                 if let latest = latestSnapshot {
                     reconcile(latest.drawn)
                     applyOverlays(latest)
@@ -1792,7 +1801,14 @@ final class BoardScene {
         await arc(rook, from: Self.squarePosition(castling.from), to: end, apex: Anim.arcApex, duration: 0.24, tilt: 0)
         if Task.isCancelled { return }
         rook.name = "pc-\(castling.to.index)"
+        stopLanding(rook)
+        rook.position = end
         dust(at: end)
+    }
+
+    private func stopLanding(_ entity: Entity) {
+        entity.stopAllAnimations(recursive: false)
+        entity.orientation = simd_quatf(angle: 0, axis: [0, 1, 0])
     }
 
     /// The Rook that goes with a castling King, and its way. Nil for every other move.

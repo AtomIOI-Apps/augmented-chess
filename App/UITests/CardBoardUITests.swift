@@ -302,8 +302,11 @@ final class CardBoardUITests: XCTestCase {
                 .firstMatch
             XCTAssertTrue(card.waitForExistence(timeout: 20), "\(name) is offered")
             pause(0.8)
-            card.tap()
+            shot("71-\(name.prefix(5).lowercased())-offer")
+            XCTContext.runActivity(named: "Picks \(card.identifier): \(card.label)") { _ in card.tap() }
+            shot("71-\(name.prefix(5).lowercased())-picked")
             waitFor("draftOverlay", "exists == false")
+            waitFor("augmentSlot-0", "label CONTAINS[c] '\(name.prefix(5))'", timeout: 5)
             pause(2)
             assertPlaced()
             let label = name.prefix(5).lowercased()
