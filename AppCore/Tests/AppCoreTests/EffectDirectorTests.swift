@@ -239,6 +239,20 @@ final class EffectDirectorTests: XCTestCase {
         XCTAssertTrue(host.posed.isEmpty)
     }
 
+    /// Frames that come late stretch a clip; its last part is still shown.
+    func testLateFramesDoNotCutTheEnd() async throws {
+        let (host, director, piece) = try hiding()
+        for _ in 0..<8 {
+            try await Task.sleep(nanoseconds: 120_000_000)
+            director.tick(0.05)
+        }
+        XCTAssertTrue(director.isRunning, "0.4 of 0.5 s shown after about 1 s")
+        XCTAssertEqual(host.posed[piece]?.show, false)
+        run(director, 0.15)
+        XCTAssertFalse(director.isRunning)
+        XCTAssertNil(host.posed[piece])
+    }
+
     func testEveryGalleryMomentDrawsAndRepeats() {
         for freeze in EffectRegistry.gallery {
             XCTAssertEqual(EffectFreeze(freeze.text), freeze)

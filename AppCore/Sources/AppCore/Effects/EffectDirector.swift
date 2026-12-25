@@ -263,10 +263,21 @@ public final class EffectDirector {
         var stage = stage
         stage.facts = unseen(stage.facts)
         guard timeline.start(cue, stage: stage, at: start, skip: skip) else { return }
-        let limit = max(0, timeline.end - clock) + 0.2
+        watch()
+    }
+
+    /// Ends the clips if the frames stop coming. Late frames only make a clip longer (`tick`): as long as it
+    /// still moves, it keeps its end.
+    private func watch() {
+        let length = max(0, timeline.end - clock)
         watchdog?.cancel()
         watchdog = Task { [weak self] in
-            try? await Task.sleep(nanoseconds: UInt64(limit * 1_000_000_000))
+            try? await Task.sleep(nanoseconds: UInt64(length * 1_000_000_000))
+            var seen: Double?
+            while !Task.isCancelled, let now = self?.clock, now != seen {
+                seen = now
+                try? await Task.sleep(nanoseconds: 400_000_000)
+            }
             guard !Task.isCancelled else { return }
             self?.giveUp()
         }
