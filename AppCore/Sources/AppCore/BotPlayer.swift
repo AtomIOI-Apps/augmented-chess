@@ -33,10 +33,21 @@ public struct BotPlayer: Sendable {
         case .draft(let draft):
             return chooseDraftAction(actions: actions, draft: draft, state: state, color: color, rng: &rng)
         case .play:
-            return choosePlayAction(actions: actions, extras: extras, state: state, color: color, rng: &rng)
+            return choosePlayAction(
+                actions: actions, extras: extras, state: Self.searchState(for: state), color: color, rng: &rng)
         case .over:
             return nil
         }
+    }
+
+    /// The state the play search works on. Random events such as Shattered Board's cracks depend only
+    /// on the seed, the turn and the card, so with the match's seed the bot would foresee them. The
+    /// other seed is derived from the real one, which keeps the bot deterministic.
+    static func searchState(for state: MatchState) -> MatchState {
+        var blind = state
+        var mix = SplitMix64(seed: state.config.seed.value ^ 0x5EA2_C4B1_1D5E_ED00)
+        blind.config.seed = MatchSeed(mix.next())
+        return blind
     }
 
     // MARK: - Draft heuristics
