@@ -139,8 +139,10 @@ final class EffectLayer {
             material.baseColor = .init(tint: Self.color(surface.tint), texture: painted ? texture("fx-palette") : nil)
             material.metallic = .init(floatLiteral: metal)
             material.roughness = .init(floatLiteral: rough)
-            material.emissiveColor = .init(color: Self.color(emissive), texture: nil)
-            material.emissiveIntensity = 1
+            // Above 1 an emissive is a colour times a strength.
+            let strength = max(1, emissive.max())
+            material.emissiveColor = .init(color: Self.color(emissive / strength), texture: nil)
+            material.emissiveIntensity = strength
             material.faceCulling = .none
             if surface.opacity < 0.999 { material.blending = .transparent(opacity: .init(floatLiteral: surface.opacity)) }
             return material
