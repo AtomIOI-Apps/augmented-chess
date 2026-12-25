@@ -119,11 +119,50 @@ public enum DraftStyle: String, Codable, Sendable, CaseIterable, Identifiable {
     }
 }
 
+struct ScenarioCard: Hashable, Sendable {
+    var id: AugmentID
+    var owner = PlayerColor.white
+    var counters: [String: Int] = [:]
+    var cooldown = 0
+    var uses: Int?
+}
+
 /// A fixed start position with scripted opponent replies. Only UI tests use one.
 public struct MatchScenario: Hashable, Sendable {
     public let startFEN: String
     /// Replies like "a7a6"; the opponent plays the first one that is legal, else it searches as usual.
     public let replies: [String]
+    /// Cards, Heirs and shields already in play.
+    var cards: [ScenarioCard] = []
+    var heirs: [Square] = []
+    var shields: [Square] = []
+    var brokenShields: [Square] = []
+
+    init(startFEN: String, replies: [String]) {
+        self.startFEN = startFEN
+        self.replies = replies
+    }
+
+    func deal(into state: inout MatchState) {
+        for card in cards {
+            var owned = OwnedAugment(id: card.id, stage: 0)
+            owned.counters = card.counters
+            owned.cooldown = card.cooldown
+            owned.usesRemaining = card.uses
+            state[player: card.owner].augments.append(owned)
+        }
+        func mark(_ squares: [Square], _ change: (inout PieceStatus) -> Void) {
+            for square in squares {
+                guard let id = state.position[square]?.id else { continue }
+                var status = state.status(of: id)
+                change(&status)
+                state.statuses[id] = status
+            }
+        }
+        mark(heirs) { $0.isHeir = true }
+        mark(shields) { $0.shield = 1; $0.tags[GlassCannon.glassTag] = 1 }
+        mark(brokenShields) { $0.tags[GlassCannon.glassTag] = 1; $0.tags[GlassCannon.regrowTag] = 4 }
+    }
 
     func reply(in actions: [Action]) -> Action? {
         for reply in replies {
@@ -186,7 +225,9 @@ public struct MatchSetup: Identifiable, Hashable, Sendable {
     }
 
     /// The draft schedule this match actually uses.
-    public var effectiveDraftConfig: DraftConfig { augmentsEnabled ? draftStyle.draftConfig : .none }
+    public var effectiveDraftConfig: DraftConfig {
+        augmentsEnabled && scenario?.cards.isEmpty != false ? draftStyle.draftConfig : .none
+    }
 
     public var humanColor: PlayerColor { playedWhite ? .white : .black }
     public var opponentColor: PlayerColor { humanColor.opponent }
@@ -229,6 +270,31 @@ public struct MatchSetup: Identifiable, Hashable, Sendable {
         setup.timeControl = .ranked
         setup.scenario = MatchScenario(startFEN: "r1b1kb1r/pp1p1ppp/1qp2n2/4p2Q/2B1P3/2N5/PPPP1PPP/R1B1K1NR w KQkq - 4 5",
                                        replies: ["a7a6"])
+        return setup
+    }
+
+    /// UI-test matches with the new cards already in play (`-uiTestCards <name>`).
+    public static func uiTestCards(_ name: String, startFEN: String? = nil) -> MatchSetup? {
+        var scenario = MatchScenario(startFEN: startFEN ?? "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1",
+                                     replies: ["a7a6", "a6a5"])
+        let double = ScenarioCard(id: DoubleTime.id, counters: [DoubleTime.turnsKey: 4])
+        let swap = ScenarioCard(id: VanguardSwap.id)
+        switch name {
+        case "double": scenario.cards = [double]
+        case "swap": scenario.cards = [swap]
+        case "cracks":
+            scenario.cards = [ScenarioCard(id: ShatteredBoard.id, owner: .black, counters: [ShatteredBoard.crackKey: 1])]
+        case "marks":
+            scenario.cards = [ScenarioCard(id: HeirApparent.id), ScenarioCard(id: GlassCannon.id)]
+            scenario.heirs = [.named("c2"), .named("f2")]
+            scenario.shields = [.named("a1"), .named("c1")]
+            scenario.brokenShields = [.named("f1"), .named("h1")]
+        case "hud":
+            scenario.cards = [double, swap, ScenarioCard(id: TwinStep.id, uses: 1), ScenarioCard(id: NecromancersToll.id)]
+        default: return nil
+        }
+        var setup = uiTestDraft
+        setup.scenario = scenario
         return setup
     }
 

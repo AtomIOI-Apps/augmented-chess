@@ -36,6 +36,20 @@ struct BoardSnapshot: Equatable, Sendable {
     var lastingID: UUID? = nil
     /// One frozen effect moment (gallery).
     var moment: EffectFreeze? = nil
+    /// The first Double Time step, drawn but not played. `projection` stays the real position.
+    var preview: StepEvent? = nil
+    var previewSquares: [SquareView]? = nil
+    var swapMarks: [Square] = []
+    var swapChosen = false
+
+    /// What the boards draw.
+    var drawn: [SquareView] { previewSquares ?? projection.squares }
+    var stagedOrigin: Square? { preview?.move.from ?? stagedStep?.from }
+    var stagedLanding: Square? { preview?.landedOn ?? stagedStep?.to }
+
+    var spokenBoard: String {
+        [spokenState, BoardSpeech.marks(drawn)].filter { !$0.isEmpty }.joined(separator: ". ")
+    }
 
     /// The boards have no per-square elements, so this is what VoiceOver hears about marked squares.
     var spokenState: String {
@@ -43,6 +57,10 @@ struct BoardSnapshot: Equatable, Sendable {
         if let step = stagedStep {
             parts.append("First pawn, \(step.from.name) to \(step.to.name)")
         }
+        if let preview {
+            parts.append("First move, \(preview.move.from.name) to \(preview.landedOn.name)")
+        }
+        if let swap = BoardSpeech.swap(swapMarks) { parts.append(swap) }
         for hint in hints {
             if case .move(let move) = hint.action, move.flag == .quickCastle {
                 parts.append("Rook on \(hint.to.name): castles")
@@ -128,7 +146,7 @@ struct ChessBoard3DView: View {
             scene.cancelTasks()
         }
         .accessibilityIdentifier("board3D")
-        .accessibilityValue(snapshot.spokenState)
+        .accessibilityValue(snapshot.spokenBoard)
     }
 
     private func configureScene() {
@@ -176,6 +194,19 @@ final class BoardScene {
         static let occupiedDotDiameter: Float = 0.108
         static let ringBarThickness: Float = 0.010
         static let haloDiameter: Float = 0.095
+        static let crackY: Float = 0.0011
+        static let badgeSize: Float = 0.042
+
+        static func badgeY(above kind: PieceKind) -> Float {
+            switch kind {
+            case .pawn: 0.122
+            case .rook: 0.167
+            case .knight: 0.192
+            case .bishop: 0.203
+            case .queen: 0.235
+            case .king: 0.268
+            }
+        }
 
         /// Per-piece scale tuned so all six silhouettes separate cleanly in 3D portrait view
         /// while staying comfortably inside the 0.12 m square footprint.
@@ -306,6 +337,10 @@ final class BoardScene {
     @ObservationIgnored private var rankLabels: [ModelEntity] = []
 
     @ObservationIgnored private var pieces: [PieceID: Entity] = [:]
+    /// The first step of this batch already stood on the board as a preview.
+    @ObservationIgnored private var firstStepShown = false
+    @ObservationIgnored private var cardMarks: [PlacedMark: ModelEntity] = [:]
+    @ObservationIgnored private var markMaterials: [CardMark: UnlitMaterial] = [:]
     @ObservationIgnored private var pieceMeta: [PieceID: PieceMeta] = [:]
     @ObservationIgnored private var templates: [PieceKind: Entity] = [:]
 
@@ -466,7 +501,7 @@ final class BoardScene {
         isReady = true
         lastSequence = current.batch.sequence
         lastSnapshot = current
-        FlowTiming.measure(.spawn) { reconcile(current.projection) }
+        FlowTiming.measure(.spawn) { reconcile(current.drawn) }
         applyOverlays(current)
         applyTheme(board: current.boardTheme, piece: current.pieceTheme)
         applyViewer(current.viewer, animated: false)
@@ -549,7 +584,7 @@ final class BoardScene {
         for entity in pieces.values { entity.isEnabled = true }
         isAnimating = false
         if let latest = latestSnapshot {
-            reconcile(latest.projection)
+            reconcile(latest.drawn)
             applyOverlays(latest)
         }
         markSettled()
@@ -879,7 +914,7 @@ final class BoardScene {
             lastSnapshot = snapshot
             latestSnapshot = snapshot
             lastSequence = snapshot.batch.sequence
-            reconcile(snapshot.projection)
+            reconcile(snapshot.drawn)
             applyOverlays(snapshot)
             rearmDealIn()
             return
@@ -889,13 +924,13 @@ final class BoardScene {
             lastSequence = snapshot.batch.sequence
             if snapshot.batch.events.isEmpty {
                 if !isAnimating {
-                    reconcile(snapshot.projection)
+                    reconcile(snapshot.drawn, glides: true)
                 }
                 applyOverlays(snapshot)
             } else {
                 animationTask?.cancel()
                 if isAnimating, let prev = previousSnapshot {
-                    reconcile(prev.projection)
+                    reconcile(prev.drawn)
                 }
                 applyOverlays(snapshot)
                 animationGeneration &+= 1
@@ -903,6 +938,8 @@ final class BoardScene {
                 let batch = snapshot.batch
                 // Before the task starts: another sync must not reconcile (a new Pawn would pop in).
                 isAnimating = true
+                let shown = previousSnapshot?.preview?.move
+                firstStepShown = shown != nil && shown == batch.events.first?.move
                 finishing = snapshot.finish
                 if let finish = snapshot.finish { dolly(to: finish.square) }
                 animationTask = Task { [weak self] in
@@ -914,7 +951,7 @@ final class BoardScene {
         }
 
         if !isAnimating {
-            reconcile(snapshot.projection)
+            reconcile(snapshot.drawn, glides: previousSnapshot?.preview != snapshot.preview)
         }
         applyOverlays(snapshot)
     }
@@ -1010,12 +1047,13 @@ final class BoardScene {
 
     // MARK: - Piece Reconciliation
 
-    func reconcile(_ projection: MatchProjection) {
+    /// `glides`: pieces that changed squares without a move (a swap, a preview) slide there.
+    func reconcile(_ drawn: [SquareView], glides: Bool = false) {
         var liveIDs = Set<PieceID>()
         // A piece added to a board that already has pieces (Reinforcements) drops in.
         let hadPieces = !pieces.isEmpty
 
-        for sqView in projection.squares {
+        for sqView in drawn {
             let index = sqView.square.index
             let isVoid = sqView.tile.kind == .void
             if index < squares.count {
@@ -1038,10 +1076,16 @@ final class BoardScene {
             let expectedMeta = PieceMeta(kind: piece.kind, color: piece.color)
 
             if let existing = pieces[piece.id], pieceMeta[piece.id] == expectedMeta {
+                let changedSquare = existing.name != "pc-\(index)"
                 existing.name = "pc-\(index)"
                 if existing !== fallenKing {
                     existing.scale = [1, 1, 1]
-                    existing.position = targetPos
+                    if glides, changedSquare, dealAllowed {
+                        existing.move(to: Transform(translation: targetPos), relativeTo: boardRoot,
+                                      duration: Anim.slideDuration, timingFunction: .easeInOut)
+                    } else {
+                        existing.position = targetPos
+                    }
                 }
                 if piece.kind == .knight, let model = existing.children.first {
                     model.orientation = Self.knightOrientation(for: piece.color, at: sqView.square)
@@ -1100,7 +1144,7 @@ final class BoardScene {
 
         var newPulsing = Set<Int>()
 
-        for sqView in snapshot.projection.squares {
+        for sqView in snapshot.drawn {
             let idx = sqView.square.index
             guard idx < overlays.count else { continue }
 
@@ -1108,11 +1152,7 @@ final class BoardScene {
             squares[idx].isEnabled = !isVoid
             voidCaps[idx].isEnabled = isVoid
 
-            let hasHalo = sqView.piece != nil && (
-                (sqView.status?.shield ?? 0) > 0
-                || sqView.status?.isHeir == true
-                || !sqView.badges.isEmpty
-            )
+            let hasHalo = sqView.hasRing
             halos[idx].isEnabled = hasHalo && !isVoid
 
             if isVoid {
@@ -1149,10 +1189,10 @@ final class BoardScene {
                 overlays[idx].model?.materials = [overlayMaterials.kingCapturable]
                 overlays[idx].isEnabled = true
                 newPulsing.insert(idx)
-            } else if snapshot.selected == sqView.square || snapshot.stagedStep?.from == sqView.square {
+            } else if snapshot.selected == sqView.square || snapshot.stagedOrigin == sqView.square {
                 overlays[idx].model?.materials = [overlayMaterials.selected]
                 overlays[idx].isEnabled = true
-            } else if snapshot.pendingTo == sqView.square || snapshot.stagedStep?.to == sqView.square {
+            } else if snapshot.pendingTo == sqView.square || snapshot.stagedLanding == sqView.square {
                 overlays[idx].model?.materials = [overlayMaterials.pendingTo]
                 overlays[idx].isEnabled = true
             } else if isLegalCapture {
@@ -1175,8 +1215,74 @@ final class BoardScene {
             }
         }
 
+        updateCardMarks(snapshot)
         updateKingPulse(newPulsing)
         updateSelectionMotion(snapshot)
+    }
+
+    // MARK: - Card Marks
+
+    private struct PlacedMark: Hashable {
+        let mark: CardMark
+        let square: Int
+        /// The piece it floats above; nil for a mark that lies on the square.
+        let above: PieceKind?
+    }
+
+    /// Built only while a card needs them, and taken away with the state they show.
+    private func updateCardMarks(_ snapshot: BoardSnapshot) {
+        var wanted = Set<PlacedMark>()
+        for view in snapshot.drawn where view.tile.kind != .void {
+            let index = view.square.index
+            if view.isCracked { wanted.insert(PlacedMark(mark: .crack, square: index, above: nil)) }
+            if let badge = view.cardBadge {
+                wanted.insert(PlacedMark(mark: badge, square: index, above: view.piece?.kind))
+            }
+        }
+        for square in snapshot.swapMarks {
+            wanted.insert(PlacedMark(mark: .swap(partner: snapshot.swapChosen), square: square.index, above: nil))
+        }
+        for (key, entity) in cardMarks where !wanted.contains(key) {
+            entity.removeFromParent()
+            cardMarks[key] = nil
+        }
+        for key in wanted where cardMarks[key] == nil {
+            let entity = cardMarkEntity(key)
+            boardRoot.addChild(entity)
+            cardMarks[key] = entity
+        }
+    }
+
+    private func cardMarkEntity(_ key: PlacedMark) -> ModelEntity {
+        let material = cardMarkMaterial(key.mark)
+        var position = Self.squarePosition(Square(index: key.square))
+        guard let kind = key.above else {
+            let entity = ModelEntity(mesh: .generatePlane(width: Layout.overlaySize, depth: Layout.overlaySize),
+                                     materials: [material])
+            position.y = key.mark == .crack ? Layout.crackY : Layout.markerY
+            entity.position = position
+            return entity
+        }
+        let entity = ModelEntity(mesh: .generatePlane(width: Layout.badgeSize, height: Layout.badgeSize),
+                                 materials: [material])
+        position.y = Layout.badgeY(above: kind)
+        entity.position = position
+        entity.components.set(BillboardComponent())
+        return entity
+    }
+
+    private func cardMarkMaterial(_ mark: CardMark) -> UnlitMaterial {
+        if let made = markMaterials[mark] { return made }
+        let renderer = ImageRenderer(content: CardMarkView(mark: mark, side: 128))
+        renderer.scale = 1
+        var material = Self.unlitMaterial(color: .white, opacity: 1)
+        if let image = renderer.cgImage, let texture = try? TextureResource(image: image, options: .init(semantic: .color)) {
+            material.color = .init(tint: .white, texture: .init(texture))
+        } else {
+            material.color = .init(tint: .clear)
+        }
+        markMaterials[mark] = material
+        return material
     }
 
     private func updateKingPulse(_ next: Set<Int>) {
@@ -1268,7 +1374,7 @@ final class BoardScene {
             if animationGeneration == generation {
                 isAnimating = false
                 if let latest = latestSnapshot {
-                    reconcile(latest.projection)
+                    reconcile(latest.drawn)
                     applyOverlays(latest)
                     effects?.director.settled(moving: false)
                 }
@@ -1277,6 +1383,11 @@ final class BoardScene {
 
         for (index, event) in batch.events.enumerated() {
             if Task.isCancelled { break }
+            if index == 0, firstStepShown {
+                onLanded?(batch, index)
+                effects?.director.landed(step: index)
+                continue
+            }
             guard let pieceEntity = pieces[event.pieceID] else {
                 onLanded?(batch, index)
                 effects?.director.landed(step: index)
@@ -1771,7 +1882,7 @@ final class BoardScene {
     }
 
     private func hideDrawnHalos(_ snapshot: BoardSnapshot) {
-        for view in snapshot.projection.squares where halos.indices.contains(view.square.index) && !EffectRegistry.keepsHalo(view) {
+        for view in snapshot.drawn where halos.indices.contains(view.square.index) && !EffectRegistry.keepsHalo(view) {
             halos[view.square.index].isEnabled = false
         }
     }

@@ -32,6 +32,8 @@ struct AugmentedChessApp: App {
     private static var uiTestSetup: MatchSetup {
         let args = ProcessInfo.processInfo.arguments
         if args.contains("-uiTestMate") { return .uiTestMate }
+        if let i = args.firstIndex(of: "-uiTestCards"), args.indices.contains(i + 1),
+           let setup = MatchSetup.uiTestCards(args[i + 1]) { return setup }
         if args.contains("-uiTestSilver") { return .uiTestSilver }
         return args.contains("-uiTestDraft") ? .uiTestDraft : .uiTest
     }

@@ -25,7 +25,7 @@ struct AugmentSlotsRow: View {
 
     var body: some View {
         let slots = controller.augmentSlots(for: color)
-        let abilities = controller.hud(for: color).abilities
+        let abilities = controller.tapAbilities(for: color)
 
         HStack(spacing: 6) {
             if !abilities.isEmpty {
@@ -94,6 +94,7 @@ struct AugmentSlotsRow: View {
             }
             .buttonStyle(.pressable)
             .accessibilityLabel("\(pill.name), \(pill.tier.description) augment")
+            .accessibilityValue(pill.counterText ?? "")
 
         case .upcoming(let stage, let turn, let tier):
             VStack(spacing: 2) {

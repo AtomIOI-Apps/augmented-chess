@@ -12,7 +12,8 @@ extension MatchController {
     /// Plain matches (no draft stages) return `[]`. A draft that is currently open counts as `.upcoming`.
     public func augmentSlots(for color: PlayerColor) -> [AugmentSlot] {
         let stages = state.config.draft.stagesAfterFullTurns
-        guard !stages.isEmpty else { return [] }
+        // Only a fixed test match has cards without drafts.
+        guard !stages.isEmpty else { return hud(for: color).pills.map { .owned($0) } }
 
         let pillsByID = Dictionary(
             hud(for: color).pills.map { ($0.id, $0) },

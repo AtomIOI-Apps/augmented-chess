@@ -38,6 +38,8 @@ struct ChessBoard2DView: View {
 
     // Phase 7c motion: selected piece lifts, landing pops, a rejected tap shakes the piece.
     @State private var travelling = false
+    /// The step on show as a preview; it must not play again when its turn commits.
+    @State private var shownPreview: StepEvent?
     @State private var shakeSquare: Square?
     @State private var shakeOffset: CGFloat = 0
     @State private var lastSelected: Square?
@@ -55,6 +57,7 @@ struct ChessBoard2DView: View {
         let piece: Piece
         let square: Square
         let isLastMoveTo: Bool
+        var badge: CardMark? = nil
     }
 
     var body: some View {
@@ -62,7 +65,7 @@ struct ChessBoard2DView: View {
         let hintsByTo = buildHintsByTo()
         let placedPieces = buildPlacedPieces()
         let placedIDs = Set(placedPieces.map(\.id))
-        let hasCapturableKing = snapshot.projection.squares.contains { $0.overlays.contains(.kingCapturable) }
+        let hasCapturableKing = snapshot.drawn.contains { $0.overlays.contains(.kingCapturable) }
 
         ZStack {
             RoundedRectangle(cornerRadius: 14, style: .continuous)
@@ -94,7 +97,7 @@ struct ChessBoard2DView: View {
                             HStack(spacing: 0) {
                                 ForEach(0..<8, id: \.self) { col in
                                     let sq = square(atCol: col, row: row)
-                                    let sqView = snapshot.projection.squares[sq.index]
+                                    let sqView = snapshot.drawn[sq.index]
                                     squareCell(
                                         sqView: sqView,
                                         col: col,
@@ -126,6 +129,9 @@ struct ChessBoard2DView: View {
                                 pieceTheme: snapshot.pieceTheme
                             )
                             .frame(width: sqSide * 0.90, height: sqSide * 0.90)
+                            .overlay(alignment: .topTrailing) {
+                                if let badge = item.badge { CardMarkView(mark: badge, side: sqSide * 0.36) }
+                            }
                             .scaleEffect(pieceScale(item))
                             .shadow(color: .black.opacity(liftShadow(item) ? 0.35 : 0), radius: 6, y: 5)
                             .offset(x: item.square == shakeSquare ? shakeOffset : 0,
@@ -149,16 +155,23 @@ struct ChessBoard2DView: View {
                     .animation(.easeInOut(duration: 0.22 * pace), value: placedPieces)
                     .allowsHitTesting(false)
 
+                    ForEach(snapshot.swapMarks, id: \.index) { square in
+                        let pos = gridPosition(for: square)
+                        CardMarkView(mark: .swap(partner: snapshot.swapChosen), side: sqSide)
+                            .position(x: (CGFloat(pos.col) + 0.5) * sqSide, y: (CGFloat(pos.row) + 0.5) * sqSide)
+                    }
+                    .allowsHitTesting(false)
+
                     // Layer 3: Legal move dots & capture rings rendered cleanly above pieces.
                     if snapshot.showLegalMoves {
                         ForEach(hintsByTo.keys.sorted(), id: \.index) { targetSquare in
                             if let squareHints = hintsByTo[targetSquare],
-                               snapshot.projection.squares[targetSquare.index].tile.kind != .void {
+                               snapshot.drawn[targetSquare.index].tile.kind != .void {
                                 let pos = gridPosition(for: targetSquare)
                                 let isCapture = squareHints.contains(where: \.isCapture)
                                 let isAugment = squareHints.contains(where: { $0.origin.augmentID != nil })
 
-                                let isOccupied = snapshot.projection.squares[targetSquare.index].piece != nil
+                                let isOccupied = snapshot.drawn[targetSquare.index].piece != nil
 
                                 moveHintMarker(isCapture: isCapture, isAugment: isAugment,
                                                isOccupied: isOccupied, sqSide: sqSide)
@@ -189,7 +202,7 @@ struct ChessBoard2DView: View {
                 )
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel("Chess board")
-                .accessibilityValue(snapshot.spokenState)
+                .accessibilityValue(snapshot.spokenBoard)
                 .accessibilityIdentifier("board2D")
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
@@ -239,6 +252,10 @@ struct ChessBoard2DView: View {
         }
         .onChange(of: hasCapturableKing) { _, active in
             updateKingPulse(active: active)
+        }
+        .onChange(of: snapshot.preview, initial: true) { _, step in
+            // Kept while a new batch is waiting for `handleBatchEvents`.
+            if step != nil || snapshot.batch.sequence == lastBatchSequence { shownPreview = step }
         }
         .onChange(of: snapshot.batch.sequence) { _, seq in
             guard seq != lastBatchSequence else { return }
@@ -309,18 +326,16 @@ struct ChessBoard2DView: View {
         let isLastMove = sqView.overlays.contains(.lastMoveFrom) || sqView.overlays.contains(.lastMoveTo)
         let isKingDanger = sqView.overlays.contains(.kingCapturable)
         let isFlashing = flashingSquares.contains(sq.index)
-        let isSelected = snapshot.selected == sq || snapshot.stagedStep?.from == sq
-        let isPendingTo = snapshot.pendingTo == sq || snapshot.stagedStep?.to == sq
-        let hasHalo = !isVoid && sqView.piece != nil && (
-            (sqView.status?.shield ?? 0) > 0
-            || sqView.status?.isHeir == true
-            || !sqView.badges.isEmpty
-        )
+        let isSelected = snapshot.selected == sq || snapshot.stagedOrigin == sq
+        let isPendingTo = snapshot.pendingTo == sq || snapshot.stagedLanding == sq
+        let hasHalo = !isVoid && sqView.hasRing
 
         ZStack {
             baseColor
 
             if !isVoid {
+                if sqView.isCracked { CardMarkView(mark: .crack, side: sqSide) }
+
                 if isFlashing {
                     Self.goldTint.opacity(0.75)
                 } else if isKingDanger {
@@ -450,7 +465,7 @@ struct ChessBoard2DView: View {
         let isPending = lastBatchSequence != -1 && batch.sequence != lastBatchSequence && !batch.events.isEmpty
         let holdsArrivals = isPending || flyingSequence == batch.sequence
 
-        var placed = snapshot.projection.squares
+        var placed = snapshot.drawn
             .compactMap { sqView -> PlacedPiece? in
                 guard sqView.tile.kind != .void, let piece = sqView.piece else { return nil }
                 // Drawn by `FallenKing2D` instead.
@@ -460,7 +475,8 @@ struct ChessBoard2DView: View {
                     id: piece.id,
                     piece: piece,
                     square: starts[piece.id] ?? sqView.square,
-                    isLastMoveTo: sqView.overlays.contains(.lastMoveTo)
+                    isLastMoveTo: sqView.overlays.contains(.lastMoveTo),
+                    badge: sqView.cardBadge
                 )
             }
         // A piece that a later step captures stays until that step starts.
@@ -491,11 +507,13 @@ struct ChessBoard2DView: View {
         stepSequence = batch.sequence
         stepsReleased = min(1, batch.events.count)
         flyingSequence = batch.events.isEmpty ? nil : batch.sequence
+        let firstShown = shownPreview != nil && shownPreview?.move == batch.events.first?.move
+        shownPreview = nil
         guard !batch.events.isEmpty else { return }
         for event in batch.events where event.shieldAbsorbed {
             flashShield(at: event.move.to.index)
         }
-        if !reduceMotion {
+        if !reduceMotion, !(firstShown && batch.events.count == 1) {
             withAnimation(Motion.pop) { travelling = true }
         }
         let pace = self.pace
@@ -503,6 +521,10 @@ struct ChessBoard2DView: View {
             // Pieces glide for 0.22 s, grown and shadowed; they drop back to size as feedback fires.
             // A second step starts once the first has landed.
             for index in batch.events.indices {
+                if index == 0, firstShown {
+                    onLanded?(batch, index)
+                    continue
+                }
                 if index > 0 {
                     guard stepSequence == batch.sequence else { return }
                     stepsReleased = index + 1

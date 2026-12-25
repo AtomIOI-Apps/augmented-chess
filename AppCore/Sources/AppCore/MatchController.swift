@@ -94,6 +94,8 @@ public final class MatchController {
     var twinStepPairs: [MultiMove]?
     /// The previewed first step of either two-step mode.
     var previewedStep: StepEvent?
+    /// Where the Rook goes when `previewedStep` castles.
+    var previewedRook: (from: Square, to: Square)?
     /// The legal swaps while the swap mode is on.
     var swapMoves: [AbilityActivation]?
     /// Listed once per state: listing on every view update costs too much.
@@ -163,7 +165,7 @@ public final class MatchController {
         // bad custom config from ever crashing the app.
         var plain = config
         plain.draft = .none
-        let initial: MatchState
+        var initial: MatchState
         if let s = try? engine.newMatch(config) {
             initial = s
         } else if let s = try? engine.newMatch(plain) {
@@ -173,6 +175,7 @@ public final class MatchController {
         } else {
             preconditionFailure("ChessEngine.newMatch failed for every fallback config")
         }
+        setup.scenario?.deal(into: &initial)
         state = initial
         // White always starts.
         let viewer: PlayerColor = setup.opponentKind == .samePhone ? .white : setup.humanColor

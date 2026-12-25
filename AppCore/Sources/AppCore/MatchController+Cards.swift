@@ -66,6 +66,17 @@ extension MatchController {
               let step = probe.lastEvents.first else { return }
         deselect()
         previewedStep = step
+        previewedRook = nil
+        switch move.flag {
+        case .castleKingside, .castleQueenside, .quickCastle:
+            for from in Square.all {
+                guard let rook = state.position[from], rook.kind == .rook, rook.color == step.mover,
+                      let to = Square.all.first(where: { probe.position[$0]?.id == rook.id }), to != from else { continue }
+                previewedRook = (from, to)
+            }
+        default:
+            break
+        }
     }
 
     func twoStepHints(from square: Square, in input: TwoStepInput) -> [MoveHint] {

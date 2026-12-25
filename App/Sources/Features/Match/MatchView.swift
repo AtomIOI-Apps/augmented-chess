@@ -548,7 +548,11 @@ struct MatchView: View {
             finish: controller.kingFall,
             effectsHeld: lingeringDraft != nil || controller.draftOnScreen != nil,
             effectSetting: controller.settings.effects,
-            lastingID: controller.lastingID
+            lastingID: controller.lastingID,
+            preview: controller.drawnStep,
+            previewSquares: controller.previewSquares,
+            swapMarks: controller.swapMarks,
+            swapChosen: controller.swapInput?.chosen != nil
         )
     }
 
@@ -858,40 +862,71 @@ struct MatchView: View {
                     .transition(.move(edge: .bottom).combined(with: .opacity))
             } else if let input = controller.twinStep {
                 HStack(spacing: 8) {
-                    twinStepPrompt(input.first == nil ? "Move the first pawn" : "Move a second pawn")
+                    cardPrompt(input.first == nil ? "Move the first pawn" : "Move a second pawn", id: "twinStepPrompt")
                     TwinStepPill(controller: controller)
                 }
-            } else if controller.twinStepAvailable {
-                TwinStepPill(controller: controller)
+            } else if let input = controller.swapInput {
+                HStack(spacing: 8) {
+                    cardPrompt(input.chosen == nil ? "Choose a piece to swap" : "Choose its neighbour", id: "swapPrompt")
+                    CardPill(title: "Cancel", systemImage: "xmark", identifier: "swapPill",
+                             spoken: "Cancel Vanguard Swap") { controller.cancelSwap() }
+                }
+            } else {
+                cardPills(controller: controller)
             }
         }
     }
 
-    private func twinStepPrompt(_ text: String) -> some View {
+    /// Double Time's prompt and buttons, and the pills that open Twin Step and Vanguard Swap.
+    @ViewBuilder
+    private func cardPills(controller: MatchController) -> some View {
+        let double = controller.twoStep
+        if let double, double.first != nil {
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 8) { secondMoveRow(controller: controller) }
+                VStack(spacing: 6) { secondMoveRow(controller: controller) }
+            }
+            .padding(.horizontal, 12)
+        } else if double != nil || controller.twinStepAvailable || controller.swapAvailable {
+            VStack(spacing: 6) {
+                if double != nil { cardPrompt("Double Time: move twice", id: "doubleTimePrompt") }
+                HStack(spacing: 8) {
+                    if controller.twinStepAvailable { TwinStepPill(controller: controller) }
+                    if controller.swapAvailable {
+                        CardPill(title: "Swap", systemImage: "arrow.left.arrow.right", identifier: "swapPill",
+                                 spoken: "Vanguard Swap, swap two neighbours") { controller.beginSwap() }
+                    }
+                }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func secondMoveRow(controller: MatchController) -> some View {
+        cardPrompt("Now your second move", id: "doubleTimePrompt")
+        HStack(spacing: 8) {
+            CardPill(title: "Just one move", systemImage: "checkmark", identifier: "justOneMove") {
+                controller.playJustOneMove()
+            }
+            CardPill(title: "Undo", systemImage: "arrow.uturn.backward", identifier: "undoFirstMove",
+                     spoken: "Undo the first move") { controller.takeBackFirstStep() }
+        }
+    }
+
+    private func cardPrompt(_ text: String, id: String) -> some View {
         Text(text)
             .font(.system(size: 14.5, weight: .semibold))
             .foregroundStyle(Palette.ink)
             .padding(.horizontal, 14)
             .padding(.vertical, 10)
             .background(hudGlassSurface)
-            .accessibilityIdentifier("twinStepPrompt")
+            .accessibilityIdentifier(id)
             .transition(.opacity)
-    }
-
-    private func confirmTitle(for move: MoveHint) -> String {
-        switch move.action {
-        case .multiMove:
-            return "Move both pawns?"
-        case .move(let step) where step.flag == .quickCastle:
-            return "Castle?"
-        default:
-            return "Move to \(move.to.name.uppercased())?"
-        }
     }
 
     private func confirmMoveBar(move: MoveHint, controller: MatchController) -> some View {
         HStack(spacing: 10) {
-            Text(confirmTitle(for: move))
+            Text(move.confirmTitle)
                 .font(.system(size: 14.5, weight: .semibold))
                 .foregroundStyle(Palette.ink)
                 .lineLimit(1)
