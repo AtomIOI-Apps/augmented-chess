@@ -6,7 +6,8 @@ enum SilverLook {
     /// The way a band lies on the stone, and the way a loose ribbon shows its face.
     static let lying: SIMD3<Float> = [0, 1, 0.01], waving: SIMD3<Float> = [0, 0.8, 0.6]
     static func shine(_ alpha: Float = 1, add: Float = 0.25) -> EffectStyle { .picture(.streak, tint, alpha, add: add) }
-    static func satin(_ alpha: Float = 1) -> EffectStyle { .solid([0.86, 0.92, 0.98], alpha, metal: 0.55, rough: 0.28, emissive: [0.16, 0.19, 0.23]) }
+    /// Glows more than the page's satin: the app has no surroundings for it to mirror.
+    static func satin(_ alpha: Float = 1) -> EffectStyle { .solid([0.86, 0.92, 0.98], alpha, metal: 0.55, rough: 0.28, emissive: [1.8, 2.0, 2.0]) }
     static let drops = EffectStyle.picture(.drop, flying: true)
     static let soil = EffectStyle.solid([0.36, 0.25, 0.16], rough: 0.95)
     static let light: SIMD3<Float> = [0.9, 0.97, 1]

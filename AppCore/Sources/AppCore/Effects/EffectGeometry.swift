@@ -12,6 +12,22 @@ struct EffectGeometry: Sendable {
     static let all: [EffectMesh: EffectGeometry] = Dictionary(uniqueKeysWithValues: EffectMesh.allCases.map { ($0, EffectGeometry($0.packed)) })
     static func of(_ mesh: EffectMesh) -> EffectGeometry { all[mesh]! }
 
+    /// The quad cut where the page's streak picture bends, so that its corners can carry that picture.
+    static let streak = EffectGeometry(across: [0, 0.25, 0.36, 0.437, 0.5, 0.563, 0.64, 0.75, 1], along: [0, 0.1, 0.9, 1])
+
+    private init(across: [Float], along: [Float]) {
+        uvs = along.flatMap { v in across.map { SIMD2($0, v) } }
+        positions = uvs.map { SIMD3($0.x - 0.5, $0.y - 0.5, 0) }
+        normals = uvs.map { _ in SIMD3(0, 0, 1) }
+        let row = across.count
+        indices = (0..<along.count - 1).flatMap { y in
+            (0..<row - 1).flatMap { x in
+                let i = y * row + x
+                return [i, i + 1, i + row + 1, i, i + row + 1, i + row]
+            }
+        }
+    }
+
     private init(_ packed: String) {
         let bytes = [UInt8](Data(base64Encoded: packed) ?? Data())
         func u16(_ i: Int) -> UInt16 { UInt16(bytes[i]) | UInt16(bytes[i + 1]) << 8 }
@@ -72,12 +88,20 @@ public struct EffectSurface: Sendable {
                     }
                 }
             case .beam where s.wheel != nil:
-                // Flat rays, each in the colour of its direction, all in one draw. The ramp mirrors itself: soft on both sides.
-                var rays = EffectSurface(look: .rainbow, tint: .one, opacity: alpha, additive: true)
-                rays.buildWheel(batch.mesh, batch.copies, eye: canvas.eye, around: s.wheel ?? .zero, hue: s.hue) { _, _, uv in
-                    Fx.clamp(uv.x, 0.01, 0.99)
+                // Streaks, each in the colour of its direction, one draw to cover and one to add.
+                var rays = EffectSurface(look: .rainbow, tint: .one, opacity: alpha * (1 - s.add))
+                rays.buildWheel(.streak, batch.copies, eye: canvas.eye, around: s.wheel ?? .zero, hue: s.hue) { _, _, uv in
+                    // The page's streak: a narrow bright core, a soft skirt and short soft ends.
+                    // The ramp reaches full strength halfway down.
+                    let d = min(1, abs(uv.x - 0.5) / 0.488)
+                    let across = min(1, Fx.power(1 - d, 2.6) + (d < 0.13 ? 0.5 : 0))
+                    let along = min(1, min(uv.y, 1 - uv.y) * 10)
+                    return max(0.005, across * along / 2)
                 }
-                result.append(rays)
+                if rays.opacity > 0.01 { result.append(rays) }
+                rays.opacity = alpha * s.add
+                rays.additive = true
+                if rays.opacity > 0.01 { result.append(rays) }
             case .beam:
                 paint(.beam, tint: s.color, alpha: alpha, add: s.add, batch.mesh, batch.copies, eye: canvas.eye, into: &result) { p, n, uv in
                     let facing = abs(Fx.dot(n, Fx.normal(canvas.eye - p)))
@@ -93,7 +117,8 @@ public struct EffectSurface: Sendable {
                 if let wheel = s.wheel {
                     // Pale glass with colour laid over it, so any number of petals stays one draw.
                     var tinted = EffectSurface(look: .rainbow, tint: .one, opacity: alpha)
-                    tinted.buildWheel(batch.mesh, batch.copies, eye: canvas.eye, around: wheel, hue: s.hue) { p, n, _ in
+                    tinted.buildWheel(.of(batch.mesh), batch.copies, eye: canvas.eye, around: wheel, hue: s.hue,
+                                      sheet: batch.mesh == .glasspetal) { p, n, _ in
                         ramp(0.30 + 0.62 * Glass(p, n, eye: canvas.eye).edge)
                     }
                     result.append(tinted)
@@ -152,15 +177,15 @@ public struct EffectSurface: Sendable {
     }
 
     /// Colours by direction around a point, per copy, so that no copy crosses the seam of the wheel.
-    private mutating func buildWheel(_ mesh: EffectMesh, _ copies: [EffectPlace], eye: SIMD3<Float>, around wheel: SIMD2<Float>, hue: Float,
-                                     strength: (SIMD3<Float>, SIMD3<Float>, SIMD2<Float>) -> Float) {
-        let points = EffectGeometry.of(mesh).positions, middle = points.reduce(.zero, +) / Float(max(points.count, 1))
+    private mutating func buildWheel(_ g: EffectGeometry, _ copies: [EffectPlace], eye: SIMD3<Float>, around wheel: SIMD2<Float>, hue: Float,
+                                     sheet: Bool = false, strength: (SIMD3<Float>, SIMD3<Float>, SIMD2<Float>) -> Float) {
+        let points = g.positions, middle = points.reduce(.zero, +) / Float(max(points.count, 1))
         (low, high) = (SIMD3(repeating: .infinity), SIMD3(repeating: -.infinity))
         for copy in copies {
             let c = copy.basis(middle) + copy.at, x = c.x - wheel.x, z = c.z - wheel.y
             let own = Fx.angle(z, x) / Fx.tau
             var one = self
-            one.build(mesh, [copy], eye: eye) { p, n, uv in
+            one.build(g, [copy], eye: eye, sheet: sheet) { p, n, uv in
                 let px = p.x - wheel.x, pz = p.z - wheel.y
                 let off = Fx.angle(x * pz - z * px, x * px + z * pz) / Fx.tau
                 let turns = own + Fx.clamp(off, -0.12, 0.12) + hue.truncatingRemainder(dividingBy: 1)
@@ -173,9 +198,13 @@ public struct EffectSurface: Sendable {
 
     private mutating func build(_ mesh: EffectMesh, _ copies: [EffectPlace], eye: SIMD3<Float>,
                                 uv: (SIMD3<Float>, SIMD3<Float>, SIMD2<Float>) -> SIMD2<Float>) {
-        let g = EffectGeometry.of(mesh)
         // Single sheets show their light side to the viewer from both sides.
         let sheet = [.petal, .glasspetal, .wing, .daisy, .plum].contains(mesh)
+        build(.of(mesh), copies, eye: eye, sheet: sheet, uv: uv)
+    }
+
+    private mutating func build(_ g: EffectGeometry, _ copies: [EffectPlace], eye: SIMD3<Float>, sheet: Bool,
+                                uv: (SIMD3<Float>, SIMD3<Float>, SIMD2<Float>) -> SIMD2<Float>) {
         vertices.removeAll(keepingCapacity: true)
         vertices.reserveCapacity(copies.count * g.indices.count)
         (low, high) = (SIMD3(repeating: .infinity), SIMD3(repeating: -.infinity))
