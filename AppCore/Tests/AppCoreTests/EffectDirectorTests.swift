@@ -12,6 +12,7 @@ final class EffectDirectorTests: XCTestCase {
         var canvas = EffectCanvas()
         var mood = EffectMood()
         var clockRuns = false
+        var rests = 0
         init(_ stage: EffectStage) { self.stage = stage }
         func effectStage() -> EffectStage? { stage }
         func effectCamera() -> (eye: SIMD3<Float>, pitch: Float) { ([0, 3.545396, 1.328283], 1.22173) }
@@ -23,6 +24,7 @@ final class EffectDirectorTests: XCTestCase {
         }
         func restore(_ pieces: Set<PieceID>) { for id in pieces { posed[id] = nil } }
         func runClock(_ on: Bool) { clockRuns = on }
+        func endMood() { rests += 1 }
     }
 
     private func board(_ freeze: EffectFreeze) -> EffectStage {
@@ -99,6 +101,30 @@ final class EffectDirectorTests: XCTestCase {
         run(director, 0.6)
         XCTAssertFalse(director.isRunning)
         XCTAssertTrue(host.posed.isEmpty)
+    }
+
+    func testEveryCutEndsTheDuskAtOnce() throws {
+        let next = MatchController(setup: .effectGallery(EffectFreeze(card: "ascendedMonarch", moment: .use, seconds: 0)),
+                                   settings: AppStore.demo().profile.settings)
+        let cuts: [(String, (EffectDirector) -> Void)] = [
+            ("the board stops", { $0.clear() }),
+            ("the app leaves the screen", { $0.suspend() }),
+            ("a tap", { $0.skip() }),
+            ("the next move", {
+                $0.update(match: next.setup.id, batch: MoveAnimationBatch(sequence: 7, events: [], mover: nil, givesCheck: false),
+                          projection: next.projection, held: false)
+            }),
+        ]
+        for (name, cut) in cuts {
+            let (host, director, clip) = try start("ascendedMonarch")
+            director.landed(step: 0)
+            for _ in 0..<Int(clip.length / 0.05) where host.mood.dusk == 0 { director.tick(0.05) }
+            XCTAssertGreaterThan(host.mood.dusk, 0, name)
+            let before = host.rests
+            cut(director)
+            XCTAssertGreaterThan(host.rests, before, name)
+            XCTAssertFalse(director.isRunning, name)
+        }
     }
 
     func testClearGivesEverythingBackAndStopsTheClock() throws {

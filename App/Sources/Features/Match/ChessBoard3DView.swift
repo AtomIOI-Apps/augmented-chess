@@ -926,6 +926,8 @@ final class BoardScene {
         let pieceChanged = lastThemeKey?.piece != piece
         lastThemeKey = key
         effects?.director.skip()
+        effects?.willRepaint()
+        defer { effects?.didRepaint() }
 
         if boardChanged {
             let style = BoardThemeStyle.forTheme(board)
@@ -1062,6 +1064,7 @@ final class BoardScene {
             pieces.removeValue(forKey: id)
             pieceMeta.removeValue(forKey: id)
         }
+        effects?.didRepaint()
     }
 
     private func spawnPiece(_ piece: Piece, at square: Square) -> Entity {

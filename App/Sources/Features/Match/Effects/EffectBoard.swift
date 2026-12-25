@@ -50,6 +50,7 @@ final class EffectBoard: EffectHost {
     private var touched: Set<PieceID> = []
     private var openTiles: Set<Square> = []
     private var shownMood = EffectMood()
+    private let shade = EffectDuskShade()
     private var frames: (any Cancellable)?
     private var watches: [AnyCancellable] = []
     private static let halfTurn = simd_quatf(angle: .pi, axis: [0, 1, 0])
@@ -157,11 +158,17 @@ final class EffectBoard: EffectHost {
             var material = access.material(piece.color)
             material.emissiveColor = .init(color: EffectLayer.color(piece.glowColor), texture: nil)
             material.emissiveIntensity = piece.glow * 0.8
-            access.paint(entity, material)
+            paint(entity, material)
             glowing.insert(piece.id)
         } else if glowing.remove(piece.id) != nil {
-            access.paint(entity, access.material(piece.color))
+            paint(entity, access.material(piece.color))
         }
+    }
+
+    /// A material of the board's own on one piece, shaded at once if it is dusk.
+    private func paint(_ entity: Entity, _ material: PhysicallyBasedMaterial) {
+        access.paint(entity, material)
+        shade.paint(entity)
     }
 
     func restore(_ pieces: Set<PieceID>) {
@@ -173,7 +180,7 @@ final class EffectBoard: EffectHost {
             guard let entity = entities[id] else { continue }
             entity.isEnabled = true
             entity.components.remove(OpacityComponent.self)
-            if glowed, let color = known[id]?.color { access.paint(entity, access.material(color)) }
+            if glowed, let color = known[id]?.color { paint(entity, access.material(color)) }
             // The square it stands on now; the board may be about to move it from there.
             entity.transform = Transform(translation: [Self.centre(entity.position.x), 0, Self.centre(entity.position.z)])
         }
@@ -186,10 +193,41 @@ final class EffectBoard: EffectHost {
 
     func show(_ canvas: EffectCanvas, mood: EffectMood) {
         layer.root.orientation = isBlack ? Self.halfTurn : simd_quatf(angle: 0, axis: [0, 1, 0])
+        if mood != shownMood {
+            shownMood = mood
+            set(mood)
+        }
+        if Self.step(mood.dusk) != shade.dusk {
+            shadeBoard(Self.step(mood.dusk))
+        }
         layer.draw(canvas)
-        guard mood != shownMood else { return }
-        shownMood = mood
-        set(mood)
+    }
+
+    /// In 16 steps, so most frames leave the materials alone.
+    private static func step(_ dusk: Float) -> Float { (dusk * 16).rounded() / 16 }
+
+    private func shadeBoard(_ dusk: Float) {
+        // The effect layer shades its own meshes as it draws them.
+        shade.apply(dusk, below: access.boardRoot.parent ?? access.boardRoot, except: layer.root)
+        layer.shade = EffectDuskShade.factor(dusk)
+    }
+
+    /// Lamps, camera, veil and materials as with no effect, at once: no frame may follow.
+    func endMood() {
+        guard shownMood != EffectMood() || shade.dusk > 0 else { return }
+        shownMood = EffectMood()
+        set(shownMood)
+        shadeBoard(0)
+    }
+
+    /// Before the board swaps materials, so that none of ours is taken for the board's own.
+    func willRepaint() {
+        shadeBoard(0)
+    }
+
+    /// After the board made or swapped materials: they join a running dusk in the same frame.
+    func didRepaint() {
+        shadeBoard(Self.step(shownMood.dusk))
     }
 
     /// Dusk, warm light, and the camera's small push. The camera's own nudges stay untouched.

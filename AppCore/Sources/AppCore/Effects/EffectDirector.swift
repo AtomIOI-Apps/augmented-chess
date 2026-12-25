@@ -15,6 +15,8 @@ public protocol EffectHost: AnyObject {
     func restore(_ pieces: Set<PieceID>)
     /// Starts or stops the calls to `tick`.
     func runClock(_ on: Bool)
+    /// A clip was cut short: the dusk and all else it did to the board ends now, frame or no frame.
+    func endMood()
 }
 
 /// Decides when clips start and end. It never blocks a tap, and it gives every piece back: when a clip
@@ -167,6 +169,7 @@ public final class EffectDirector {
     public func skip() {
         guard timeline.isRunning, clock >= landsAt else { return }
         _ = timeline.finish()
+        host?.endMood()
         drawFrame()
     }
 
@@ -196,6 +199,7 @@ public final class EffectDirector {
         host?.restore(posed)
         posed.removeAll()
         host?.pose([], open: [])
+        host?.endMood()
     }
 
     private func begin(_ cue: EffectCue, _ stage: EffectStage, at start: Double, skip: Float = 0) {
@@ -212,6 +216,7 @@ public final class EffectDirector {
     private func giveUp() {
         guard timeline.isRunning else { return }
         _ = timeline.finish()
+        host?.endMood()
         drawFrame()
     }
 

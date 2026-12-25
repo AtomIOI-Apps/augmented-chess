@@ -108,15 +108,17 @@ public struct EffectSurface: Sendable {
                     return SIMD2(Fx.clamp(facing, 0.01, 0.99), ramp(1 - uv.y))
                 }
             case .glass:
-                var body = EffectSurface(look: .glass, tint: s.color, opacity: s.wheel == nil ? alpha : alpha * 0.45)
+                // Coloured petals keep little of the pale body: on the page their glass has no white in it.
+                var body = EffectSurface(look: .glass, tint: s.color, opacity: s.wheel == nil ? alpha : alpha * 0.1)
                 body.build(batch.mesh, batch.copies, eye: canvas.eye) { p, n, _ in
                     let g = Glass(p, n, eye: canvas.eye)
                     return SIMD2(s.sparkle ? Fx.clamp(g.glint, 0.01, 0.99) : 0.01, ramp(g.edge))
                 }
                 result.append(body)
                 if let wheel = s.wheel {
-                    // Pale glass with colour laid over it, so any number of petals stays one draw.
-                    var tinted = EffectSurface(look: .rainbow, tint: .one, opacity: alpha)
+                    // Colour laid over a faint glass, so any number of petals stays one draw. Darker and weaker than
+                    // the page's numbers, because light that is blended and added in linear looks much stronger.
+                    var tinted = EffectSurface(look: .rainbow, tint: SIMD3(repeating: 0.72), opacity: alpha * 0.62)
                     tinted.buildWheel(.of(batch.mesh), batch.copies, eye: canvas.eye, around: wheel, hue: s.hue,
                                       sheet: batch.mesh == .glasspetal) { p, n, _ in
                         ramp(0.30 + 0.62 * Glass(p, n, eye: canvas.eye).edge)
@@ -124,7 +126,7 @@ public struct EffectSurface: Sendable {
                     result.append(tinted)
                 }
                 guard s.rim > 0 else { continue }
-                var rim = EffectSurface(look: .rainbow, tint: .one, opacity: min(1, alpha * s.rim), additive: true)
+                var rim = EffectSurface(look: .rainbow, tint: .one, opacity: min(1, alpha * s.rim) * (s.wheel == nil ? 1 : 0.4), additive: true)
                 rim.build(batch.mesh, batch.copies, eye: canvas.eye) { p, n, _ in
                     let g = Glass(p, n, eye: canvas.eye)
                     // Eight turns fit the ramp; the middle keeps every place on the board inside it.

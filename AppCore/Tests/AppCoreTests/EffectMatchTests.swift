@@ -66,6 +66,7 @@ final class EffectMatchTests: XCTestCase {
             }
         }
         func runClock(_ on: Bool) {}
+        func endMood() {}
     }
 
     private struct Played { let table: Table, director: EffectDirector, log: Log }
