@@ -17,8 +17,8 @@ final class EffectLayer {
     private var slots: [Slot] = []
     private var lamps: [PointLight] = []
     private var textures: [String: TextureResource] = [:]
-    /// The same pictures laid on black, for the draws that add light.
-    private var addingTextures: [String: TextureResource] = [:]
+    /// The soft shaft laid on black, for its adding draw.
+    private var shaft: TextureResource?
     private var covering = UnlitMaterial(applyPostProcessToneMap: false)
     private var adding: UnlitMaterial?
     private let sorting = ModelSortGroup(depthPass: nil)
@@ -39,7 +39,7 @@ final class EffectLayer {
         for name in ["fx-atlas", "fx-glass", "fx-rainbow", "fx-beam", "fx-palette"] {
             guard let image = UIImage(named: name)?.cgImage else { continue }
             textures[name] = Self.resource(image)
-            if name != "fx-palette", let dark = Self.onBlack(image) { addingTextures[name] = Self.resource(dark) }
+            if name == "fx-beam" { shaft = Self.onBlack(image).flatMap(Self.resource) }
         }
     }
 
@@ -47,8 +47,7 @@ final class EffectLayer {
         try? TextureResource(image: image, options: .init(semantic: .color))
     }
 
-    /// An opaque copy with the colour multiplied by alpha. The adding blend may not read alpha, so the
-    /// fall-off has to be in the colour; with no alpha left it cannot be applied a second time either.
+    /// An opaque copy with the colour multiplied by alpha, in the picture's own sRGB values.
     private static func onBlack(_ image: CGImage) -> CGImage? {
         guard let space = CGColorSpace(name: CGColorSpace.sRGB),
               let context = CGContext(data: nil, width: image.width, height: image.height, bitsPerComponent: 8,
@@ -134,7 +133,7 @@ final class EffectLayer {
         case .picture: return unlit("fx-atlas", surface)
         case .glass: return unlit("fx-glass", surface)
         case .rainbow: return unlit("fx-rainbow", surface)
-        case .beam: return unlit("fx-beam", surface)
+        case .beam: return surface.additive ? shaftLight(surface) : unlit("fx-beam", surface)
         case .solid(let metal, let rough, let emissive, let painted):
             var material = PhysicallyBasedMaterial()
             material.baseColor = .init(tint: Self.color(surface.tint), texture: painted ? texture("fx-palette") : nil)
@@ -149,16 +148,19 @@ final class EffectLayer {
     }
 
     private func unlit(_ name: String, _ surface: EffectSurface) -> UnlitMaterial {
-        if surface.additive, var material = adding {
-            // The draw's own strength goes into the colour, once: opacity may not be read when adding.
-            let picture = addingTextures[name].map { MaterialParameters.Texture($0) }
-            material.color = .init(tint: Self.color(surface.tint * surface.opacity), texture: picture ?? texture(name))
-            material.blending = .transparent(opacity: .init(floatLiteral: 1.0))
-            return material
-        }
-        var material = covering
+        var material = surface.additive ? adding ?? covering : covering
         material.color = .init(tint: Self.color(surface.tint), texture: texture(name))
         material.blending = .transparent(opacity: .init(floatLiteral: surface.opacity))
+        return material
+    }
+
+    /// The page blends in display values, RealityKit in linear light, where added light looks much
+    /// stronger. Glints, rings and stars may be that strong; the wide shaft then turns into a flat slab.
+    /// So its colour and strength are multiplied before they become linear.
+    private func shaftLight(_ surface: EffectSurface) -> UnlitMaterial {
+        guard var material = adding, let shaft else { return unlit("fx-beam", surface) }
+        material.color = .init(tint: Self.color(surface.tint * surface.opacity), texture: .init(shaft))
+        material.blending = .transparent(opacity: .init(floatLiteral: 1.0))
         return material
     }
 
