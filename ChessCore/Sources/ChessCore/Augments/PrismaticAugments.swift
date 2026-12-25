@@ -1,5 +1,5 @@
-// Prismatic cards: Recombobulator (Knights and Bishops are rebuilt) and Glass Cannon (Knights are
-// traded for shields that grow back).
+// Prismatic cards: Recombobulator (Knights and Bishops are rebuilt), Glass Cannon (Knights are
+// traded for shields that grow back) and Shattered Board (edge squares crack, then fall away).
 
 public struct Recombobulator: AugmentBehavior {
     public static let id: AugmentID = "recombobulator"
@@ -115,5 +115,132 @@ public struct GlassCannon: AugmentBehavior {
             if status.shield > 0 { up += 1 }
         }
         return total > 0 ? "\(up)/\(total)" : nil
+    }
+}
+
+/// Every few full turns, four mirrored edge squares fall away for good, after a crack warning.
+/// If both players own it there is one schedule, kept by the earlier pick, or White's if picked together.
+public struct ShatteredBoard: AugmentBehavior {
+    public static let id: AugmentID = "shatteredBoard"
+    /// Counter: turn ends since the pick or the last collapse.
+    public static let ticksKey = "ticks"
+    /// Counter: the cracked group, 1 to 7; 0 for none.
+    public static let crackKey = "crack"
+    /// Counter: bit mask of the groups that have fallen (bit 0 is group 1).
+    public static let fallenKey = "fallen"
+    public var definition = AugmentDefinition(
+        id: ShatteredBoard.id, name: "Shattered Board", tier: .prismatic, archetype: .boardControl,
+        summary: "Every 3 full turns, 4 mirrored edge squares fall away, three times in total. Cracks show them one full turn early.",
+        badgeIcon: "square.split.diagonal.2x2", params: ["turns": 3, "warning": 1, "collapses": 3])
+
+    public init() {}
+
+    /// Voids already block through the tiles, so move generation keeps its fast path.
+    public var modifiesMoves: Bool { false }
+
+    /// The 28 edge squares as 7 groups, mirrored left-right and top-bottom. Groups 1 to 4 are on the
+    /// back ranks (a/h, b/g, c/f, d/e files), groups 5 to 7 on the side files (ranks 2/7, 3/6, 4/5).
+    public static func squares(inGroup group: Int) -> [Square] { groups[group - 1] }
+
+    /// Built once: the bot asks for a cracked group in every position it weighs.
+    private static let groups: [[Square]] = (1...7).map { group in
+        let (file, rank) = group <= 4 ? (group - 1, 0) : (0, group - 4)
+        return [(file, rank), (7 - file, rank), (file, 7 - rank), (7 - file, 7 - rank)]
+            .map { Square(file: $0.0, rank: $0.1)! }
+    }
+
+    /// Whose copy keeps the schedule.
+    private static func actingOwner(_ state: MatchState) -> PlayerColor? {
+        let white = state.owned(id, by: .white)
+        let black = state.owned(id, by: .black)
+        if let white, let black { return black.stage < white.stage ? .black : .white }
+        return white != nil ? .white : black != nil ? .black : nil
+    }
+
+    private var fallTick: Int { 2 * max(1, definition.param("turns", default: 3)) }
+
+    /// One call for each turn end, whoever moved.
+    public func environmentPhase(mover: PlayerColor, owner: PlayerColor, state: inout MatchState, engine: ChessEngine) {
+        guard Self.actingOwner(state) == owner, let card = state.owned(Self.id, by: owner) else { return }
+        var fallen = card.counter(Self.fallenKey)
+        let collapses = definition.param("collapses", default: 3)
+        guard fallen.nonzeroBitCount < collapses else { return }
+        var ticks = card.counter(Self.ticksKey) + 1
+        var crack = card.counter(Self.crackKey)
+        if crack == 0, ticks >= fallTick - 2 * definition.param("warning", default: 1) {
+            var rng = state.eventRNG(for: Self.id, owner: owner)
+            if let group = rng.pick((1...7).filter({ fallen & (1 << ($0 - 1)) == 0 })) {
+                crack = group
+                for square in Self.squares(inGroup: group) {
+                    state.report(.tileCracked, owner: owner, source: Self.id, square: square)
+                }
+            }
+        }
+        if crack != 0, ticks >= fallTick {
+            collapse(Self.squares(inGroup: crack), owner: owner, state: &state)
+            fallen |= 1 << (crack - 1)
+            crack = 0
+            ticks = 0
+        }
+        // Runs for every turn the bot searches, mostly to count: write only what changed.
+        let changedCrack = crack != card.counter(Self.crackKey) || fallen != card.counter(Self.fallenKey)
+        state.updateAugment(Self.id, owner: owner) {
+            $0.counters[Self.ticksKey] = ticks
+            if changedCrack {
+                $0.counters[Self.crackKey] = crack
+                $0.counters[Self.fallenKey] = fallen
+            }
+        }
+    }
+
+    private func collapse(_ squares: [Square], owner: PlayerColor, state: inout MatchState) {
+        // Shields don't help, and nothing counts as a capture.
+        for square in squares {
+            guard let piece = state.position[square], piece.kind != .king else { continue }
+            state.destroy(at: square, owner: owner, source: Self.id)
+        }
+        for square in squares {
+            state.placeTile(TileState(.void, source: Self.id), at: square, owner: owner)
+        }
+        var pushed = false
+        for color in PlayerColor.allCases {
+            guard let from = state.position.kingSquare(of: color), squares.contains(from),
+                let to = Self.refuge(from: from, state: state)
+            else { continue }
+            state.displaceKing(from: from, to: to, owner: owner, source: Self.id)
+            pushed = true
+        }
+        if let target = state.position.enPassant, squares.contains(target) { state.position.enPassant = nil }
+        // This turn end already lowers the ban by one; 2 covers the next player's turn.
+        if pushed { state.kingCaptureBanTurns = max(state.kingCaptureBanTurns, 2) }
+    }
+
+    /// The nearest free square: distance, then inner before edge, then straight before any other
+    /// direction, then square number.
+    private static func refuge(from: Square, state: MatchState) -> Square? {
+        func rank(_ to: Square) -> (Int, Int, Int, Int) {
+            let files = abs(to.file - from.file)
+            let ranks = abs(to.rank - from.rank)
+            return (max(files, ranks), to.isEdge ? 1 : 0, files == 0 || ranks == 0 ? 0 : 1, to.index)
+        }
+        return Square.all
+            .filter { state.position[$0] == nil && !state.tiles[$0.index].blocksMovement }
+            .min { rank($0) < rank($1) }
+    }
+
+    public func crackedSquares(owner: PlayerColor, state: MatchState) -> [Square] {
+        // Only the copy that keeps the schedule ever has a crack.
+        guard let group = state.owned(Self.id, by: owner)?.counter(Self.crackKey), group != 0 else { return [] }
+        return Self.squares(inGroup: group)
+    }
+
+    /// Full turns until the next fall, "Cracking" during the warning, nothing after the last one.
+    public func hudCounter(owner: PlayerColor, state: MatchState) -> String? {
+        guard state.owned(Self.id, by: owner) != nil, let acting = Self.actingOwner(state),
+            let card = state.owned(Self.id, by: acting),
+            card.counter(Self.fallenKey).nonzeroBitCount < definition.param("collapses", default: 3)
+        else { return nil }
+        if card.counter(Self.crackKey) != 0 { return "Cracking" }
+        return "\((fallTick - card.counter(Self.ticksKey) + 1) / 2)"
     }
 }

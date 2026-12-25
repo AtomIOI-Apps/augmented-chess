@@ -101,6 +101,7 @@ public struct BotPlayer: Sendable {
             return [30, 55, 72, 84, 92][min(minors.count, 4)]
         case "glassCannon": return owns(.rook) || owns(.bishop) ? 82 : 20
         case "vanguardSwap": return 68
+        case "shatteredBoard": return 64
         default: return 65
         }
     }
@@ -364,6 +365,13 @@ public struct BotPlayer: Sendable {
             black: state.owned("knightlyMajesty", by: .black) != nil
         )
 
+        var cracked: [Square] = []
+        for color in PlayerColor.allCases {
+            for owned in state[player: color].augments {
+                cracked += engine.catalog.behavior(owned.id)?.crackedSquares(owner: color, state: state) ?? []
+            }
+        }
+
         for sq in Square.all {
             guard let piece = state.position[sq] else { continue }
             var val = pieceValue(piece.kind) + positionalBonus(piece, on: sq, knightKing: piece.color == .white ? hasKnightKing.white : hasKnightKing.black)
@@ -376,6 +384,8 @@ public struct BotPlayer: Sendable {
                     val += 220 + max(0, advanced) * Self.heirRankBonus
                 }
             }
+            // About to fall. A King is only pushed aside.
+            if piece.kind != .king, cracked.contains(sq) { val /= 2 }
             score += (piece.color == perspective ? val : -val)
         }
 

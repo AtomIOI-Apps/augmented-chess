@@ -316,7 +316,7 @@ final class RecombobulatorGlassSoakTests: XCTestCase {
                 for card in Set(PlayerColor.allCases.flatMap { s[player: $0].augments.map(\.id) }) {
                     owned[card, default: 0] += 1
                 }
-                // Only these two cards report these effects.
+                // Shattered Board destroys pieces too; only these cards report the other two.
                 if report.effectCounts[.pieceTransformed, default: 0] > 0 { rebuiltIn += 1 }
                 if report.effectCounts[.pieceDestroyed, default: 0] > 0 { destroyedIn += 1 }
                 if report.effectCounts[.shieldRegrown, default: 0] > 0 { regrownIn += 1 }
@@ -328,7 +328,7 @@ final class RecombobulatorGlassSoakTests: XCTestCase {
             }
             print(
                 "soak \(name): \(games) games; recombobulator owned in \(owned[recomb, default: 0]), rebuilt pieces in "
-                    + "\(rebuiltIn); glassCannon owned in \(owned[glass, default: 0]), took Knights in \(destroyedIn), "
+                    + "\(rebuiltIn); glassCannon owned in \(owned[glass, default: 0]), destroyed pieces in \(destroyedIn), "
                     + "regrew a shield in \(regrownIn)")
             for card in [recomb, glass] { XCTAssertGreaterThan(owned[card, default: 0], 0, "\(name) \(card.rawValue)") }
             for triggered in [rebuiltIn, destroyedIn, regrownIn] { XCTAssertGreaterThan(triggered, 0, name) }

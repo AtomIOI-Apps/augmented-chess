@@ -199,6 +199,9 @@ public protocol AugmentBehavior: Sendable {
     /// Tier 4c neutral environment events (e.g. Shattered Board collapse), after all player hooks.
     func environmentPhase(mover: PlayerColor, owner: PlayerColor, state: inout MatchState, engine: ChessEngine)
 
+    /// UI: squares that show a crack, because they are about to fall.
+    func crackedSquares(owner: PlayerColor, state: MatchState) -> [Square]
+
     /// UI: badges stamped on pieces (any colour).
     func pieceBadges(owner: PlayerColor, state: MatchState) -> [PieceBadge]
 
@@ -223,6 +226,7 @@ extension AugmentBehavior {
     public func afterAction(_ action: Action, mover: PlayerColor, owner: PlayerColor, state: inout MatchState) {}
     public func endOfTurn(mover: PlayerColor, owner: PlayerColor, state: inout MatchState, engine: ChessEngine) {}
     public func environmentPhase(mover: PlayerColor, owner: PlayerColor, state: inout MatchState, engine: ChessEngine) {}
+    public func crackedSquares(owner: PlayerColor, state: MatchState) -> [Square] { [] }
     public func pieceBadges(owner: PlayerColor, state: MatchState) -> [PieceBadge] { [] }
     public func hudCounter(owner: PlayerColor, state: MatchState) -> String? { nil }
     public func hudProgress(owner: PlayerColor, state: MatchState) -> HUDProgress? { nil }
@@ -290,7 +294,7 @@ public struct AugmentCatalog: Sendable {
                 KnightlyMajesty(), RicochetBishops(),
                 SixfoldCheck(), AscendedMonarch(),
                 PhantomCavalry(), HeirApparent(), NecromancersToll(), VanguardSwap(),
-                Recombobulator(), GlassCannon(),
+                Recombobulator(), GlassCannon(), ShatteredBoard(),
             ])
         default:
             nil
@@ -305,6 +309,6 @@ public struct AugmentCatalog: Sendable {
         KnightlyMajesty(), RicochetBishops(),
         SixfoldCheck(), AscendedMonarch(),
         PhantomCavalry(), HeirApparent(), NecromancersToll(), VanguardSwap(),
-        Recombobulator(), GlassCannon(),
+        Recombobulator(), GlassCannon(), ShatteredBoard(),
     ])
 }

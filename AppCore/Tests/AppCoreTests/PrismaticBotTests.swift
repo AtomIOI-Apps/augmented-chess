@@ -5,7 +5,7 @@ import XCTest
 @testable import AppCore
 
 final class PrismaticBotTests: XCTestCase {
-    private let cards = [Recombobulator.id, GlassCannon.id]
+    private let cards = [Recombobulator.id, GlassCannon.id, ShatteredBoard.id]
 
     /// A position with no drafts in which both players acquired `owned`.
     private func match(_ engine: ChessEngine, _ owned: [AugmentID], seed: UInt64, maxPlies: Int) throws -> MatchState {
@@ -54,6 +54,25 @@ final class PrismaticBotTests: XCTestCase {
         XCTAssertEqual(bot.evaluate(s, perspective: .white), bare + 140)
     }
 
+    func testAPieceOnACrackedSquareCountsHalfButAKingDoesNot() throws {
+        let engine = ChessEngine()
+        let bot = BotPlayer(strength: 3, engine: engine)
+        var s = try engine.newMatch(
+            MatchConfig(seed: MatchSeed(1), draft: .none, startFEN: "4k3/8/8/8/8/8/8/R2K4 w - - 0 1"))
+        s[player: .white].augments = [OwnedAugment(id: ShatteredBoard.id, stage: 0)]
+        let bare = bot.evaluate(s, perspective: .white)
+        /// Cracks `group` and returns what that takes off White's score.
+        func lost(_ group: Int) -> Int {
+            var t = s
+            t.updateAugment(ShatteredBoard.id, owner: .white) { $0.counters[ShatteredBoard.crackKey] = group }
+            return bare - bot.evaluate(t, perspective: .white)
+        }
+        // Group 1 holds the Rook on a1, group 4 the King on d1.
+        XCTAssertGreaterThan(lost(1), 200)
+        XCTAssertLessThan(lost(1), 300)
+        XCTAssertEqual(lost(4), 0)
+    }
+
     /// Release only (`BOT_BENCH=1`): whole matches with the cards against whole matches with none,
     /// and the same positions searched with the cards taken away.
     func testBotTimePerMoveWithAndWithoutThePrismaticCards() throws {
@@ -63,7 +82,7 @@ final class PrismaticBotTests: XCTestCase {
             let bot = BotPlayer(strength: strength, engine: engine)
             var baseline = Duration.zero
             var baselineMoves = 0
-            for owned in [[], [Recombobulator.id], [GlassCannon.id], cards] {
+            for owned in [[], [Recombobulator.id], [GlassCannon.id], [ShatteredBoard.id]] {
                 var with = Duration.zero
                 var same = Duration.zero
                 var count = 0

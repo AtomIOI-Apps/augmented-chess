@@ -49,9 +49,9 @@ extension DraftStyle {
         self == .classic || (canFillEveryRound && !awaitsVisuals)
     }
 
-    /// Enough Gold cards work for Gold Rush, but the boards cannot show all of them yet. Remove
-    /// this when the app can.
-    private var awaitsVisuals: Bool { self == .goldRush }
+    /// Enough cards work for Gold Rush and Prismatic Chaos, but the boards cannot show all of them
+    /// yet. Remove this when the app can.
+    private var awaitsVisuals: Bool { self == .goldRush || self == .prismaticChaos }
 
     /// Every round can still offer a full hand after the earlier picks of the same tier. The last
     /// round leaves out augments that need a later draft.

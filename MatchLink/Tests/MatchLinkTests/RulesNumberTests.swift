@@ -68,6 +68,7 @@ final class CardListTests: XCTestCase {
         XCTAssertEqual(
             try XCTUnwrap(AugmentCatalog.forRules(2)).ids.map(\.rawValue), one + [
                 "phantomCavalry", "heirApparent", "necromancersToll", "vanguardSwap", "recombobulator", "glassCannon",
+                "shatteredBoard",
             ])
     }
 

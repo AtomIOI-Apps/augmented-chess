@@ -19,6 +19,8 @@ public enum SquareOverlay: Hashable, Sendable, Codable {
     case shieldBlocked
     /// A King standing here can be captured by the opponent right now (ruling 10 warning).
     case kingCapturable
+    /// The square falls away soon (Shattered Board warning).
+    case cracking
     case tile(TileKind, expiresAtTurn: Int?)
 }
 
@@ -132,6 +134,12 @@ extension ChessEngine {
         for c in PlayerColor.allCases where s.position.kingSquare(of: c) != nil {
             kingDanger[c.rawValue] = isInCheck(s, c)
         }
+        var cracked: Set<Square> = []
+        for c in PlayerColor.allCases {
+            for owned in s[player: c].augments {
+                cracked.formUnion(catalog.behavior(owned.id)?.crackedSquares(owner: c, state: s) ?? [])
+            }
+        }
         var squares: [SquareView] = []
         for sq in Square.all {
             let piece = s.position[sq]
@@ -141,6 +149,7 @@ extension ChessEngine {
                 if ev.landedOn == sq { overlays.append(ev.shieldAbsorbed ? .shieldBlocked : .lastMoveTo) }
             }
             if let p = piece, p.kind == .king, kingDanger[p.color.rawValue] { overlays.append(.kingCapturable) }
+            if cracked.contains(sq) { overlays.append(.cracking) }
             let t = s.tiles[sq.index]
             if t.kind != .normal { overlays.append(.tile(t.kind, expiresAtTurn: t.expiresAtTurn)) }
             squares.append(
