@@ -9,6 +9,8 @@ public protocol EffectHost: AnyObject {
     func effectCamera() -> (eye: SIMD3<Float>, pitch: Float)
     /// Squares (x, z) with a move marker.
     func effectMarkers() -> [SIMD2<Float>]
+    /// The board itself moves a piece without a move (a preview, a selection): looks on pieces have to follow.
+    func effectPiecesMove() -> Bool
     func show(_ canvas: EffectCanvas, mood: EffectMood)
     func pose(_ pieces: [EffectPiece], open: Set<Square>)
     /// Puts pieces back the way the board shows them.
@@ -17,6 +19,10 @@ public protocol EffectHost: AnyObject {
     func runClock(_ on: Bool)
     /// A clip was cut short: the dusk and all else it did to the board ends now, frame or no frame.
     func endMood()
+}
+
+extension EffectHost {
+    public func effectPiecesMove() -> Bool { false }
 }
 
 /// Decides when clips start and end. It never blocks a tap, and it gives every piece back: when a clip
@@ -34,6 +40,8 @@ public final class EffectDirector {
     private var picks: [EffectCue] = []
     private var posed: Set<PieceID> = []
     private var landsAt: Double = 0
+    /// When the piece of the carried step may change its kind, counted like the answer of `carry`; nil: the board decides.
+    public private(set) var promotes: Float?
     private var moving = false
     private var watchdog: Task<Void, Never>?
     /// The draft panel still covers the board.
@@ -112,16 +120,20 @@ public final class EffectDirector {
     /// A clip will bring this new piece in, so the board must not drop it.
     public func claims(_ piece: PieceID) -> Bool { (waiting + late + picks).contains { $0.piece == piece } }
 
+    /// The turntable shows both ways itself, so the board must not slide the pieces.
+    public var turnsPieces: Bool { !held && !timeline.reduceMotion && picks.contains { $0.card == VanguardSwap.id && $0.from != nil } }
+
     /// Before a step moves: if a clip carries the piece, it starts now and the answer is when it lands.
     public func carry(step: Int) -> Float? {
         guard !timeline.reduceMotion, let stage = host?.effectStage() else { return nil }
         let carriers = waiting.filter { $0.step == step && timeline.clip(for: $0)?.lands != nil }
         guard let first = carriers.first, let lands = timeline.clip(for: first)?.lands else { return nil }
         // Two cards on one move land together. The newest run poses the piece, so the first card goes last.
+        waiting.removeAll { carriers.contains($0) }
         for cue in carriers.reversed() {
             begin(cue, stage, at: clock + Double(lands - (timeline.clip(for: cue)?.lands ?? lands)))
         }
-        waiting.removeAll { carriers.contains($0) }
+        promotes = carriers.lazy.compactMap { self.timeline.clip(for: $0)?.turns }.first
         landsAt = clock + Double(lands)
         drawFrame()
         return lands
@@ -149,12 +161,17 @@ public final class EffectDirector {
         self.moving = moving
         if !moving {
             waiting.removeAll()
+            // Under a draft an ability is simply done; playing it later would take the pieces back again.
+            if held { picks.removeAll { $0.from != nil } }
             if !held, let stage = host?.effectStage() {
-                for cue in late where stage.index(cue.piece) != nil { begin(cue, stage, at: clock) }
+                let due = late
                 late.removeAll()
+                for cue in due where stage.index(cue.piece) != nil { begin(cue, stage, at: clock) }
                 var at = clock
                 for cue in picks {
                     begin(cue, stage, at: at)
+                    // Only picks queue; an ability is over before the next move.
+                    guard cue.from == nil else { continue }
                     at += timeline.reduceMotion ? 0.5 : Double(timeline.clip(for: cue)?.length ?? 0)
                 }
                 picks.removeAll()
@@ -202,7 +219,14 @@ public final class EffectDirector {
         host?.endMood()
     }
 
+    /// The facts without what still waits for its clip.
+    private func unseen(_ facts: EffectFacts) -> EffectFacts {
+        (waiting + late).reduce(into: facts) { timeline.before($1)?(&$0, $1) }
+    }
+
     private func begin(_ cue: EffectCue, _ stage: EffectStage, at start: Double, skip: Float = 0) {
+        var stage = stage
+        stage.facts = unseen(stage.facts)
         guard timeline.start(cue, stage: stage, at: start, skip: skip) else { return }
         let limit = max(0, timeline.end - clock) + 0.2
         watchdog?.cancel()
@@ -245,7 +269,8 @@ public final class EffectDirector {
             return
         }
         // A picked card shows nothing before its own clip.
-        for cue in picks { live.facts.cards[cue.owner]?.remove(cue.card) }
+        for cue in picks where cue.from == nil { live.facts.cards[cue.owner]?.remove(cue.card) }
+        live.facts = unseen(live.facts)
         // The sprout stays on the frame until the late clip takes it from there.
         for cue in waiting + late where cue.moment == .extra("late") { live.facts.waiting[cue.owner, default: []].insert(cue.card) }
         timeline.drawOwned(on: &canvas, live: live, clock: Float(clock.truncatingRemainder(dividingBy: 600)))
@@ -265,7 +290,7 @@ public final class EffectDirector {
         host.pose(pieces, open: frame.openSquares)
         posed = known
         host.show(canvas, mood: frame.mood)
-        host.runClock(moving || timeline.isRunning || timeline.isAnimated(live.facts))
+        host.runClock(moving || (!live.facts.heirs.isEmpty && host.effectPiecesMove()) || timeline.isRunning || timeline.isAnimated(live.facts))
     }
 
     /// The same pieces on the centres of their squares: a frozen moment is posed again every frame.

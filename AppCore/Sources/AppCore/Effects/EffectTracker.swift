@@ -9,7 +9,7 @@ public enum EffectUpdate: Equatable, Sendable {
     case play([EffectCue])
 }
 
-/// Turns "what changed" into cues, for all 13 playable cards. It trusts `MatchProjection.effects` and
+/// Turns "what changed" into cues, for the cards with effects. It trusts `MatchProjection.effects` and
 /// `StepEvent`; only counters are compared with the state before.
 public struct EffectTracker: Sendable {
     private struct Seen: Sendable {
@@ -26,7 +26,12 @@ public struct EffectTracker: Sendable {
         guard let old = seen, old.match == match, now.sequence >= old.sequence else { return .adopt }
         if now.sequence > old.sequence {
             // A draft or a timeout leaves the last move in the list; only the very next move is new.
-            guard now.sequence == old.sequence + 1, !batch.events.isEmpty else { return .adopt }
+            guard now.sequence == old.sequence + 1 else { return .adopt }
+            if batch.events.isEmpty {
+                // An ability moves pieces without a step; only its own events are new.
+                let cues = now.effects != old.effects ? Self.quiet(now.effects) : []
+                return cues.isEmpty ? .adopt : .play(cues)
+            }
             let cues = Self.moves(batch.events, effects: now.effects, before: old.facts, after: now.facts)
             return cues.isEmpty ? .none : .play(cues)
         }
@@ -48,6 +53,19 @@ public struct EffectTracker: Sendable {
                              squares: own.filter { $0.kind == .sanctuaryPlaced }.compactMap(\.square))
         }
         return cues.filter { $0.owner == viewer } + cues.filter { $0.owner != viewer }
+    }
+
+    /// Cues of an ability: no piece made a step, so they start at once.
+    static func quiet(_ effects: [GameEffect]) -> [EffectCue] {
+        effects.compactMap { effect in
+            switch effect.kind {
+            case .piecesSwapped where effect.source == VanguardSwap.id:
+                return EffectCue(VanguardSwap.id, .use, owner: effect.owner, from: effect.square, to: effect.toSquare)
+            case .ghostExpired:
+                return EffectCue(PhantomCavalry.id, .extra("expire"), owner: effect.owner, from: effect.square, to: effect.square)
+            default: return nil
+            }
+        }
     }
 
     /// Cues of one action, in step order.
@@ -115,9 +133,23 @@ public struct EffectTracker: Sendable {
             case (.pieceSummoned, "reinforcements"?):
                 cues.append(EffectCue("reinforcements", .extra("late"), owner: effect.owner, step: last, piece: effect.piece?.id, to: effect.square,
                                       other: events[last].pieceID, otherAt: events[last].landedOn))
+            case (.ghostPlaced, PhantomCavalry.id?):
+                guard events.indices.contains(effect.step) else { continue }
+                cues.append(cue(PhantomCavalry.id, .use, effect.step, owner: effect.owner))
+            case (.ghostExpired, _):
+                cues.append(EffectCue(PhantomCavalry.id, .extra("expire"), owner: effect.owner, step: min(effect.step, last), from: effect.square, to: effect.square))
+            case (.pieceSummoned, NecromancersToll.id?):
+                cues.append(EffectCue(NecromancersToll.id, .use, owner: effect.owner, step: last, piece: effect.piece?.id, to: effect.square,
+                                      other: events[last].pieceID, otherAt: events[last].landedOn))
             default:
                 continue
             }
+        }
+        for (step, event) in events.enumerated() {
+            // The crown of a taken Heir. The capturing piece is not the card's, so only its way is told.
+            guard !event.shieldAbsorbed, let taken = event.captured, before.heirs.contains(taken.id) else { continue }
+            cues.append(EffectCue(HeirApparent.id, .extra("lost"), owner: taken.color, step: step, from: event.move.from, to: event.landedOn,
+                                  other: taken.id, otherAt: event.capturedOn ?? event.landedOn))
         }
         return cues.enumerated().sorted { ($0.element.step ?? 0, $0.offset) < ($1.element.step ?? 0, $1.offset) }.map(\.element)
     }

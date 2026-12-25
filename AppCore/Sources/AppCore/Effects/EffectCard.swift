@@ -69,10 +69,12 @@ public struct EffectClip: Sendable {
     /// piece touches down. Sound, haptic and capture fire then, and the usual hop is left out.
     /// Without it the clip starts when the usual hop has landed.
     public let lands: Float?
+    /// A carried promotion: the second the new piece may take the Pawn's place. Nil leaves it to the board's own spin.
+    public let turns: Float?
     public let pose: Pose
 
-    public init(length: Float, lands: Float? = nil, pose: @escaping Pose) {
-        (self.length, self.lands, self.pose) = (length, lands, pose)
+    public init(length: Float, lands: Float? = nil, turns: Float? = nil, pose: @escaping Pose) {
+        (self.length, self.lands, self.turns, self.pose) = (length, lands, turns, pose)
     }
 }
 
@@ -108,10 +110,13 @@ public struct CardEffects: Sendable {
     public let clips: [EffectMoment: EffectClip]
     /// Reduce Motion: a still picture over the finished move, at the given strength 0...1.
     public let still: Still?
+    /// The projection is always ahead of the board. Puts back what the looks still show until the clip of this cue starts.
+    public let before: (@Sendable (inout EffectFacts, EffectCue) -> Void)?
     public let demo: EffectDemo
 
-    public init(id: AugmentID, owned: EffectOwnedLook? = nil, clips: [EffectMoment: EffectClip], still: Still? = nil, demo: EffectDemo) {
-        (self.id, self.owned, self.clips, self.still, self.demo) = (id, owned, clips, still, demo)
+    public init(id: AugmentID, owned: EffectOwnedLook? = nil, clips: [EffectMoment: EffectClip], still: Still? = nil,
+                before: (@Sendable (inout EffectFacts, EffectCue) -> Void)? = nil, demo: EffectDemo) {
+        (self.id, self.owned, self.clips, self.still, self.before, self.demo) = (id, owned, clips, still, before, demo)
     }
 
     /// The clip for a moment; Calm prefers the short form of `use`.

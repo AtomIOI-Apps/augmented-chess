@@ -113,6 +113,8 @@ public struct EffectStyle: Hashable, Sendable {
         case glass
         /// A soft shaft of light.
         case beam
+        /// Thin mist with a golden edge: a piece that is not there.
+        case fog
     }
     public var kind: Kind
     public var cell: EffectCell = .glow
@@ -162,6 +164,11 @@ public struct EffectStyle: Hashable, Sendable {
     public static func beam(_ color: SIMD3<Float>, _ alpha: Float = 1, add: Float = 0.75) -> EffectStyle {
         var s = EffectStyle(kind: .beam)
         (s.color, s.alpha, s.add) = (color, alpha, add)
+        return s
+    }
+    public static func fog(_ alpha: Float = 1) -> EffectStyle {
+        var s = EffectStyle(kind: .fog)
+        (s.color, s.alpha, s.castsShadow) = ([0.98, 0.93, 0.82], 0.62 * alpha, false)
         return s
     }
     public func faded(_ k: Float) -> EffectStyle { var s = self; s.alpha *= k; return s }

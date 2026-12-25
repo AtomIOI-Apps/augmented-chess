@@ -5,7 +5,8 @@ import ChessCore
 //     Draw with `EffectCanvas` (add, sprite, flat, ray, tube, ribbon, halo, light) and the shared looks in
 //     EffectShapes.swift. Move pieces only through the `EffectStage` you are given.
 //  2. One line in `cards` below.
-//  3. When a cue comes: `EffectTracker` already makes them for all 13 cards; its tests show the fields.
+//  3. When a cue comes: `EffectTracker` makes them; its tests show the fields. `before` keeps a lasting
+//     look as it was until the cue's clip starts.
 //  4. A clip that carries the moving piece itself sets `lands` and poses `stage.mover(cue)` from
 //     `piece.x0/z0` to `stage.xz(cue.to!)`. A castling Rook is then the clip's job too; a captured
 //     piece is knocked away by the board at `lands`.
@@ -31,11 +32,15 @@ public enum EffectRegistry {
         MajestyEffects.card,
         RicochetEffects.card,
         SixfoldEffects.card,
+        PhantomCavalryEffects.card,
+        HeirApparentEffects.card,
+        NecromancersTollEffects.card,
+        VanguardSwapEffects.card,
     ]
 
     /// False when the layer draws its own sign for everything this square's plain halo stands for.
     public static func keepsHalo(heir: Bool, badges: [AugmentID]) -> Bool {
-        heir || badges.contains { cards[$0]?.owned == nil }
+        (heir && cards[HeirApparent.id] == nil) || badges.contains { cards[$0]?.owned == nil }
     }
 
     /// One share of the gallery, whole cards only: "2/3" is the second of three. Anything else is all of it.

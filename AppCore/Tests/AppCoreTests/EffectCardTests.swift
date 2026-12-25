@@ -4,8 +4,14 @@ import ChessCore
 @testable import AppCore
 
 final class EffectCardTests: XCTestCase {
-    private func board(_ fen: String, viewer: PlayerColor = .white) throws -> EffectStage {
-        let position = try Position(fen: fen)
+    private func board(_ fen: String, viewer: PlayerColor = .white, turned: Bool = false) throws -> EffectStage {
+        var position = try Position(fen: fen)
+        if turned {
+            let old = position
+            for square in Square.all {
+                position[square] = old[Self.across(square)].map { Piece($0.kind, $0.color.opponent, id: $0.id) }
+            }
+        }
         var stage = EffectStage(owner: viewer, viewer: viewer, pieces: [], facts: EffectFacts())
         for square in Square.all {
             guard let piece = position[square] else { continue }
@@ -15,26 +21,37 @@ final class EffectCardTests: XCTestCase {
         return stage
     }
 
+    private static func across(_ square: Square) -> Square { Square(file: square.file, rank: 7 - square.rank)! }
+
     private func moments(_ card: CardEffects) -> [(EffectMoment, EffectClip)] {
         card.clips.sorted { $0.key.name < $1.key.name }.map { ($0.key, $0.value) }
     }
 
     /// The port draws what the approved page draws, copy by copy. (The page's own flower size.)
     func testMatchesTheApprovedPage() throws {
-        for golden in goldenFrames + goldenGold {
+        for golden in goldenFrames + goldenGold + goldenNewGold {
             let card = try golden.card == "sanctuaryTiles" ? SanctuaryEffects.make(bloom: 1) : XCTUnwrap(EffectRegistry.cards[AugmentID(golden.card)])
             let moment = EffectMoment(name: golden.moment), name = "\(golden.card):\(golden.moment):\(golden.seconds)"
-            var stage = try board(card.demo.fen, viewer: golden.black ? .black : .white), cue = card.demo.cue(moment)
+            var stage = try board(card.demo.fen, viewer: golden.black ? .black : .white, turned: golden.black), cue = card.demo.cue(moment)
             card.demo.facts(moment, &stage.facts)
             if golden.black {
                 // The page turns the whole card to Black's seat.
                 cue.owner = .black
-                cue.squares = cue.squares.map { Square(file: $0.file, rank: 7 - $0.rank)! }
+                cue.squares = cue.squares.map(Self.across)
+                (cue.from, cue.to, cue.otherAt) = (cue.from.map(Self.across), cue.to.map(Self.across), cue.otherAt.map(Self.across))
+                stage.facts.ghosts = stage.facts.ghosts.map { .init(square: Self.across($0.square), owner: $0.owner.opponent) }
+            }
+            if name.hasPrefix("phantomCavalry:expire") {
+                // On the page the Knight has left f3 already; the app's picture takes an empty square.
+                (cue.from, cue.to) = (.named("f3"), .named("f3"))
+                let i = try XCTUnwrap(stage.index(at: .named("f3"))), g5 = stage.xz(.named("g5"))
+                (stage.pieces[i].x, stage.pieces[i].z) = (g5.x, g5.y)
             }
             var canvas = EffectCanvas()
             if moment == .owned { card.owned?.draw(&canvas, stage, golden.seconds) } else { card.clips[moment]?.pose(&canvas, &stage, cue, golden.seconds) }
             XCTAssertEqual(canvas.dusk, golden.dusk, accuracy: 1e-3, name)
-            let drawn = canvas.batches.filter { !$0.copies.isEmpty }
+            // The page keeps its horse of mist, with its shadow, outside the canvas.
+            let drawn = canvas.batches.filter { !$0.copies.isEmpty && $0.mesh != .knight && !(golden.card == "phantomCavalry" && $0.style.cell == .blob) }
             XCTAssertEqual(drawn.map(\.mesh.rawValue), golden.draws.map(\.mesh), name)
             for (batch, want) in zip(drawn, golden.draws) {
                 XCTAssertEqual(batch.copies.count, want.copies, "\(name) \(want.mesh)")

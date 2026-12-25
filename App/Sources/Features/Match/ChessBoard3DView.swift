@@ -404,6 +404,8 @@ final class BoardScene {
     @ObservationIgnored private var dyingEntities: [Entity] = []
     @ObservationIgnored private var shownSelection: Square?
     @ObservationIgnored private var lifted: (Entity, Transform)?
+    /// The piece that was held last, on its way down.
+    @ObservationIgnored private var settling: (model: Entity, base: Float, ends: Date)?
     @ObservationIgnored private var lastRejectSequence = 0
     @ObservationIgnored private var bobTask: Task<Void, Never>?
     @ObservationIgnored private var markerTask: Task<Void, Never>?
@@ -946,7 +948,7 @@ final class BoardScene {
             lastSequence = snapshot.batch.sequence
             if snapshot.batch.events.isEmpty {
                 if !isAnimating {
-                    reconcile(snapshot.drawn, glides: true)
+                    reconcile(snapshot.drawn, glides: effects?.director.turnsPieces != true)
                 }
                 applyOverlays(snapshot)
             } else {
@@ -1284,7 +1286,7 @@ final class BoardScene {
             } else if sqView.tile.kind == .sanctuary {
                 overlays[idx].model?.materials = [overlayMaterials.sanctuary]
                 overlays[idx].isEnabled = true
-            } else if sqView.tile.kind == .ghost {
+            } else if sqView.tile.kind == .ghost, effects == nil {
                 overlays[idx].model?.materials = [overlayMaterials.ghost]
                 overlays[idx].isEnabled = true
             }
@@ -1342,6 +1344,8 @@ final class BoardScene {
         var shown = Set<PieceID>()
         for view in snapshot.drawn {
             guard let piece = view.piece, let mark = view.cardBadge, let holder = pieces[piece.id] else { continue }
+            // The effects set a crown on the Pawn itself.
+            if mark == .crown, effects != nil { continue }
             shown.insert(piece.id)
             let lift = snapshot.selected == view.square && dealAllowed ? Anim.selectLift : 0
             let height = Layout.badgeY(above: piece.kind) + lift
@@ -1541,7 +1545,7 @@ final class BoardScene {
 
     /// A step whose piece an effect clip carries: the board only waits for the landing and does the rest.
     private func carriedStep(_ event: StepEvent, entity pieceEntity: Entity, index: Int, batch: MoveAnimationBatch, lands: Float) async {
-        let start = SIMD3<Float>(pieceEntity.position.x, 0, pieceEntity.position.z)
+        let start = SIMD3<Float>(pieceEntity.position.x, 0, pieceEntity.position.z), turns = effects?.director.promotes
         try? await Task.sleep(nanoseconds: UInt64(Double(lands) * 1_000_000_000))
         if Task.isCancelled { return }
         onLanded?(batch, index)
@@ -1552,8 +1556,22 @@ final class BoardScene {
             shakeCamera()
         }
         try? await Task.sleep(nanoseconds: UInt64(Anim.squashDuration * 1_000_000_000))
-        if Task.isCancelled || event.move.promotion == nil { return }
+        guard !Task.isCancelled, let kind = event.move.promotion else { return }
+        if let turns {
+            // The clip shows the change: the new piece only has to be there in time.
+            try? await Task.sleep(nanoseconds: UInt64(Double(max(0, turns - lands - Float(Anim.squashDuration))) * 1_000_000_000))
+            if !Task.isCancelled { promote(event, to: kind) }
+            return
+        }
         await spinPromotion(pieceEntity, at: Self.squarePosition(event.landedOn), square: event.landedOn)
+    }
+
+    private func promote(_ event: StepEvent, to kind: PieceKind) {
+        effects?.willRepaint()
+        pieces[event.pieceID]?.removeFromParent()
+        pieces[event.pieceID] = spawnPiece(Piece(kind, event.mover, id: event.pieceID), at: event.landedOn)
+        pieceMeta[event.pieceID] = PieceMeta(kind: kind, color: event.mover)
+        effects?.didRepaint()
     }
 
     /// Reduce Motion: the original lift → slide → settle, victim shrinks in place.
@@ -1919,6 +1937,15 @@ final class BoardScene {
         lifted = nil
         let (model, base) = current
         model.move(to: base, relativeTo: model.parent, duration: 0.1, timingFunction: .easeOut)
+        settling = (model, base.translation.y, Date(timeIntervalSinceNow: 0.15))
+    }
+
+    /// How far a selected piece is held above its square right now.
+    private func heldHeight(of piece: PieceID) -> Float {
+        guard let model = pieces[piece]?.children.first else { return 0 }
+        if let lifted, lifted.0 === model { return model.position.y - lifted.1.translation.y }
+        if let settling, settling.model === model, settling.ends > Date() { return model.position.y - settling.base }
+        return 0
     }
 
     /// Move dots and capture rings pop in (0 → 1.15 → 1), nearest first, 12 ms apart.
@@ -2000,7 +2027,13 @@ final class BoardScene {
             tile: { [unowned self] square in self.squares.indices.contains(square.index) ? self.squares[square.index] : nil },
             camera: { [unowned self] in self.restingCamera },
             material: { [unowned self] color in color == .white ? self.whitePieceMaterial : self.blackPieceMaterial },
-            paint: { entity, material in Self.applyMaterial(material, to: entity) }
+            paint: { entity, material in Self.applyMaterial(material, to: entity) },
+            kind: { [unowned self] id in self.pieceMeta[id]?.kind },
+            held: { [unowned self] id in self.heldHeight(of: id) },
+            slides: { [unowned self] in
+                let now = Date()
+                return self.lifted != nil || (self.settling?.ends ?? now) > now || self.slides.values.contains { $0.ends > now }
+            }
         ), reduceMotion: reduceMotion)
         effects = board
         board.start()

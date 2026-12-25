@@ -34,6 +34,11 @@ struct EffectBoardAccess {
     let camera: @MainActor () -> Transform
     let material: @MainActor (PlayerColor) -> PhysicallyBasedMaterial
     let paint: @MainActor (Entity, PhysicallyBasedMaterial) -> Void
+    /// The kind that stands on the board, which can be a promotion behind the projection.
+    let kind: @MainActor (PieceID) -> PieceKind?
+    let held: @MainActor (PieceID) -> Float
+    /// The board slides or lifts a piece right now.
+    let slides: @MainActor () -> Bool
 }
 
 /// Stands between the 3D board and the effect director. Clips think from the viewer's seat; the board
@@ -50,6 +55,7 @@ final class EffectBoard: EffectHost {
     private var touched: Set<PieceID> = []
     private var openTiles: Set<Square> = []
     private var shownMood = EffectMood()
+    private var shownStones: (theme: BoardTheme, colors: (light: SIMD3<Float>, dark: SIMD3<Float>))?
     private let shade = EffectDuskShade()
     private var frames: (any Cancellable)?
     private var watches: [AnyCancellable] = []
@@ -105,10 +111,28 @@ final class EffectBoard: EffectHost {
         for (id, entity) in access.pieces() {
             guard let piece = known[id] else { continue }
             let at = entity.position
-            pieces.append(EffectPiece(id: id, kind: piece.kind, color: piece.color, x: at.x * sign, z: at.z * sign, y: at.y))
+            var shown = EffectPiece(id: id, kind: access.kind(id) ?? piece.kind, color: piece.color, x: at.x * sign, z: at.z * sign, y: at.y)
+            shown.lift = access.held(id)
+            pieces.append(shown)
         }
         stage.pieces = pieces.sorted { ($0.z0, $0.x0) < ($1.z0, $1.x0) }
+        stage.stones = stones(of: snapshot.boardTheme)
         return stage
+    }
+
+    func effectPiecesMove() -> Bool { access.slides() }
+
+    /// What a broken square or a turntable is made of.
+    private func stones(of theme: BoardTheme) -> (light: SIMD3<Float>, dark: SIMD3<Float>) {
+        if let shownStones, shownStones.theme == theme { return shownStones.colors }
+        func rgb(_ color: UIColor) -> SIMD3<Float> {
+            var (r, g, b): (CGFloat, CGFloat, CGFloat) = (0, 0, 0)
+            color.getRed(&r, green: &g, blue: &b, alpha: nil)
+            return SIMD3(Float(r), Float(g), Float(b))
+        }
+        let style = BoardThemeStyle.forTheme(theme), colors = (light: rgb(style.lightSquare), dark: rgb(style.darkSquare))
+        shownStones = (theme, colors)
+        return colors
     }
 
     func effectCamera() -> (eye: SIMD3<Float>, pitch: Float) {

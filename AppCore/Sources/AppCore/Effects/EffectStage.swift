@@ -8,6 +8,8 @@ public struct EffectPiece: Equatable, Sendable {
     /// Where it stood when the clip started.
     public let x0: Float, z0: Float
     public var x: Float, y: Float, z: Float
+    /// How far the player's hand holds it above its place (a selected piece). Clips only read it.
+    public var lift: Float = 0
     /// Extra turns on top of the way it faces.
     public var rx: Float = 0, ry: Float = 0, rz: Float = 0
     public var scale: Float = 1, scaleY: Float = 1
@@ -48,6 +50,10 @@ public struct EffectFacts: Equatable, Sendable {
     public var counters: [PlayerColor: [AugmentID: HUDProgress]] = [:]
     public var usesLeft: [PlayerColor: [AugmentID: Int]] = [:]
     public var kings: [PlayerColor: PieceID] = [:]
+    public var ghosts: [Tile] = []
+    public var heirs: Set<PieceID> = []
+    /// Turns until a card is ready again.
+    public var cooldowns: [PlayerColor: [AugmentID: Int]] = [:]
     /// Cards whose work still waits for room (Reinforcements with a full row).
     public var waiting: [PlayerColor: Set<AugmentID>] = [:]
 
@@ -55,7 +61,9 @@ public struct EffectFacts: Equatable, Sendable {
     public init(_ projection: MatchProjection) {
         for view in projection.squares {
             if view.tile.kind == .sanctuary, let owner = view.tile.owner { sanctuaries.append(Tile(square: view.square, owner: owner)) }
+            if view.tile.kind == .ghost, let owner = view.tile.owner { ghosts.append(Tile(square: view.square, owner: owner)) }
             guard let piece = view.piece else { continue }
+            if view.isHeir { heirs.insert(piece.id) }
             if (view.status?.shield ?? 0) > 0 { shields.insert(piece.id) }
             if piece.kind == .king { kings[piece.color] = piece.id }
         }
@@ -64,6 +72,7 @@ public struct EffectFacts: Equatable, Sendable {
             for pill in player.pills {
                 counters[player.color, default: [:]][pill.id] = pill.progress ?? Self.progress(pill.counterText)
                 usesLeft[player.color, default: [:]][pill.id] = pill.usesRemaining
+                cooldowns[player.color, default: [:]][pill.id] = pill.cooldown
                 if pill.counterText == "Waiting" { waiting[player.color, default: []].insert(pill.id) }
             }
         }
@@ -84,6 +93,8 @@ public struct EffectStage: Sendable {
     public var facts: EffectFacts
     /// Squares whose stone is gone for a moment (a pit, a lifted lid). Taps still work there.
     public var openSquares: Set<Square> = []
+    /// Colours of the board's stone; the page's until the board sets its own.
+    public var stones: (light: SIMD3<Float>, dark: SIMD3<Float>) = ([0.85, 0.81, 0.735], [0.455, 0.56, 0.475])
 
     public init(owner: PlayerColor, viewer: PlayerColor, pieces: [EffectPiece], facts: EffectFacts) {
         (self.owner, self.viewer, self.pieces, self.facts) = (owner, viewer, pieces, facts)

@@ -107,6 +107,23 @@ public struct EffectSurface: Sendable {
                     let facing = abs(Fx.dot(n, Fx.normal(canvas.eye - p)))
                     return SIMD2(Fx.clamp(facing, 0.01, 0.99), ramp(1 - uv.y))
                 }
+            case .fog:
+                // The page's mist: a thin body that thickens towards the edge, and golden light on the edge.
+                func edge(_ p: SIMD3<Float>, _ n: SIMD3<Float>) -> Float {
+                    Fx.power(1 - min(1, abs(Fx.dot(n, Fx.normal(canvas.eye - p)))), 1.5)
+                }
+                var body = EffectSurface(look: .glass, tint: s.color, opacity: alpha)
+                body.build(.of(batch.mesh), batch.copies, eye: canvas.eye, sheet: false, frontOnly: true) { p, n, _ in
+                    let wisp = 0.5 + 0.5 * Fx.sine(p.y * 44 + p.z * 34) * Fx.sine(p.x * 39)
+                    return SIMD2(0.01, ramp(0.62 * edge(p, n) + 0.20 * wisp))
+                }
+                result.append(body)
+                var light = EffectSurface(look: .beam, tint: [1, 0.72, 0.26], opacity: min(1, alpha * 0.95), additive: true)
+                light.build(.of(batch.mesh), batch.copies, eye: canvas.eye, sheet: false, frontOnly: true) { p, n, _ in
+                    // Along the shaft's brightest line; its fall-off across is undone.
+                    SIMD2(Fx.clamp(Fx.power(edge(p, n), 1 / 1.7), 0.01, 0.99), ramp(0.67))
+                }
+                result.append(light)
             case .glass:
                 // Coloured petals keep little of the pale body: on the page their glass has no white in it.
                 var body = EffectSurface(look: .glass, tint: s.color, opacity: s.wheel == nil ? alpha : alpha * 0.1)
@@ -205,7 +222,7 @@ public struct EffectSurface: Sendable {
         build(.of(mesh), copies, eye: eye, sheet: sheet, uv: uv)
     }
 
-    private mutating func build(_ g: EffectGeometry, _ copies: [EffectPlace], eye: SIMD3<Float>, sheet: Bool,
+    private mutating func build(_ g: EffectGeometry, _ copies: [EffectPlace], eye: SIMD3<Float>, sheet: Bool, frontOnly: Bool = false,
                                 uv: (SIMD3<Float>, SIMD3<Float>, SIMD2<Float>) -> SIMD2<Float>) {
         vertices.removeAll(keepingCapacity: true)
         vertices.reserveCapacity(copies.count * g.indices.count)
@@ -223,7 +240,16 @@ public struct EffectSurface: Sendable {
                 (low, high) = (pointwiseMin(low, p), pointwiseMax(high, p))
                 corners.append(EffectVertex(px: p.x, py: p.y, pz: p.z, nx: n.x, ny: n.y, nz: n.z, u: t.x, v: t.y))
             }
-            for i in g.indices { vertices.append(corners[i]) }
+            guard frontOnly else {
+                for i in g.indices { vertices.append(corners[i]) }
+                continue
+            }
+            // Nothing sorts or hides triangles inside a see-through mesh, so its far side is left out.
+            for i in stride(from: 0, to: g.indices.count - 2, by: 3) {
+                let (a, b, c) = (corners[g.indices[i]], corners[g.indices[i + 1]], corners[g.indices[i + 2]])
+                let p = SIMD3(a.px, a.py, a.pz), u = SIMD3(b.px, b.py, b.pz) - p, v = SIMD3(c.px, c.py, c.pz) - p
+                if Fx.dot(Fx.cross(u, v), eye - p) > 0 { vertices += [a, b, c] }
+            }
         }
     }
 }
