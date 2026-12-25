@@ -119,7 +119,8 @@ final class EffectBoard: EffectHost {
         director.frozen = snapshot.moment
         readLevel()
         director.update(match: snapshot.matchID, lasting: snapshot.lastingID, batch: snapshot.batch,
-                        projection: snapshot.projection, held: snapshot.effectsHeld, preview: snapshot.preview)
+                        projection: snapshot.projection, held: snapshot.effectsHeld, preview: snapshot.preview,
+                        audience: snapshot.effectAudience)
     }
 
     /// Setting, battery and temperature: read with every snapshot and when the system reports a change.

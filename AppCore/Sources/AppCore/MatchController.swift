@@ -250,6 +250,10 @@ public final class MatchController {
         return state.outcome?.winner
     }
 
+    /// Whose opening clips the board plays.
+    public var effectAudience: EffectAudience {
+        EffectAudience(isOnline: setup.opponentKind == .remote, viewer: isPassAndPlay ? nil : setup.humanColor)
+    }
     /// The same for the whole match, also after a rejoin (which sets the match up anew).
     public var lastingID: UUID { remote?.recordID ?? setup.id }
 

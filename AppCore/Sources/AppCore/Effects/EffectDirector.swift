@@ -41,6 +41,9 @@ public final class EffectDirector {
     private var waiting: [EffectCue] = []
     private var late: [EffectCue] = []
     private var picks: [EffectCue] = []
+    /// Pieces of picks that this board does not play: they simply stand there.
+    private var arrived: Set<PieceID> = []
+    private var audience = EffectAudience()
     private var preview: StepEvent?
     private var posed: Set<PieceID> = []
     private var landsAt: Double = 0
@@ -74,7 +77,12 @@ public final class EffectDirector {
     /// The one place that decides which cues play and how. Every new cue passes here once.
     /// The first use of a card by each player plays in full, every later one as its echo. Picks and
     /// the rare moments (a broken shield, the sixth check) are always full.
-    private func admit(_ cues: [EffectCue]) -> [EffectCue] {
+    private func admit(_ all: [EffectCue]) -> [EffectCue] {
+        var cues = all.filter { audience.plays($0, among: all) }
+        for i in cues.indices where cues[i].isPick && cues[i].card == ShatteredBoardEffects.id {
+            // One frame around the board for both: it must not stand there before the clip draws it.
+            cues[i].isForBoth = all.contains { $0.isPick && $0.card == cues[i].card && !audience.plays($0, among: all) }
+        }
         let uses = cues.filter { $0.moment == .use }.map { EffectMemory.Use(card: $0.card, owner: $0.owner) }
         let repeats = memory.repeats(in: uses)
         return cues.compactMap { cue in
@@ -102,9 +110,10 @@ public final class EffectDirector {
     // MARK: The board's calls, in the order of a move
 
     /// A new snapshot, before the board touches its pieces.
-    /// `lasting` names the match across a rejoin. `preview` is Double Time's first move while it is only drawn.
+    /// `audience`: whose picks play here. `lasting` names the match across a rejoin. `preview` is Double Time's first move while it is only drawn.
     public func update(match: UUID, lasting: UUID? = nil, batch: MoveAnimationBatch, projection: MatchProjection, held: Bool,
-                       preview: StepEvent? = nil) {
+                       preview: StepEvent? = nil, audience: EffectAudience = EffectAudience()) {
+        self.audience = audience
         // An open draft holds everything back, whatever the panel does.
         self.held = held || projection.draft != nil
         memory.enter(lasting ?? match)
@@ -135,12 +144,13 @@ public final class EffectDirector {
 
     func play(_ cues: [EffectCue]) {
         let known = admit(cues)
+        arrived = Set(cues.filter { !audience.plays($0, among: cues) }.compactMap(\.piece))
         waiting = known.filter { $0.step != nil }
         picks = known.filter { $0.step == nil }
     }
 
-    /// A clip will bring this new piece in, so the board must not drop it.
-    public func claims(_ piece: PieceID) -> Bool { (waiting + late + picks).contains { $0.piece == piece } }
+    /// A clip will bring this new piece in, or it comes without one: the board must not drop it.
+    public func claims(_ piece: PieceID) -> Bool { arrived.contains(piece) || (waiting + late + picks).contains { $0.piece == piece } }
 
     /// The turntable shows both ways itself, so the board must not slide the pieces.
     public var turnsPieces: Bool { !held && !timeline.reduceMotion && picks.contains { $0.card == VanguardSwap.id && $0.from != nil } }
@@ -235,6 +245,7 @@ public final class EffectDirector {
         waiting.removeAll()
         late.removeAll()
         picks.removeAll()
+        arrived.removeAll()
         landsAt = 0
         host?.restore(posed)
         posed.removeAll()
@@ -297,7 +308,9 @@ public final class EffectDirector {
             return
         }
         // A picked card shows nothing before its own clip.
-        for cue in picks where cue.from == nil { live.facts.cards[cue.owner]?.remove(cue.card) }
+        for cue in picks where cue.from == nil {
+            for owner in PlayerColor.allCases where owner == cue.owner || cue.isForBoth { live.facts.cards[owner]?.remove(cue.card) }
+        }
         for cue in picks where cue.card == GlassCannonEffects.id { timeline.before(cue)?(&live.facts, cue) }
         live.facts = unseen(live.facts)
         // The sprout stays on the frame until the late clip takes it from there.

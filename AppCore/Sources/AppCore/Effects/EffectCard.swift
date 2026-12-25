@@ -69,6 +69,11 @@ public struct EffectCue: Equatable, Sendable {
     public var gone: [EffectChange] = []
     /// Glass Cannon: the pieces this is about, when there are several.
     public var guarded: [PieceID] = []
+    /// A pick whose look is one for both players (Shattered Board): the other's look waits for this clip too.
+    public var isForBoth = false
+
+    /// The opening clip of a card, or what stands in for it.
+    public var isPick: Bool { step == nil && (moment == .pick || moment == .extra("waiting")) }
 
     public init(_ card: AugmentID, _ moment: EffectMoment, owner: PlayerColor, step: Int? = nil, piece: PieceID? = nil,
                 from: Square? = nil, to: Square? = nil, other: PieceID? = nil, otherAt: Square? = nil,

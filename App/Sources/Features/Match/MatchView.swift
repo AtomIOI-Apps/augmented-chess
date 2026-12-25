@@ -556,6 +556,7 @@ struct MatchView: View {
             effectsHeld: lingeringDraft != nil || controller.draftOnScreen != nil,
             effectSetting: controller.settings.effects,
             lastingID: controller.lastingID,
+            effectAudience: controller.effectAudience,
             preview: controller.drawnStep,
             previewSquares: controller.previewSquares,
             swapMarks: controller.swapMarks,

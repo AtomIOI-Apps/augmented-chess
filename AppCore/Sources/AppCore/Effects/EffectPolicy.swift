@@ -85,3 +85,20 @@ public final class EffectMemory {
         }
     }
 }
+
+/// Who watches a match. This alone decides whose opening clips a board plays; what a card did is on the
+/// board either way. Everything after the draft plays for both players.
+public struct EffectAudience: Equatable, Sendable {
+    /// Each player has a board of his own and sees only his own cards come in.
+    public var isOnline: Bool
+    /// The player this board belongs to; nil when two players share it.
+    public var viewer: PlayerColor?
+
+    public init(isOnline: Bool = false, viewer: PlayerColor? = nil) { (self.isOnline, self.viewer) = (isOnline, viewer) }
+
+    /// `cues`: all that is new with this one. When both players took the same card, one clip does for both.
+    func plays(_ cue: EffectCue, among cues: [EffectCue]) -> Bool {
+        guard cue.isPick, cue.owner != viewer ?? .white else { return true }
+        return !isOnline && !cues.contains { $0.isPick && $0.card == cue.card && $0.owner != cue.owner }
+    }
+}

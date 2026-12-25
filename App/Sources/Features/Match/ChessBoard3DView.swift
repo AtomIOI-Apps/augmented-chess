@@ -34,6 +34,8 @@ struct BoardSnapshot: Equatable, Sendable {
     var effectSetting = EffectSetting.full
     /// The match across a rejoin, for "first use in full".
     var lastingID: UUID? = nil
+    /// Whose opening clips play.
+    var effectAudience = EffectAudience()
     /// One frozen effect moment (gallery).
     var moment: EffectFreeze? = nil
     /// The first Double Time step, drawn but not played. `projection` stays the real position.

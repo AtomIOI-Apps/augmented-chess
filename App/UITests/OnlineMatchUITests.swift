@@ -93,6 +93,24 @@ final class OnlineMatchUITests: XCTestCase {
         shot("113-online-answered")
     }
 
+    /// Online each player sees only his own card come in; what Alex took is simply there.
+    func testOnlyYourOwnPickPlaysOnline() {
+        startMatch(extra: ["-fxReport"])
+        draft()
+        Thread.sleep(forTimeInterval: 5)
+        let report = app.staticTexts["effectReport"].firstMatch.label
+        print("effects online: \(report)")
+        shot("114-online-after-the-draft")
+        let played = report.components(separatedBy: "played=").last ?? ""
+        XCTAssertTrue(report.contains("starts=1"), report)
+        XCTAssertTrue(played.hasPrefix("own."), report)
+        XCTAssertTrue(report.contains("other."), "Alex's card is on the board: \(report)")
+        XCTAssertFalse(played.contains("other."), report)
+        firstMove()
+        wait(for: status, "label BEGINSWITH 'White'")
+        wait(for: status, "label == 'Your Turn'")
+    }
+
     /// The cover is still fading over the first draft: a tap must reach the card, not the cover.
     func testPickWhileTheCoverFades() {
         startMatch(extra: ["-uiTestSlowCover"])

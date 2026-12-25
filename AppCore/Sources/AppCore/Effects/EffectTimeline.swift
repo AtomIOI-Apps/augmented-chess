@@ -69,7 +69,7 @@ public struct EffectTimeline: Sendable {
     }
 
     /// True while the look of `card` in play is drawn by a clip instead.
-    private func covers(_ card: AugmentID, _ owner: PlayerColor) -> Bool { runs.contains { $0.cue.card == card && $0.cue.owner == owner } }
+    private func covers(_ card: AugmentID, _ owner: PlayerColor) -> Bool { runs.contains { $0.cue.card == card && ($0.cue.owner == owner || $0.cue.isForBoth) } }
 
     /// Armour stays on while its card's clips play, except where a clip draws it.
     private func isDrawn(_ card: AugmentID, _ owner: PlayerColor) -> Bool { card == GlassCannonEffects.id || !covers(card, owner) }
