@@ -807,6 +807,14 @@ struct MatchView: View {
                     .buttonStyle(.plain)
                     .accessibilityIdentifier("uiTestPlayE2E4")
                     .accessibilityLabel("Play e2 to e4")
+                    if ProcessInfo.processInfo.arguments.contains("-uiTestCards") {
+                        Button { playQuickPair(controller) } label: {
+                            Color.white.opacity(0.01).frame(width: 24, height: 36)
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityIdentifier("uiTestQuickPair")
+                        .accessibilityLabel("Play a quick pair")
+                    }
                 }
             }
 
@@ -846,6 +854,23 @@ struct MatchView: View {
             }
             .accessibilityIdentifier("matchMenu")
             .accessibilityLabel("Match Menu")
+        }
+    }
+
+    /// UI tests only: first move, Undo, another first move and the second, each before the last slide ends.
+    private func playQuickPair(_ controller: MatchController) {
+        func tap(_ from: String, _ to: String) {
+            controller.tapSquare(.named(from))
+            controller.tapSquare(.named(to))
+        }
+        Task { @MainActor in
+            tap("g1", "f3")
+            try? await Task.sleep(for: .milliseconds(90))
+            controller.takeBackFirstStep()
+            try? await Task.sleep(for: .milliseconds(90))
+            tap("b1", "c3")
+            try? await Task.sleep(for: .milliseconds(90))
+            tap("c3", "d5")
         }
     }
 

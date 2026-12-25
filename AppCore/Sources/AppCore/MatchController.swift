@@ -149,7 +149,7 @@ public final class MatchController {
             clock: setup.timeControl.clock,
             draft: setup.effectiveDraftConfig,
             startFEN: setup.scenario?.startFEN,
-            augmentPool: nil)
+            augmentPool: setup.scenario?.pool)
         self.init(setup: setup, settings: settings, config: config, engine: engine, startTime: startTime)
     }
 

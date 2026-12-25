@@ -1,0 +1,350 @@
+import XCTest
+
+/// Pictures of the new cards on both boards, from fixed matches (`-uiTestCards`). The 3D board
+/// reports whether every piece stands on the square the position says.
+final class CardBoardUITests: XCTestCase {
+    private var app: XCUIApplication!
+    private var flipped = false
+
+    override func setUp() {
+        continueAfterFailure = true
+        app = XCUIApplication()
+    }
+
+    // MARK: Helpers
+
+    private func open(_ match: String, _ options: String..., flipped: Bool = false, waits: Bool = true) {
+        self.flipped = flipped
+        app.launchArguments = ["-demo", "-uiTestMatch", "-uiTestCards", match] + options
+        app.launch()
+        if waits { waitFor("uiTestBoardReady", "label == 'ready'") }
+        pause(0.5)
+    }
+
+    private func element(_ id: String) -> XCUIElement { app.descendants(matching: .any)[id].firstMatch }
+
+    private func waitFor(_ id: String, _ format: String, timeout: TimeInterval = 25, line: UInt = #line) {
+        let met = XCTNSPredicateExpectation(predicate: NSPredicate(format: format), object: element(id))
+        XCTAssertEqual(XCTWaiter().wait(for: [met], timeout: timeout), .completed, "\(id): \(format)", line: line)
+    }
+
+    private func pause(_ seconds: TimeInterval) { Thread.sleep(forTimeInterval: seconds) }
+
+    private func shot(_ name: String) {
+        let a = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        a.name = name
+        a.lifetime = .keepAlways
+        add(a)
+    }
+
+    private func burst(_ name: String, count: Int) {
+        for i in 1...count { shot("\(name)-\(i)") }
+    }
+
+    /// Every piece on the 3D board stands where the position says.
+    private func assertPlaced(line: UInt = #line) {
+        waitFor("uiTestPlacement", "label == 'ok'", timeout: 6, line: line)
+    }
+
+    private func tap(_ squares: String...) {
+        for name in squares {
+            let codes = Array(name.utf8)
+            let file = Int(codes[0]) - 97, rank = Int(codes[1]) - 49
+            let flat = element("board2D")
+            if flat.exists {
+                let x = flipped ? 7 - file : file, y = flipped ? rank : 7 - rank
+                flat.coordinate(withNormalizedOffset: CGVector(dx: (Double(x) + 0.5) / 8, dy: (Double(y) + 0.5) / 8)).tap()
+            } else {
+                let board = element("board3D")
+                let at = GardenSeat.squareCentre(file: file, rank: rank, flipped: flipped)
+                guard let p = GardenSeat.screenPoint(boardX: at.x, boardZ: at.z, size: board.frame.size) else {
+                    return XCTFail("no screen point for \(name)")
+                }
+                board.coordinate(withNormalizedOffset: CGVector(dx: p.x, dy: p.y)).tap()
+            }
+            waitFor("uiTestLastTap", "label == '\(name)'", timeout: 2)
+        }
+    }
+
+    private func press(_ id: String) {
+        let button = app.buttons[id].firstMatch
+        XCTAssertTrue(button.waitForExistence(timeout: 5), "\(id) is there")
+        button.tap()
+    }
+
+    private func switchBoard() {
+        press("cameraToggle")
+        pause(1.2)
+    }
+
+    /// The scripted reply is on the board.
+    private func waitForReply(turn: Int = 2) {
+        waitFor("turnPill", "label CONTAINS 'Turn \(turn)'")
+        pause(1)
+    }
+
+    // MARK: Double Time
+
+    func testDoubleTime() {
+        open("double")
+        waitFor("doubleTimePrompt", "exists == true")
+        shot("60-double-3d-start")
+        tap("g1", "f3")
+        burst("60-double-3d-slide", count: 2)
+        assertPlaced()
+        shot("60-double-3d-preview")
+        switchBoard()
+        shot("60-double-2d-preview")
+        switchBoard()
+        assertPlaced()
+        press("undoFirstMove")
+        pause(0.6)
+        assertPlaced()
+        shot("60-double-3d-undone")
+
+        tap("g1", "f3", "f3", "e5")
+        burst("60-double-3d-commit", count: 5)
+        waitForReply()
+        assertPlaced()
+        shot("60-double-3d-after")
+        switchBoard()
+        shot("60-double-2d-after")
+    }
+
+    func testQuickSequence() {
+        open("double")
+        press("uiTestQuickPair")
+        burst("61-quick-3d", count: 6)
+        waitForReply()
+        assertPlaced()
+        shot("61-quick-3d-after")
+        switchBoard()
+        shot("61-quick-2d-after")
+    }
+
+    func testJustOneMoveAndCapture() {
+        open("tactics", "-uiTestConfirm")
+        tap("e4", "d5")
+        pause(0.6)
+        assertPlaced()
+        shot("62-capture-3d-preview")
+        press("undoFirstMove")
+        pause(0.5)
+        assertPlaced()
+        shot("62-capture-3d-undone")
+        tap("e4", "d5", "d5", "d6")
+        waitFor("confirmMove", "exists == true", timeout: 5)
+        shot("62-capture-3d-confirm")
+        press("cancelMove")
+        pause(0.5)
+        press("justOneMove")
+        if app.buttons["confirmMove"].waitForExistence(timeout: 1) { press("confirmMove") }
+        burst("62-capture-3d-one", count: 5)
+        waitForReply()
+        assertPlaced()
+        shot("62-capture-3d-after")
+    }
+
+    func testCastlingFirst() {
+        open("tactics")
+        tap("e1", "g1")
+        pause(0.6)
+        assertPlaced()
+        shot("63-castle-3d-preview")
+        switchBoard()
+        shot("63-castle-2d-preview")
+        switchBoard()
+        tap("e4", "d5")
+        burst("63-castle-3d-commit", count: 5)
+        waitForReply()
+        assertPlaced()
+        shot("63-castle-3d-after")
+    }
+
+    // MARK: Vanguard Swap
+
+    func testSwap() {
+        open("swap")
+        shot("64-swap-3d-start")
+        press("swapPill")
+        pause(0.5)
+        shot("64-swap-3d-mode")
+        tap("b1")
+        pause(0.5)
+        shot("64-swap-3d-chosen")
+        switchBoard()
+        shot("64-swap-2d-chosen")
+        press("swapPill")
+        pause(0.4)
+        press("swapPill")
+        pause(0.4)
+        shot("64-swap-2d-mode")
+        press("swapPill")
+        tap("b1")
+        pause(0.4)
+        shot("64-swap-2d-moves")
+        tap("b1")
+        switchBoard()
+        press("swapPill")
+        tap("b1", "c1")
+        burst("64-swap-3d-slide", count: 3)
+        assertPlaced()
+        shot("64-swap-3d-done")
+        switchBoard()
+        shot("64-swap-2d-done")
+        waitForReply()
+        shot("64-swap-2d-after")
+    }
+
+    // MARK: Shattered Board
+
+    func testCracksInEveryTheme() {
+        for theme in ["courtyard", "porcelain", "bamboo"] {
+            open("cracks", "-uiTestTheme", theme)
+            shot("65-cracks-3d-\(theme)")
+            tap("a1")
+            pause(0.5)
+            shot("65-cracks-3d-\(theme)-selected")
+            switchBoard()
+            shot("65-cracks-2d-\(theme)-selected")
+            tap("a1")
+            if theme == "courtyard" {
+                tap("d4", "d5")
+                pause(0.9)
+                shot("65-cracks-2d-check")
+                switchBoard()
+                shot("65-cracks-3d-check")
+            }
+        }
+    }
+
+    func testCollapse() {
+        open("collapse")
+        shot("66-collapse-3d-before")
+        tap("a2", "a3")
+        waitForReply()
+        pause(1.5)
+        assertPlaced()
+        shot("66-collapse-3d-after")
+        switchBoard()
+        shot("66-collapse-2d-after")
+    }
+
+    // MARK: Crowns and shields
+
+    func testMarks() {
+        open("marks", "-flowTiming")
+        shot("67-marks-3d")
+        tap("c2")
+        pause(0.5)
+        shot("67-marks-3d-selected")
+        tap("c4")
+        burst("67-marks-3d-moving", count: 3)
+        waitForReply()
+        assertPlaced()
+        shot("67-marks-3d-after")
+        switchBoard()
+        shot("67-marks-2d-after")
+        switchBoard()
+
+        // The next match starts without any of them.
+        press("uiTestResign")
+        press("playAgain")
+        pause(3)
+        shot("67-next-match")
+    }
+
+    func testMarksFromBlacksSide() {
+        open("black", flipped: true)
+        pause(3)
+        assertPlaced()
+        shot("68-black-3d")
+        switchBoard()
+        shot("68-black-2d")
+        switchBoard()
+        tap("c4", "c3")
+        pause(1)
+        shot("68-black-3d-heir")
+    }
+
+    func testHeirPromotes() {
+        open("heir", "-uiTestPickPromotion")
+        shot("69-heir-3d")
+        tap("c5", "c6")
+        waitFor("promote-queen", "exists == true", timeout: 5)
+        pause(0.4)
+        shot("69-heir-3d-sheet")
+        press("promote-queen")
+        waitForReply()
+        assertPlaced()
+        shot("69-heir-3d-after")
+        switchBoard()
+        shot("69-heir-2d-after")
+    }
+
+    // MARK: Armies that change
+
+    func testRookReturns() {
+        open("toll")
+        tap("e4", "d5")
+        burst("70-toll-3d", count: 5)
+        waitForReply()
+        assertPlaced()
+        shot("70-toll-3d-after")
+        switchBoard()
+        shot("70-toll-2d-after")
+    }
+
+    func testCardsThatRebuildTheArmy() {
+        for name in ["Recombobulator", "Glass Cannon"] {
+            open("rebuild", waits: false)
+            let card = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'draftCard' AND label CONTAINS[c] %@", name))
+                .firstMatch
+            XCTAssertTrue(card.waitForExistence(timeout: 20), "\(name) is offered")
+            pause(0.8)
+            card.tap()
+            waitFor("draftOverlay", "exists == false")
+            pause(2)
+            assertPlaced()
+            let label = name.prefix(5).lowercased()
+            shot("71-\(label)-3d")
+            switchBoard()
+            shot("71-\(label)-2d")
+        }
+    }
+
+    // MARK: Room for everything
+
+    func testFullHUD() {
+        open("hud", "-uiTestFlat")
+        shot("72-hud-2d")
+        tap("g1", "f3")
+        pause(0.4)
+        shot("72-hud-2d-second")
+        assertNoOverlap(["doubleTimePrompt", "justOneMove", "undoFirstMove"])
+        press("undoFirstMove")
+        pause(0.4)
+        assertNoOverlap(["doubleTimePrompt", "twinStepPill", "swapPill"])
+        press("swapPill")
+        pause(0.4)
+        shot("72-hud-2d-swap")
+        press("swapPill")
+        switchBoard()
+        shot("72-hud-3d")
+        tap("g1", "f3")
+        pause(0.5)
+        shot("72-hud-3d-second")
+    }
+
+    /// The strip above the player's HUD stays inside the screen, below the flat board and above the HUD.
+    private func assertNoOverlap(_ ids: [String], line: UInt = #line) {
+        let board = element("board2D").frame, hud = element("hudBottom").frame, screen = app.frame
+        for id in ids where element(id).exists {
+            let frame = element(id).frame
+            XCTAssertGreaterThanOrEqual(frame.minY, board.maxY - 1, "\(id) covers the board", line: line)
+            XCTAssertLessThanOrEqual(frame.maxY, hud.minY + 1, "\(id) covers the HUD", line: line)
+            XCTAssertTrue(screen.contains(frame), "\(id) is cut off", line: line)
+        }
+        XCTAssertLessThanOrEqual(app.buttons["cameraToggle"].firstMatch.frame.maxY, screen.maxY, "controls are cut off", line: line)
+    }
+}

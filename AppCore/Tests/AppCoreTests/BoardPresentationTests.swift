@@ -97,6 +97,39 @@ final class BoardPresentationTests: XCTestCase {
                        "Heir on c2. Heir on f2. Shield on f1 back in 4 turns. Shield on h1 back in 4 turns")
     }
 
+    func testTheOtherFixedMatches() throws {
+        let collapse = try match("collapse")
+        let group = ["d1", "e1", "d8", "e8"]
+        XCTAssertEqual(Set(collapse.projection.squares.filter(\.isCracked).map(\.square.name)), Set(group))
+        tap(collapse, "a2", "a3")
+        let reply = try XCTUnwrap(collapse.setup.scenario?.reply(in: collapse.engine.legalActions(collapse.state, for: .black)))
+        var fallen = collapse.state
+        try collapse.engine.apply(reply, by: .black, to: &fallen)
+        for name in group { XCTAssertNil(fallen.position[.named(name)], name) }
+        XCTAssertFalse(fallen.isOver)
+
+        let tactics = try match("tactics")
+        tap(tactics, "e1", "g1")
+        XCTAssertEqual(view(tactics.previewSquares, "f1")?.piece?.kind, .rook)
+
+        let heir = try match("heir")
+        heir.updateSettings({ var s = GameSettings(); s.autoQueen = false; return s }())
+        tap(heir, "c5", "c6")
+        XCTAssertNotNil(heir.pendingPromotion)
+
+        let toll = try match("toll")
+        tap(toll, "e4", "d5")
+        XCTAssertEqual(view(toll.projection.squares, "h1")?.piece?.kind, .rook)
+
+        let black = try match("black")
+        XCTAssertEqual(black.projection.sideToMove, .white)
+        XCTAssertEqual(view(black.projection.squares, "c4")?.isHeir, true)
+
+        let rebuild = try match("rebuild")
+        let offered = try XCTUnwrap(rebuild.draftOnScreen).offers.map(\.definition.id)
+        XCTAssertEqual(Set(offered), [Recombobulator.id, GlassCannon.id])
+    }
+
     func testFixedMatchesShowTheirCardsAndPlainOnesNoMarks() throws {
         XCTAssertEqual(try match("hud").augmentSlots(for: .white).count, 4)
         XCTAssertNil(MatchSetup.uiTestCards("unknown"))

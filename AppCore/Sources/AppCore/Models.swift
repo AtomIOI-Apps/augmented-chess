@@ -137,6 +137,10 @@ public struct MatchScenario: Hashable, Sendable {
     var heirs: [Square] = []
     var shields: [Square] = []
     var brokenShields: [Square] = []
+    /// White pieces Black has already taken.
+    var lostByWhite: [PieceKind] = []
+    /// The only cards the draft offers; nil for all.
+    var pool: [AugmentID]?
 
     init(startFEN: String, replies: [String]) {
         self.startFEN = startFEN
@@ -161,6 +165,9 @@ public struct MatchScenario: Hashable, Sendable {
         }
         mark(heirs) { $0.isHeir = true }
         mark(shields) { $0.shield = 1; $0.tags[GlassCannon.glassTag] = 1 }
+        for (index, kind) in lostByWhite.enumerated() {
+            state[player: .black].captured.append(Piece(kind, .white, id: 1000 + index))
+        }
         mark(brokenShields) { $0.tags[GlassCannon.glassTag] = 1; $0.tags[GlassCannon.regrowTag] = 4 }
     }
 
@@ -279,11 +286,47 @@ public struct MatchSetup: Identifiable, Hashable, Sendable {
                                      replies: ["a7a6", "a6a5"])
         let double = ScenarioCard(id: DoubleTime.id, counters: [DoubleTime.turnsKey: 4])
         let swap = ScenarioCard(id: VanguardSwap.id)
+        var setup = uiTestDraft
         switch name {
         case "double": scenario.cards = [double]
+        case "tactics":
+            // The first step can capture (e4xd5) or castle.
+            scenario = MatchScenario(startFEN: "rnbqkbnr/ppp1pppp/8/3p4/4P3/5N2/PPPPBPPP/RNBQK2R w KQkq - 0 1",
+                                     replies: scenario.replies)
+            scenario.cards = [double]
         case "swap": scenario.cards = [swap]
         case "cracks":
+            // The corners: a Rook, an empty square it can go to, and a King that d4-d5 puts in check.
+            scenario = MatchScenario(startFEN: startFEN ?? "r6k/pp3p1p/8/8/3P4/2Q5/PP2KPPP/R7 w - - 0 1",
+                                     replies: scenario.replies)
             scenario.cards = [ScenarioCard(id: ShatteredBoard.id, owner: .black, counters: [ShatteredBoard.crackKey: 1])]
+        case "collapse":
+            // d1, e1, d8 and e8 fall after Black's reply: the Queens are lost and the Kings jump.
+            scenario.cards = [ScenarioCard(id: ShatteredBoard.id, owner: .black,
+                                           counters: [ShatteredBoard.crackKey: 4, ShatteredBoard.ticksKey: 4])]
+        case "heir":
+            scenario = MatchScenario(startFEN: "4k3/p6p/8/2P5/8/8/5PPP/4K3 w - - 0 1", replies: scenario.replies)
+            scenario.cards = [ScenarioCard(id: HeirApparent.id)]
+            scenario.heirs = [.named("c5"), .named("f2")]
+        case "black":
+            // Seen from Black's side; White opens with a2-a3.
+            setup.playedWhite = false
+            scenario = MatchScenario(startFEN: "rnbqkbnr/pp1ppppp/8/8/2p5/8/PP1PPPPP/RNBQKBNR w KQkq - 0 1",
+                                     replies: ["a2a3", "a3a4"])
+            scenario.cards = [ScenarioCard(id: HeirApparent.id, owner: .black), ScenarioCard(id: GlassCannon.id, owner: .black)]
+            scenario.heirs = [.named("c4"), .named("f7")]
+            scenario.shields = [.named("a8"), .named("c8")]
+            scenario.brokenShields = [.named("f8"), .named("h8")]
+        case "toll":
+            // e4xd5 is the fourth capture: the lost Rook returns to h1.
+            scenario = MatchScenario(startFEN: "rnbqkbnr/ppp1pppp/8/3p4/4P3/8/PPPP1PPP/RNBQKBN1 w Qkq - 0 1",
+                                     replies: scenario.replies)
+            scenario.cards = [ScenarioCard(id: NecromancersToll.id, counters: [NecromancersToll.soulsKey: 3])]
+            scenario.lostByWhite = [.rook]
+        case "rebuild":
+            // The draft offers the two cards that rebuild an army at the pick.
+            setup.draftStyle = .prismaticChaos
+            scenario.pool = [Recombobulator.id, GlassCannon.id]
         case "marks":
             scenario.cards = [ScenarioCard(id: HeirApparent.id), ScenarioCard(id: GlassCannon.id)]
             scenario.heirs = [.named("c2"), .named("f2")]
@@ -293,7 +336,6 @@ public struct MatchSetup: Identifiable, Hashable, Sendable {
             scenario.cards = [double, swap, ScenarioCard(id: TwinStep.id, uses: 1), ScenarioCard(id: NecromancersToll.id)]
         default: return nil
         }
-        var setup = uiTestDraft
         setup.scenario = scenario
         return setup
     }

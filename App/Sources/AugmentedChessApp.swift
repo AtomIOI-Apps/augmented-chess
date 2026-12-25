@@ -18,6 +18,7 @@ struct AugmentedChessApp: App {
         // The scripted win records a ranked result: never into the real player's save.
         let demo = args.contains("-demo") || args.contains("-uiTestMate")
         let store = demo ? AppStore.demo() : AppStore.live()
+        if demo, args.contains("-uiTestMatch") { Self.applyUITestOptions(args, to: store) }
         _store = State(initialValue: store)
         _online = State(initialValue: OnlineService.make(
             enabled: AppFeatures.onlineDuel, arguments: args,
@@ -26,6 +27,16 @@ struct AugmentedChessApp: App {
         _showingUITestMatch = State(initialValue: args.contains("-uiTestMatch"))
         // Inactive tab items in muted taupe; the selected one takes the sage tint.
         UITabBar.appearance().unselectedItemTintColor = UIColor(red: 0.53, green: 0.51, blue: 0.47, alpha: 1)
+    }
+
+    /// Looks and settings a UI test can start with, on sample data only.
+    private static func applyUITestOptions(_ args: [String], to store: AppStore) {
+        store.update { profile in
+            if let i = args.firstIndex(of: "-uiTestTheme"), args.indices.contains(i + 1) { profile.boardTheme = args[i + 1] }
+            if args.contains("-uiTestFlat") { profile.settings.boardView = .topDown }
+            if args.contains("-uiTestConfirm") { profile.settings.confirmMoves = true }
+            if args.contains("-uiTestPickPromotion") { profile.settings.autoQueen = false }
+        }
     }
 
     /// Which fixed match `-uiTestMatch` opens.
