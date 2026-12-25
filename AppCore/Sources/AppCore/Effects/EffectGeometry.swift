@@ -108,15 +108,17 @@ public struct EffectSurface: Sendable {
                     return SIMD2(Fx.clamp(facing, 0.01, 0.99), ramp(1 - uv.y))
                 }
             case .glass:
-                var body = EffectSurface(look: .glass, tint: s.color, opacity: s.wheel == nil ? alpha : alpha * 0.45)
+                // Coloured petals keep little of the pale body: on the page their glass has no white in it.
+                var body = EffectSurface(look: .glass, tint: s.color, opacity: s.wheel == nil ? alpha : alpha * 0.1)
                 body.build(batch.mesh, batch.copies, eye: canvas.eye) { p, n, _ in
                     let g = Glass(p, n, eye: canvas.eye)
                     return SIMD2(s.sparkle ? Fx.clamp(g.glint, 0.01, 0.99) : 0.01, ramp(g.edge))
                 }
                 result.append(body)
                 if let wheel = s.wheel {
-                    // Pale glass with colour laid over it, so any number of petals stays one draw.
-                    var tinted = EffectSurface(look: .rainbow, tint: .one, opacity: alpha)
+                    // Colour laid over a faint glass, so any number of petals stays one draw. Less than full strength,
+                    // because a blend in linear light covers more than the same one on the page.
+                    var tinted = EffectSurface(look: .rainbow, tint: .one, opacity: alpha * 0.72)
                     tinted.buildWheel(.of(batch.mesh), batch.copies, eye: canvas.eye, around: wheel, hue: s.hue,
                                       sheet: batch.mesh == .glasspetal) { p, n, _ in
                         ramp(0.30 + 0.62 * Glass(p, n, eye: canvas.eye).edge)
