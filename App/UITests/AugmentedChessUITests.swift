@@ -412,22 +412,28 @@ final class DraftOverlayUITests: XCTestCase {
     }
 
     /// The sheen of a Gold or Prismatic card must not stretch the card over its neighbour.
-    func testEveryGoldCardPicksItself() {
-        for slot in 0..<3 { assertCardPicksItself(slot, style: "goldRush") }
+    func testEveryGoldCardPicksItself() { assertEveryCardPicksItself(style: "goldRush") }
+
+    func testEveryPrismaticCardPicksItself() { assertEveryCardPicksItself(style: "prismaticChaos") }
+
+    /// A small pool offers two cards, a larger one three.
+    private func assertEveryCardPicksItself(style: String) {
+        var slot = 0, offered = 2
+        while slot < offered {
+            offered = assertCardPicksItself(slot, style: style)
+            slot += 1
+        }
     }
 
-    func testEveryPrismaticCardPicksItself() {
-        for slot in 0..<3 { assertCardPicksItself(slot, style: "prismaticChaos") }
-    }
-
-    /// Opens a draft of three and picks one card. A test aims at the middle of the reported frame.
-    private func assertCardPicksItself(_ slot: Int, style: String) {
+    /// Opens a draft and picks one card; returns how many were offered. A test aims at the middle
+    /// of the reported frame.
+    private func assertCardPicksItself(_ slot: Int, style: String) -> Int {
         app.terminate()
         app.launchArguments = ["-demo", "-uiTestMatch", "-uiTestDraftStyle", style]
         app.launch()
-        let cards = (0..<3).map { app.buttons["draftCard-\($0)"] }
-        XCTAssertTrue(cards[2].waitForExistence(timeout: 20), "the draft offers three cards")
+        XCTAssertTrue(app.buttons["draftCard-1"].waitForExistence(timeout: 20), "the draft offers cards")
         settle()
+        let cards = (0..<3).map { app.buttons["draftCard-\($0)"] }.filter(\.exists)
         for _ in 0..<4 {
             let frames = cards.map(\.frame)
             for (left, right) in zip(frames, frames.dropFirst()) {
@@ -441,6 +447,7 @@ final class DraftOverlayUITests: XCTestCase {
         let filled = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label BEGINSWITH %@", name), object: owned)
         XCTAssertEqual(XCTWaiter.wait(for: [filled], timeout: 10), .completed,
                        "card \(slot), \(name), was tapped; the match has \(owned.exists ? owned.label : "none")")
+        return cards.count
     }
 
     func testSilverRushOffersThreeSilverCards() {
