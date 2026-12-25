@@ -46,6 +46,12 @@ struct AugmentedChessApp: App {
         if let i = args.firstIndex(of: "-uiTestCards"), args.indices.contains(i + 1),
            let setup = MatchSetup.uiTestCards(args[i + 1]) { return setup }
         if args.contains("-uiTestSilver") { return .uiTestSilver }
+        if let i = args.firstIndex(of: "-uiTestDraftStyle"), args.indices.contains(i + 1),
+           let style = DraftStyle(rawValue: args[i + 1]) {
+            var setup = MatchSetup.uiTestDraft
+            setup.draftStyle = style
+            return setup
+        }
         return args.contains("-uiTestDraft") ? .uiTestDraft : .uiTest
     }
 

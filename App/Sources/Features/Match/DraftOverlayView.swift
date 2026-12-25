@@ -252,6 +252,8 @@ struct DraftOverlayView: View {
         .buttonStyle(.pressable)
         .disabled(locked)
         .modifier(TierFlourish(tier: def.tier, offer: def.id, revealed: cardsIn, delay: flourishDelay(slot: offer.slot)))
+        // The moving sheen would stretch the reported frame far over the neighbouring card.
+        .contentShape(.accessibility, Rectangle())
         .accessibilityIdentifier("draftCard-\(offer.slot)")
         .overlay(alignment: .topTrailing) {
             if let info {

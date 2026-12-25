@@ -411,6 +411,38 @@ final class DraftOverlayUITests: XCTestCase {
         shot("26-hud-slots")
     }
 
+    /// The sheen of a Gold or Prismatic card must not stretch the card over its neighbour.
+    func testEveryGoldCardPicksItself() {
+        for slot in 0..<3 { assertCardPicksItself(slot, style: "goldRush") }
+    }
+
+    func testEveryPrismaticCardPicksItself() {
+        for slot in 0..<3 { assertCardPicksItself(slot, style: "prismaticChaos") }
+    }
+
+    /// Opens a draft of three and picks one card. A test aims at the middle of the reported frame.
+    private func assertCardPicksItself(_ slot: Int, style: String) {
+        app.terminate()
+        app.launchArguments = ["-demo", "-uiTestMatch", "-uiTestDraftStyle", style]
+        app.launch()
+        let cards = (0..<3).map { app.buttons["draftCard-\($0)"] }
+        XCTAssertTrue(cards[2].waitForExistence(timeout: 20), "the draft offers three cards")
+        settle()
+        for _ in 0..<4 {
+            let frames = cards.map(\.frame)
+            for (left, right) in zip(frames, frames.dropFirst()) {
+                XCTAssertLessThanOrEqual(left.maxX, right.minX + 1, "cards reach over each other: \(frames)")
+            }
+            settle(0.4)
+        }
+        let name = String(cards[slot].label.prefix { $0 != "," })
+        cards[slot].tap()
+        let owned = app.descendants(matching: .any)["augmentSlot-0"].firstMatch
+        let filled = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label BEGINSWITH %@", name), object: owned)
+        XCTAssertEqual(XCTWaiter.wait(for: [filled], timeout: 10), .completed,
+                       "card \(slot), \(name), was tapped; the match has \(owned.exists ? owned.label : "none")")
+    }
+
     func testSilverRushOffersThreeSilverCards() {
         app.terminate()
         app.launchArguments = ["-demo", "-uiTestMatch", "-uiTestSilver"]
