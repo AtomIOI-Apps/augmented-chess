@@ -97,7 +97,21 @@ struct ChessBoard3DView: View {
     var body: some View {
         GeometryReader { proxy in
             board(size: proxy.size)
+                .overlay(alignment: .topLeading) { if Self.reportsPlacement { placementProbe } }
         }
+    }
+
+    private static let reportsPlacement = ProcessInfo.processInfo.arguments.contains("-uiTestCards")
+
+    /// UI tests of the new cards read here whether every piece stands where the position says.
+    private var placementProbe: some View {
+        TimelineView(.periodic(from: .now, by: 0.25)) { _ in
+            Text(scene.misplaced())
+                .font(.system(size: 1))
+                .opacity(0.01)
+                .accessibilityIdentifier("uiTestPlacement")
+        }
+        .allowsHitTesting(false)
     }
 
     private func board(size: CGSize) -> some View {
@@ -339,7 +353,10 @@ final class BoardScene {
     @ObservationIgnored private var pieces: [PieceID: Entity] = [:]
     /// The first step of this batch already stood on the board as a preview.
     @ObservationIgnored private var firstStepShown = false
+    /// Pieces sliding without a move (a preview, its undo, a swap), until they stand.
+    @ObservationIgnored private var slides: [PieceID: (motion: AnimationPlaybackController, ends: Date)] = [:]
     @ObservationIgnored private var cardMarks: [PlacedMark: ModelEntity] = [:]
+    @ObservationIgnored private var badges: [PieceID: PieceBadgeMark] = [:]
     @ObservationIgnored private var markMaterials: [CardMark: UnlitMaterial] = [:]
     @ObservationIgnored private var pieceMeta: [PieceID: PieceMeta] = [:]
     @ObservationIgnored private var templates: [PieceKind: Entity] = [:]
@@ -639,6 +656,8 @@ final class BoardScene {
         }
         pieces.removeAll()
         pieceMeta.removeAll()
+        slides.removeAll()
+        badges.removeAll()
         lastSequence = -1
         lastSnapshot = nil
     }
@@ -932,12 +951,12 @@ final class BoardScene {
                 if isAnimating, let prev = previousSnapshot {
                     reconcile(prev.drawn)
                 }
+                // Before the task starts: another sync must not reconcile (a new Pawn would pop in).
+                isAnimating = true
                 applyOverlays(snapshot)
                 animationGeneration &+= 1
                 let generation = animationGeneration
                 let batch = snapshot.batch
-                // Before the task starts: another sync must not reconcile (a new Pawn would pop in).
-                isAnimating = true
                 let shown = previousSnapshot?.preview?.move
                 firstStepShown = shown != nil && shown == batch.events.first?.move
                 finishing = snapshot.finish
@@ -951,7 +970,9 @@ final class BoardScene {
         }
 
         if !isAnimating {
-            reconcile(snapshot.drawn, glides: previousSnapshot?.preview != snapshot.preview)
+            let previewChanged = previousSnapshot?.preview != snapshot.preview
+            // A piece that a taken-back step had captured is simply there again.
+            reconcile(snapshot.drawn, glides: previewChanged, drops: !previewChanged)
         }
         applyOverlays(snapshot)
     }
@@ -1048,7 +1069,8 @@ final class BoardScene {
     // MARK: - Piece Reconciliation
 
     /// `glides`: pieces that changed squares without a move (a swap, a preview) slide there.
-    func reconcile(_ drawn: [SquareView], glides: Bool = false) {
+    /// `drops`: a new piece falls in from above.
+    func reconcile(_ drawn: [SquareView], glides: Bool = false, drops: Bool = true) {
         var liveIDs = Set<PieceID>()
         // A piece added to a board that already has pieces (Reinforcements) drops in.
         let hadPieces = !pieces.isEmpty
@@ -1078,23 +1100,27 @@ final class BoardScene {
             if let existing = pieces[piece.id], pieceMeta[piece.id] == expectedMeta {
                 let changedSquare = existing.name != "pc-\(index)"
                 existing.name = "pc-\(index)"
-                if existing !== fallenKing {
+                let onItsWay = !changedSquare && (slides[piece.id]?.ends ?? .distantPast) > Date()
+                if existing !== fallenKing, !onItsWay {
+                    stopSlide(of: piece.id, existing)
                     existing.scale = [1, 1, 1]
                     if glides, changedSquare, dealAllowed {
-                        existing.move(to: Transform(translation: targetPos), relativeTo: boardRoot,
-                                      duration: Anim.slideDuration, timingFunction: .easeInOut)
+                        slide(existing, id: piece.id, to: targetPos)
                     } else {
                         existing.position = targetPos
                     }
                 }
                 if piece.kind == .knight, let model = existing.children.first {
-                    model.orientation = Self.knightOrientation(for: piece.color, at: sqView.square)
+                    let facing = Self.knightOrientation(for: piece.color, at: sqView.square)
+                    model.orientation = facing
+                    // Set down after its selection, it must not turn back to the old square's angle.
+                    if lifted?.0 === model { lifted?.1.rotation = facing }
                 }
             } else {
                 let isArrival = hadPieces && pieces[piece.id] == nil
                 pieces[piece.id]?.removeFromParent()
                 let spawned = spawnPiece(piece, at: sqView.square)
-                if isArrival, dealAllowed { if effects?.director.claims(piece.id) != true { drop(spawned) } }
+                if isArrival, drops, dealAllowed { if effects?.director.claims(piece.id) != true { drop(spawned) } }
                 pieces[piece.id] = spawned
                 pieceMeta[piece.id] = expectedMeta
             }
@@ -1105,7 +1131,47 @@ final class BoardScene {
             pieces[id]?.removeFromParent()
             pieces.removeValue(forKey: id)
             pieceMeta.removeValue(forKey: id)
+            slides.removeValue(forKey: id)
         }
+    }
+
+    private func slide(_ entity: Entity, id: PieceID, to target: SIMD3<Float>) {
+        let motion = entity.move(to: Transform(translation: target), relativeTo: boardRoot,
+                                 duration: Anim.slideDuration, timingFunction: .easeInOut)
+        slides[id] = (motion, Date(timeIntervalSinceNow: Anim.slideDuration + 0.03))
+    }
+
+    /// A running slide would overwrite every position set while it lasts.
+    private func stopSlide(of id: PieceID, _ entity: Entity) {
+        guard let slide = slides.removeValue(forKey: id) else { return }
+        let now = entity.transform
+        slide.motion.stop()
+        entity.transform = now
+    }
+
+    /// A move starts from where the pieces stand, so the last preview or swap lands first.
+    private func finishSlides() async {
+        guard let end = slides.values.map(\.ends).max() else { return }
+        let left = end.timeIntervalSinceNow
+        if left > 0 { try? await Task.sleep(for: .seconds(left)) }
+        if !Task.isCancelled { slides.removeAll() }
+    }
+
+    /// "ok", or the squares whose piece is missing, elsewhere, tilted or out of scale.
+    func misplaced() -> String {
+        guard isReady, let latestSnapshot else { return "loading" }
+        guard !isAnimating else { return "moving" }
+        var wrong: [String] = []
+        for view in latestSnapshot.drawn {
+            guard let piece = view.piece else { continue }
+            guard let entity = pieces[piece.id], pieceMeta[piece.id] == PieceMeta(kind: piece.kind, color: piece.color),
+                  entity.parent === boardRoot, entity.isEnabled,
+                  simd_distance(entity.position, Self.squarePosition(view.square)) < 0.001,
+                  simd_distance(entity.scale, [1, 1, 1]) < 0.01, abs(entity.orientation.angle) < 0.01
+            else { wrong.append(view.square.name); continue }
+        }
+        if pieces.count != latestSnapshot.drawn.filter({ $0.piece != nil }).count { wrong.append("extra") }
+        return wrong.isEmpty ? "ok" : wrong.joined(separator: " ")
     }
 
     private func spawnPiece(_ piece: Piece, at square: Square) -> Entity {
@@ -1225,8 +1291,13 @@ final class BoardScene {
     private struct PlacedMark: Hashable {
         let mark: CardMark
         let square: Int
-        /// The piece it floats above; nil for a mark that lies on the square.
-        let above: PieceKind?
+    }
+
+    /// Hangs on the piece, so it goes wherever the piece goes.
+    private struct PieceBadgeMark {
+        let mark: CardMark
+        let entity: ModelEntity
+        var height: Float
     }
 
     /// Built only while a card needs them, and taken away with the state they show.
@@ -1234,13 +1305,10 @@ final class BoardScene {
         var wanted = Set<PlacedMark>()
         for view in snapshot.drawn where view.tile.kind != .void {
             let index = view.square.index
-            if view.isCracked { wanted.insert(PlacedMark(mark: .crack, square: index, above: nil)) }
-            if let badge = view.cardBadge {
-                wanted.insert(PlacedMark(mark: badge, square: index, above: view.piece?.kind))
-            }
+            if view.isCracked { wanted.insert(PlacedMark(mark: .crack, square: index)) }
         }
         for square in snapshot.swapMarks {
-            wanted.insert(PlacedMark(mark: .swap(partner: snapshot.swapChosen), square: square.index, above: nil))
+            wanted.insert(PlacedMark(mark: .swap(partner: snapshot.swapChosen), square: square.index))
         }
         for (key, entity) in cardMarks where !wanted.contains(key) {
             entity.removeFromParent()
@@ -1251,23 +1319,49 @@ final class BoardScene {
             boardRoot.addChild(entity)
             cardMarks[key] = entity
         }
+        updateBadges(snapshot)
     }
+
+    /// While a move plays the badges stay as they were; they change once it has landed.
+    private func updateBadges(_ snapshot: BoardSnapshot) {
+        guard !isAnimating else { return }
+        var shown = Set<PieceID>()
+        for view in snapshot.drawn {
+            guard let piece = view.piece, let mark = view.cardBadge, let holder = pieces[piece.id] else { continue }
+            shown.insert(piece.id)
+            let lift = snapshot.selected == view.square && dealAllowed ? Anim.selectLift : 0
+            let height = Layout.badgeY(above: piece.kind) + lift
+            if let badge = badges[piece.id], badge.mark == mark, badge.entity.parent === holder {
+                guard badge.height != height else { continue }
+                badges[piece.id]?.height = height
+                badge.entity.move(to: Transform(translation: [0, height, 0]), relativeTo: holder,
+                                  duration: 0.14, timingFunction: .easeInOut)
+                continue
+            }
+            badges[piece.id]?.entity.removeFromParent()
+            let entity = ModelEntity(mesh: .generatePlane(width: Layout.badgeSize, height: Layout.badgeSize),
+                                     materials: [cardMarkMaterial(mark)])
+            entity.name = Self.badgeName
+            entity.position = [0, height, 0]
+            entity.components.set(BillboardComponent())
+            holder.addChild(entity)
+            badges[piece.id] = PieceBadgeMark(mark: mark, entity: entity, height: height)
+        }
+        for (id, badge) in badges where !shown.contains(id) {
+            badge.entity.removeFromParent()
+            badges[id] = nil
+        }
+    }
+
+    private static let badgeName = "badge"
 
     private func cardMarkEntity(_ key: PlacedMark) -> ModelEntity {
         let material = cardMarkMaterial(key.mark)
         var position = Self.squarePosition(Square(index: key.square))
-        guard let kind = key.above else {
-            let entity = ModelEntity(mesh: .generatePlane(width: Layout.overlaySize, depth: Layout.overlaySize),
-                                     materials: [material])
-            position.y = key.mark == .crack ? Layout.crackY : Layout.markerY
-            entity.position = position
-            return entity
-        }
-        let entity = ModelEntity(mesh: .generatePlane(width: Layout.badgeSize, height: Layout.badgeSize),
+        position.y = key.mark == .crack ? Layout.crackY : Layout.markerY
+        let entity = ModelEntity(mesh: .generatePlane(width: Layout.overlaySize, depth: Layout.overlaySize),
                                  materials: [material])
-        position.y = Layout.badgeY(above: kind)
         entity.position = position
-        entity.components.set(BillboardComponent())
         return entity
     }
 
@@ -1381,6 +1475,7 @@ final class BoardScene {
             }
         }
 
+        await finishSlides()
         for (index, event) in batch.events.enumerated() {
             if Task.isCancelled { break }
             if index == 0, firstStepShown {
@@ -1973,6 +2068,8 @@ final class BoardScene {
     }
 
     private static func applyMaterial(_ material: PhysicallyBasedMaterial, to entity: Entity) {
+        // The mark of a card keeps its own look.
+        guard entity.name != badgeName else { return }
         if var model = entity.components[ModelComponent.self] {
             model.materials = Array(repeating: material, count: max(1, model.materials.count))
             entity.components[ModelComponent.self] = model
