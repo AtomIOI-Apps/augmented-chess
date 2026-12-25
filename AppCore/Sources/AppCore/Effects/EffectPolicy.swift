@@ -39,6 +39,8 @@ public final class EffectMemory {
     struct Use: Hashable { let card: AugmentID, owner: PlayerColor }
     private var match: UUID?
     private var used: Set<Use> = []
+    /// Pieces the Recombobulator has changed.
+    private(set) var changed: Set<PieceID> = []
     private var roughClips = 0
     private var frames = 0
     private var seconds: Double = 0
@@ -49,6 +51,7 @@ public final class EffectMemory {
         guard match != self.match else { return }
         self.match = match
         used.removeAll()
+        changed.removeAll()
         (roughClips, frames, seconds) = (0, 0, 0)
     }
 
@@ -56,6 +59,12 @@ public final class EffectMemory {
     func repeats(in uses: [Use]) -> Set<Use> {
         defer { used.formUnion(uses) }
         return used.intersection(uses)
+    }
+
+    func note(_ effects: [GameEffect]) {
+        for effect in effects where effect.kind == .pieceTransformed && effect.source == RecombobulatorEffects.id {
+            if let piece = effect.piece { changed.insert(piece.id) }
+        }
     }
 
     /// Two clips with frames of more than 20 ms on average: the rest of the match stays calm.

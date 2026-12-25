@@ -4,9 +4,12 @@
 
 public enum EffectMesh: String, CaseIterable, Sendable {
     case quad, strip, wing, petal, glasspetal, daisy, plum, rod, limb, ball, horse, gem, shard, chip, clod, crown, chevron, arrow, band, wire, hoop, cross, knot, dot, dash, coin, cup, disc, box, dome, beam, shoe, armr, armb
+    /// Built in EffectShapesNewPrismatic.swift, not packed here.
+    case cocoon, gnomon
 
     var packed: String {
         switch self {
+        case .cocoon, .gnomon: ""
         case .quad: "BAAGAAAAAD8BgP9/AAAAAH8AAAD///9//38AAAAAfwD/////AYABgAAAAAB/AAAAAAD/fwGAAAAAAH8A//8AAAAAAgABAAIAAwABAA=="
         case .strip: "BAAGAAAAAD8BgP9/AAAAAH8AAAAAgP9//38AAAAAfwD//wCAAYABgAAAAAB/AAAAAID/fwGAAAAAAH8A//8AgAAAAgABAAIAAwABAA=="
         case .wing: "BAAGAAAAgD8AAAAAAMAAfwAAAAD///9/AAAAwAB/AAD/////AAAAAABAAH8AAAAAAAD/fwAAAEAAfwAA//8AAAAAAgABAAIAAwABAA=="

@@ -50,6 +50,10 @@ public struct EffectFacts: Equatable, Sendable {
     public var kings: [PlayerColor: PieceID] = [:]
     /// Cards whose work still waits for room (Reinforcements with a full row).
     public var waiting: [PlayerColor: Set<AugmentID>] = [:]
+    /// Pieces the Recombobulator changed, as far as this phone has seen it: the position does not tell.
+    public var changed: Set<PieceID> = []
+    /// Double Time's first move while it is only previewed.
+    public var firstStep: EffectFirstStep?
 
     public init() {}
     public init(_ projection: MatchProjection) {

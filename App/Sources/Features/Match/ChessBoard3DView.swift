@@ -1188,25 +1188,30 @@ final class BoardScene {
     }
 
     private func spawnPiece(_ piece: Piece, at square: Square) -> Entity {
-        let container = Entity()
+        let container = makePiece(piece.kind, piece.color, at: square)
         container.name = "pc-\(square.index)"
         container.position = Self.squarePosition(square)
-
-        let template = templates[piece.kind] ?? Self.makeFallbackTemplate(for: piece.kind)
-        let model = FlowTiming.measure(.clone) { template.clone(recursive: true) }
-        model.scale = Layout.pieceScale(for: piece.kind)
-        // Knight USDZ snout points +Z. Aim each knight symmetrically inward toward the center line
-        // ahead of its rank so paired knights converge on the same spot with a clear 3/4 profile.
-        if piece.kind == .knight {
-            model.orientation = Self.knightOrientation(for: piece.color, at: square)
-        }
-        let mat = piece.color == .white ? whitePieceMaterial : blackPieceMaterial
-        FlowTiming.measure(.tint) { Self.applyMaterial(mat, to: model) }
-        container.addChild(model)
 
         // Hit testing lives strictly on the coplanar square tiles (y = 0) so tall 3D pieces
         // never occlude taps aimed at squares behind them in the angled 3D view.
         boardRoot.addChild(container)
+        return container
+    }
+
+    /// The shape of a piece facing as it does on this square, not yet on the board.
+    private func makePiece(_ kind: PieceKind, _ color: PlayerColor, at square: Square) -> Entity {
+        let container = Entity()
+        let template = templates[kind] ?? Self.makeFallbackTemplate(for: kind)
+        let model = FlowTiming.measure(.clone) { template.clone(recursive: true) }
+        model.scale = Layout.pieceScale(for: kind)
+        // Knight USDZ snout points +Z. Aim each knight symmetrically inward toward the center line
+        // ahead of its rank so paired knights converge on the same spot with a clear 3/4 profile.
+        if kind == .knight {
+            model.orientation = Self.knightOrientation(for: color, at: square)
+        }
+        let mat = color == .white ? whitePieceMaterial : blackPieceMaterial
+        FlowTiming.measure(.tint) { Self.applyMaterial(mat, to: model) }
+        container.addChild(model)
         return container
     }
 
@@ -2000,7 +2005,8 @@ final class BoardScene {
             tile: { [unowned self] square in self.squares.indices.contains(square.index) ? self.squares[square.index] : nil },
             camera: { [unowned self] in self.restingCamera },
             material: { [unowned self] color in color == .white ? self.whitePieceMaterial : self.blackPieceMaterial },
-            paint: { entity, material in Self.applyMaterial(material, to: entity) }
+            paint: { entity, material in Self.applyMaterial(material, to: entity) },
+            copy: { [unowned self] kind, color, square in self.makePiece(kind, color, at: square) }
         ), reduceMotion: reduceMotion)
         effects = board
         board.start()

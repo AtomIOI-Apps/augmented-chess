@@ -5,7 +5,7 @@ import ChessCore
 //     Draw with `EffectCanvas` (add, sprite, flat, ray, tube, ribbon, halo, light) and the shared looks in
 //     EffectShapes.swift. Move pieces only through the `EffectStage` you are given.
 //  2. One line in `cards` below.
-//  3. When a cue comes: `EffectTracker` already makes them for all 13 cards; its tests show the fields.
+//  3. When a cue comes: `EffectTracker` already makes them for all these cards; its tests show the fields.
 //  4. A clip that carries the moving piece itself sets `lands` and poses `stage.mover(cue)` from
 //     `piece.x0/z0` to `stage.xz(cue.to!)`. A castling Rook is then the clip's job too; a captured
 //     piece is knocked away by the board at `lands`.
@@ -31,6 +31,8 @@ public enum EffectRegistry {
         MajestyEffects.card,
         RicochetEffects.card,
         SixfoldEffects.card,
+        RecombobulatorEffects.card,
+        DoubleTimeEffects.card,
     ]
 
     /// False when the layer draws its own sign for everything this square's plain halo stands for.

@@ -32,6 +32,7 @@ public final class EffectDirector {
     private var waiting: [EffectCue] = []
     private var late: [EffectCue] = []
     private var picks: [EffectCue] = []
+    private var preview: StepEvent?
     private var posed: Set<PieceID> = []
     private var landsAt: Double = 0
     private var moving = false
@@ -65,8 +66,8 @@ public final class EffectDirector {
         let repeats = memory.repeats(in: uses)
         return cues.compactMap { cue in
             var short = cue
-            short.moment = .echo
-            if cue.moment == .use, repeats.contains(EffectMemory.Use(card: cue.card, owner: cue.owner)),
+            short.moment = cue.moment.short
+            if short.moment != cue.moment, repeats.contains(EffectMemory.Use(card: cue.card, owner: cue.owner)),
                timeline.clip(for: short) != nil { return short }
             return timeline.clip(for: cue) == nil ? nil : cue
         }
@@ -86,21 +87,35 @@ public final class EffectDirector {
     // MARK: The board's calls, in the order of a move
 
     /// A new snapshot, before the board touches its pieces.
-    /// `lasting` names the match across a rejoin.
-    public func update(match: UUID, lasting: UUID? = nil, batch: MoveAnimationBatch, projection: MatchProjection, held: Bool) {
+    /// `lasting` names the match across a rejoin. `preview` is Double Time's first move while it is only drawn.
+    public func update(match: UUID, lasting: UUID? = nil, batch: MoveAnimationBatch, projection: MatchProjection, held: Bool,
+                       preview: StepEvent? = nil) {
         // An open draft holds everything back, whatever the panel does.
         self.held = held || projection.draft != nil
         memory.enter(lasting ?? match)
+        memory.note(projection.effects)
+        let shown = self.preview
+        self.preview = preview
         if batch.sequence != sequence {
             sequence = batch.sequence
             end()
         }
         applyLevel()
-        switch tracker.update(match: match, batch: batch, projection: projection) {
-        case .none: break
+        switch tracker.update(match: match, batch: batch, projection: projection, shown: shown?.move) {
+        case .none: if preview != shown { stopTime(for: preview) }
         case .adopt: end()
         case .play(let cues): if frozen == nil { play(cues) }
         }
+    }
+
+    /// The first move of a double turn was drawn, taken back or swapped for another.
+    private func stopTime(for step: StepEvent?) {
+        end()
+        guard frozen == nil, let step, let stage = host?.effectStage() else { return }
+        // Without a step number the clip leaves the piece to the board, which slides it over.
+        var cue = EffectCue(DoubleTimeEffects.id, .use, owner: step.mover, piece: step.pieceID, from: step.move.from, to: step.landedOn)
+        cue.first = EffectFirstStep(step)
+        for cue in admit([cue]) { begin(cue, stage, at: clock) }
     }
 
     func play(_ cues: [EffectCue]) {
@@ -233,6 +248,9 @@ public final class EffectDirector {
     /// Draws the current moment once.
     public func drawFrame() {
         guard let host, var live = host.effectStage() else { return }
+        live.facts.changed = memory.changed
+        // After the second tap the after-image waits for the clip that lets it go.
+        live.facts.firstStep = preview.map { EffectFirstStep($0) } ?? waiting.first { $0.moment == .extra("second") }?.first
         let camera = host.effectCamera()
         var canvas = EffectCanvas(eye: camera.eye, pitch: camera.pitch, calm: timeline.calm,
                                   reduceMotion: timeline.reduceMotion, markers: host.effectMarkers())
@@ -261,6 +279,9 @@ public final class EffectDirector {
             hidden.show = false
             pieces.append(hidden)
         }
+        var before = live
+        for cue in picks { cue.holdBack(&canvas, &before) }
+        for (rest, old) in zip(live.pieces, before.pieces) where old != rest && known.insert(old.id).inserted { pieces.append(old) }
         host.restore(posed.subtracting(known))
         host.pose(pieces, open: frame.openSquares)
         posed = known

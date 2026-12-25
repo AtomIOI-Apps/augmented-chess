@@ -9,7 +9,7 @@ public enum EffectUpdate: Equatable, Sendable {
     case play([EffectCue])
 }
 
-/// Turns "what changed" into cues, for all 13 playable cards. It trusts `MatchProjection.effects` and
+/// Turns "what changed" into cues, for every card with effects. It trusts `MatchProjection.effects` and
 /// `StepEvent`; only counters are compared with the state before.
 public struct EffectTracker: Sendable {
     private struct Seen: Sendable {
@@ -19,7 +19,8 @@ public struct EffectTracker: Sendable {
     private var seen: Seen?
     public init() {}
 
-    public mutating func update(match: UUID, batch: MoveAnimationBatch, projection: MatchProjection) -> EffectUpdate {
+    /// `shown`: a first move that already stood on the board as a preview.
+    public mutating func update(match: UUID, batch: MoveAnimationBatch, projection: MatchProjection, shown: Move? = nil) -> EffectUpdate {
         let now = Seen(match: match, sequence: batch.sequence, drafting: projection.draft != nil,
                        effects: projection.effects, facts: EffectFacts(projection))
         defer { seen = now }
@@ -27,7 +28,8 @@ public struct EffectTracker: Sendable {
         if now.sequence > old.sequence {
             // A draft or a timeout leaves the last move in the list; only the very next move is new.
             guard now.sequence == old.sequence + 1, !batch.events.isEmpty else { return .adopt }
-            let cues = Self.moves(batch.events, effects: now.effects, before: old.facts, after: now.facts)
+            let cues = Self.moves(batch.events, effects: now.effects, before: old.facts, after: now.facts,
+                                  shown: shown != nil && shown == batch.events.first?.move)
             return cues.isEmpty ? .none : .play(cues)
         }
         // Without a move only a finished draft can be new. The engine reports nothing until both picks are open.
@@ -44,14 +46,21 @@ public struct EffectTracker: Sendable {
             let summoned = own.first { $0.kind == .pieceSummoned }
             // Reinforcements with a full row: the Pawn waits.
             let waits = card == "reinforcements" && summoned == nil
-            return EffectCue(card, waits ? .extra("waiting") : .pick, owner: acquired.owner, piece: summoned?.piece?.id, to: summoned?.square,
-                             squares: own.filter { $0.kind == .sanctuaryPlaced }.compactMap(\.square))
+            var cue = EffectCue(card, waits ? .extra("waiting") : .pick, owner: acquired.owner, piece: summoned?.piece?.id, to: summoned?.square,
+                                squares: own.filter { $0.kind == .sanctuaryPlaced }.compactMap(\.square))
+            // From the far row to the owner's own, whatever became of them: the order must not give the result away.
+            let away = acquired.owner.pawnDirection
+            cue.changes = own.compactMap { effect in
+                guard effect.kind == .pieceTransformed, let square = effect.square, let old = effect.oldKind else { return nil }
+                return EffectChange(piece: effect.piece?.id, square: square, old: old)
+            }.sorted { ($0.square.rank * -away, $0.square.file) < ($1.square.rank * -away, $1.square.file) }
+            return cue
         }
         return cues.filter { $0.owner == viewer } + cues.filter { $0.owner != viewer }
     }
 
     /// Cues of one action, in step order.
-    static func moves(_ events: [StepEvent], effects: [GameEffect], before: EffectFacts, after: EffectFacts) -> [EffectCue] {
+    static func moves(_ events: [StepEvent], effects: [GameEffect], before: EffectFacts, after: EffectFacts, shown: Bool = false) -> [EffectCue] {
         var cues: [EffectCue] = []
         let last = events.count - 1
         func cue(_ card: AugmentID, _ moment: EffectMoment, _ step: Int, owner: PlayerColor? = nil, progress: HUDProgress? = nil) -> EffectCue {
@@ -78,6 +87,16 @@ public struct EffectTracker: Sendable {
                 cues[i].progress = HUDProgress(value: step + 1, goal: 2)
                 // Where the other Pawn stands during this step.
                 cues[i].squares = [step == 0 ? events[1].move.from : events[0].landedOn]
+            }
+        }
+
+        if events.count == 2, effects.contains(where: { $0.kind == .extraMove && $0.source == DoubleTimeEffects.id }) {
+            for step in shown ? 1...1 : 0...1 {
+                // After a preview time already stood still.
+                var part = cue(DoubleTimeEffects.id, step == 0 ? .use : .extra(shown ? "second" : "turn"), step)
+                part.first = EffectFirstStep(events[0])
+                part.squares = castlingRook(events[step])
+                cues.append(part)
             }
         }
 
@@ -120,6 +139,16 @@ public struct EffectTracker: Sendable {
             }
         }
         return cues.enumerated().sorted { ($0.element.step ?? 0, $0.offset) < ($1.element.step ?? 0, $1.offset) }.map(\.element)
+    }
+
+    /// Where the Rook of a plain castling comes from and goes to. (Quick Castling has its own clip.)
+    private static func castlingRook(_ event: StepEvent) -> [Square] {
+        let rank = event.move.from.rank
+        switch event.move.flag {
+        case .castleKingside: return [Square(file: 7, rank: rank)!, Square(file: 5, rank: rank)!]
+        case .castleQueenside: return [Square(file: 0, rank: rank)!, Square(file: 3, rank: rank)!]
+        default: return []
+        }
     }
 
     private static func gain(_ card: AugmentID, _ color: PlayerColor, _ before: EffectFacts, _ after: EffectFacts) -> (now: HUDProgress, by: Int)? {

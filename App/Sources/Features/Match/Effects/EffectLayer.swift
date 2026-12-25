@@ -109,6 +109,23 @@ final class EffectLayer {
         return slot
     }
 
+    /// A sheer mesh that stays as it is, in front of everything drawn from the canvas.
+    func sheet(_ surface: EffectSurface, order: Int) -> ModelEntity? {
+        guard adding != nil, let mesh = Self.makeMesh(surface.vertices.count) else { return nil }
+        surface.vertices.withUnsafeBytes { source in
+            mesh.replaceUnsafeMutableBytes(bufferIndex: 0) { target in target.copyMemory(from: source) }
+        }
+        mesh.parts.replaceAll([
+            LowLevelMesh.Part(indexCount: surface.vertices.count, topology: .triangle, bounds: BoundingBox(min: surface.low, max: surface.high))
+        ])
+        guard let resource = try? MeshResource(from: mesh) else { return nil }
+        let entity = ModelEntity(mesh: resource, materials: [covering])
+        entity.components.set(ModelSortGroupComponent(group: sorting, order: Int32(1000 + order)))
+        entity.components.set(DynamicLightShadowComponent(castsShadow: false))
+        root.addChild(entity)
+        return entity
+    }
+
     private static func makeMesh(_ capacity: Int) -> LowLevelMesh? {
         var descriptor = LowLevelMesh.Descriptor()
         descriptor.vertexCapacity = capacity
@@ -130,7 +147,7 @@ final class EffectLayer {
 
     // MARK: Materials
 
-    private func material(for surface: EffectSurface) -> any RealityKit.Material {
+    func material(for surface: EffectSurface) -> any RealityKit.Material {
         switch surface.look {
         case .picture: return unlit("fx-atlas", surface)
         case .glass: return unlit("fx-glass", surface)

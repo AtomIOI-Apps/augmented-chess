@@ -22,6 +22,14 @@ public enum EffectMoment: Hashable, Sendable {
         default: self = .extra(name)
         }
     }
+    /// The short form of a use, or of a later part of it.
+    var short: EffectMoment {
+        switch self {
+        case .use: .echo
+        case .extra(let name): .extra(name + "Echo")
+        default: self
+        }
+    }
     public var name: String {
         switch self {
         case .pick: "pick"
@@ -51,6 +59,10 @@ public struct EffectCue: Equatable, Sendable {
     public var squares: [Square]
     /// Counter after it happened (captures, checks). Twin Step: 1 or 2 of 2.
     public var progress: HUDProgress?
+    /// Recombobulator: what the pieces were, in the order in which they are shown.
+    public var changes: [EffectChange] = []
+    /// Double Time: the first move of this turn.
+    public var first: EffectFirstStep?
 
     public init(_ card: AugmentID, _ moment: EffectMoment, owner: PlayerColor, step: Int? = nil, piece: PieceID? = nil,
                 from: Square? = nil, to: Square? = nil, other: PieceID? = nil, otherAt: Square? = nil,
@@ -116,6 +128,6 @@ public struct CardEffects: Sendable {
 
     /// The clip for a moment; Calm prefers the short form of `use`.
     public func clip(_ moment: EffectMoment, calm: Bool = false) -> EffectClip? {
-        calm && moment == .use ? clips[.echo] ?? clips[.use] : clips[moment]
+        calm ? clips[moment.short] ?? clips[moment] : clips[moment]
     }
 }

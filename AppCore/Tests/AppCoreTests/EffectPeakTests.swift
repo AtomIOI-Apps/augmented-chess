@@ -7,6 +7,8 @@ final class EffectPeakTests: XCTestCase {
         "ascendedMonarch:pick": 44, "ascendedMonarch:use": 14, "ricochetBishops:pick": 17, "ricochetBishops:use": 16,
         "flankGuard:pick": 15, "sidestep:pick": 18, "crossover:pick": 18, "bountyHunter:pick": 14,
         "sixfoldCheck:pick": 26, "sixfoldCheck:use": 20, "sixfoldCheck:sixth": 20,
+        // Drawn glass pieces (EffectFigure) come on top: two draws each, at most four in the pick, one on a double turn.
+        "recombobulator:pick": 21, "doubleTime:pick": 21, "doubleTime:use": 14, "doubleTime:second": 16,
     ]
 
     /// Limits of one clip: triangles, loose pieces by tier, one light, looks and draws.

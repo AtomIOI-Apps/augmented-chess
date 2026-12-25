@@ -161,7 +161,7 @@ final class EffectDirectorTests: XCTestCase {
     }
 
     func testGalleryPartsAreTheWholeGallery() {
-        let all = EffectRegistry.gallery, parts = (1...3).map { EffectRegistry.gallery(part: "\($0)/3") }
+        let all = EffectRegistry.gallery, parts = (1...4).map { EffectRegistry.gallery(part: "\($0)/4") }
         XCTAssertEqual(parts.flatMap { $0 }, all)
         XCTAssertGreaterThan(all.count, 40)
         for part in parts { XCTAssertTrue((10...30).contains(part.count), "\(part.count) pictures in one test") }
