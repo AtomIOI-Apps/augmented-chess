@@ -57,11 +57,13 @@ struct CardMarkView: View {
                 .background(Circle().fill(Palette.ink))
         case .shieldTurns(let turns):
             Image(systemName: "shield.fill")
-                .font(.system(size: side * 0.92))
+                .font(.system(size: side * 0.80))
                 .foregroundStyle(Palette.ink)
+                // A pale edge, so that it also stands out from a black piece.
+                .background(Image(systemName: "shield.fill").font(.system(size: side * 0.96)).foregroundStyle(Color.white))
                 .overlay(
                     Text("\(turns)")
-                        .font(.system(size: side * 0.58, weight: .bold).monospacedDigit())
+                        .font(.system(size: side * 0.54, weight: .bold).monospacedDigit())
                         .foregroundStyle(Color.white)
                 )
                 .frame(width: side, height: side)

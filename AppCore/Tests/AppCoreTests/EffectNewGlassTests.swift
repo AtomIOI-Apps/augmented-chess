@@ -55,7 +55,10 @@ final class EffectNewGlassTests: XCTestCase {
                 }
             }
             for text in parts[1].split(separator: ";") {
-                let f = text.split(separator: " "), n = f[1...].compactMap { Float($0) }, key = key(f[0], n[0], n[1])
+                let f = text.split(separator: " "), board = 0.35 * Fx.bell(Fx.seg(v[0], 0.6, 1.3))
+                var n = f[1...].compactMap { Float($0) }
+                if moment == .pick, f[0] == "quad", n[2] == 1, abs(n[0] - board) < 1e-3 { n[0] *= GlassCannonEffects.veil }
+                let key = key(f[0], n[0], n[1])
                 want[key, default: (0, 0)].copies += Int(n[2])
                 want[key]!.sum += n[3]
             }

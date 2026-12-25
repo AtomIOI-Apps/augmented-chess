@@ -1367,9 +1367,12 @@ final class BoardScene {
             // Pieces lean outward in the picture; a badge on the outer side stays off the piece.
             let onLeft = (view.square.file < 4) == (snapshot.viewer == .white)
             if let badge = badges[piece.id], badge.mark == mark, badge.onLeft == onLeft, badge.entity.parent === holder {
+                if counts { faceSeat(badge.entity, viewer: snapshot.viewer) }
                 guard badge.height != height else { continue }
                 badges[piece.id]?.height = height
-                badge.entity.move(to: Transform(translation: [0, height, 0]), relativeTo: holder,
+                var raised = badge.entity.transform
+                raised.translation = [0, height, 0]
+                badge.entity.move(to: raised, relativeTo: holder,
                                   duration: 0.14, timingFunction: .easeInOut)
                 continue
             }
@@ -1378,14 +1381,21 @@ final class BoardScene {
             let entity = ModelEntity(mesh: mesh, materials: [cardMarkMaterial(mark)])
             entity.name = Self.badgeName
             entity.position = [0, height, 0]
-            entity.components.set(BillboardComponent())
+            if !counts { entity.components.set(BillboardComponent()) }
             holder.addChild(entity)
+            if counts { faceSeat(entity, viewer: snapshot.viewer) }
             badges[piece.id] = PieceBadgeMark(mark: mark, entity: entity, height: height, onLeft: onLeft)
         }
         for (id, badge) in badges where !shown.contains(id) {
             badge.entity.removeFromParent()
             badges[id] = nil
         }
+    }
+
+    /// Flat to the picture. A billboard turns to the camera's place instead and tilts the numbers near the edges.
+    private func faceSeat(_ entity: Entity, viewer: PlayerColor) {
+        let board = simd_quatf(angle: viewer == .black ? .pi : 0, axis: [0, 1, 0])
+        entity.setOrientation(board.inverse * restingCamera.rotation, relativeTo: boardRoot)
     }
 
     private static let badgeName = "badge"

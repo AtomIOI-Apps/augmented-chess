@@ -7,7 +7,15 @@ enum GlassCannonEffects {
     static let id: AugmentID = "glassCannon"
     /// The second the Knights burst.
     private static let burst: Float = 0.66
-    private static let splinter = EffectStyle.glass([0.92, 0.96, 1], 1, rim: 1.5, flying: true)
+    private static let splinter = vivid(.glass([0.92, 0.96, 1], 1, rim: 1.5, flying: true))
+    /// The rainbow over the whole board is laid on thinner than the page's number: added in linear light it is stronger.
+    static let veil: Float = 0.5
+
+    private static func vivid(_ glass: EffectStyle) -> EffectStyle {
+        var glass = glass
+        glass.vivid = true
+        return glass
+    }
 
     // MARK: Armour
 
@@ -16,7 +24,7 @@ enum GlassCannonEffects {
     /// `grown` 0...1 is how far the glass reaches up. All pieces at the same height share one look.
     private static func armour(_ k: inout EffectCanvas, _ p: EffectPiece, _ grown: Float = 1, size: Float = 1) {
         guard p.show, grown > 0.02 else { return }
-        var style = EffectStyle.glass([0.80, 0.90, 1], 0.95 * k.dim(p.x, p.z), rim: 1.25)
+        var style = vivid(.glass([0.80, 0.90, 1], 0.95 * k.dim(p.x, p.z), rim: 1.25))
         style.grow = grown >= 1 ? 1 : step(grown) + 0.001
         let shape = GlassArmour(p.kind)
         k.add(shape.mesh, style, p.x, p.y, p.z, size: shape.size * size, rx: p.rx, ry: p.ry + 0.35, rz: p.rz)
@@ -65,7 +73,7 @@ enum GlassCannonEffects {
                 guard let p = stage.index(cue.other) else { return }
                 let hit = stage.pieces[p]
                 k.shieldRing(hit, a)
-                k.add(GlassArmour(hit.kind).mesh, .glass([0.80, 0.90, 1], 0.95 * a, rim: 1.25), hit.x, hit.y, hit.z,
+                k.add(GlassArmour(hit.kind).mesh, vivid(.glass([0.80, 0.90, 1], 0.95 * a, rim: 1.25)), hit.x, hit.y, hit.z,
                       size: GlassArmour(hit.kind).size, ry: 0.35)
                 k.flat(.picture(.ripple, FxLook.dew, 0.8 * a, add: 0.3), hit.x, hit.z, 0.2, y: 0.0017)
             default:
@@ -182,7 +190,7 @@ enum GlassCannonEffects {
                 k.add(.shard, splinter, spot.x, spot.y, spot.z, size, rx: f + 2.2 * ex + fly * 8, ry: a + fly * 5, rz: f * 2 + t * 0.8)
             }
         }
-        k.flat(FxLook.rain(.rainbow, 0.35 * Fx.bell(Fx.seg(t, 0.6, 1.3))), 0, 0.1 * near, 1.25)
+        k.flat(FxLook.rain(.rainbow, 0.35 * veil * Fx.bell(Fx.seg(t, 0.6, 1.3))), 0, 0.1 * near, 1.25)
         let u = Fx.seg(t, 1.32, 1.60), ring = Fx.seg(t, 1.5, 1.72)
         for m in targets {
             if u > 0 {
@@ -296,7 +304,7 @@ enum GlassCannonEffects {
         armour(&k, p, u < 1 ? 5.0 / 6 : 1, size: 1 + 0.06 * Fx.bell(v))
         if u < 1 {
             let away = 1 - Fx.io(u)
-            k.add(.shard, .glass([0.92, 0.96, 1], 1, rim: 1.5), p.x + 0.18 * away, 0.16 + 0.16 * away, p.z, 0.028, rx: u * 5, ry: u * 9)
+            k.add(.shard, vivid(.glass([0.92, 0.96, 1], 1, rim: 1.5)), p.x + 0.18 * away, 0.16 + 0.16 * away, p.z, 0.028, rx: u * 5, ry: u * 9)
         }
         k.twinkle(p.x, 0.16, p.z, v, 0.32)
         k.rainbowRing(p.x, p.z, v, 0.30)
