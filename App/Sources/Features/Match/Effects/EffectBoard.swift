@@ -43,10 +43,6 @@ final class EffectBoard: EffectHost {
     private let access: EffectBoardAccess
     private let layer = EffectLayer()
     private let intensities: [Float]
-    private let colors: [UIColor]
-    /// How deep the dusk is that the meshes carry, and whether meshes may have come since.
-    private var surroundingsDusk: Float = 0
-    private var newcomers = false
     private let reduceMotion: Bool
     private(set) lazy var director = EffectDirector(host: self, reduceMotion: reduceMotion, memory: .shared)
     private var known: [PieceID: Piece] = [:]
@@ -54,6 +50,9 @@ final class EffectBoard: EffectHost {
     private var touched: Set<PieceID> = []
     private var openTiles: Set<Square> = []
     private var shownMood = EffectMood()
+    private let shade = EffectDuskShade()
+    /// Meshes or materials may have come since the dusk was last handed out.
+    private var newcomers = false
     private var frames: (any Cancellable)?
     private var watches: [AnyCancellable] = []
     private static let halfTurn = simd_quatf(angle: .pi, axis: [0, 1, 0])
@@ -62,7 +61,6 @@ final class EffectBoard: EffectHost {
         self.access = access
         self.reduceMotion = reduceMotion
         intensities = access.lights.map { $0.light.intensity }
-        colors = access.lights.map { $0.light.color }
     }
 
     /// Takes the board as it is, then loads the pictures.
@@ -87,7 +85,7 @@ final class EffectBoard: EffectHost {
             if let piece = view.piece { known[piece.id] = piece }
         }
         director.frozen = snapshot.moment
-        newcomers = surroundingsDusk > 0
+        newcomers = shade.dusk > 0
         readLevel()
         director.update(match: snapshot.matchID, lasting: snapshot.lastingID, batch: snapshot.batch,
                         projection: snapshot.projection, held: snapshot.effectsHeld)
@@ -165,8 +163,10 @@ final class EffectBoard: EffectHost {
             material.emissiveIntensity = piece.glow * 0.8
             access.paint(entity, material)
             glowing.insert(piece.id)
+            newcomers = shade.dusk > 0
         } else if glowing.remove(piece.id) != nil {
             access.paint(entity, access.material(piece.color))
+            newcomers = shade.dusk > 0
         }
     }
 
@@ -179,7 +179,10 @@ final class EffectBoard: EffectHost {
             guard let entity = entities[id] else { continue }
             entity.isEnabled = true
             entity.components.remove(OpacityComponent.self)
-            if glowed, let color = known[id]?.color { access.paint(entity, access.material(color)) }
+            if glowed, let color = known[id]?.color {
+                access.paint(entity, access.material(color))
+                newcomers = shade.dusk > 0
+            }
             // The square it stands on now; the board may be about to move it from there.
             entity.transform = Transform(translation: [Self.centre(entity.position.x), 0, Self.centre(entity.position.z)])
         }
@@ -192,61 +195,37 @@ final class EffectBoard: EffectHost {
 
     func show(_ canvas: EffectCanvas, mood: EffectMood) {
         layer.root.orientation = isBlack ? Self.halfTurn : simd_quatf(angle: 0, axis: [0, 1, 0])
-        if mood != shownMood || newcomers {
+        if mood != shownMood {
             shownMood = mood
             set(mood)
+        }
+        // In 16 steps, so most frames leave the materials alone.
+        let dusk = (mood.dusk * 16).rounded() / 16
+        if dusk != shade.dusk || newcomers {
+            newcomers = false
+            // The effect layer shades its own meshes as it draws them.
+            shade.apply(dusk, below: access.boardRoot.parent ?? access.boardRoot, except: layer.root)
+            layer.shade = EffectDuskShade.factor(dusk)
         }
         layer.draw(canvas)
     }
 
     /// Dusk, warm light, and the camera's small push. The camera's own nudges stay untouched.
     private func set(_ mood: EffectMood) {
-        let dusk = mood.dusk
         for (index, light) in access.lights.enumerated() {
-            let key = index == 0
-            light.light.intensity = intensities[index] * (1 - 0.30 * dusk) * (key ? 1 + 0.12 * mood.warm : 1)
-            let warm = key ? mood.warm : 0
-            guard dusk > 0 || warm > 0 else {
-                light.light.color = colors[index]
-                continue
-            }
-            // Cooler than the page's: the light from the surroundings can only be dimmed, not tinted.
-            let cool = Self.rgb(colors[index]) * Fx.mix([1, 1, 1], [0.74, 0.74, 1], dusk)
-            light.light.color = EffectLayer.color(Fx.mix(cool, [1, 0.78, 0.46], warm * 0.75))
+            let warm: Float = index == 0 ? 1 + 0.12 * mood.warm : 1
+            light.light.intensity = intensities[index] * (1 - 0.40 * mood.dusk) * warm
         }
-        dimSurroundings(dusk)
+        if let key = access.lights.first {
+            let cool = Fx.mix([1, 0.975, 0.935], [0.70, 0.70, 1], mood.dusk * 0.55)
+            key.light.color = EffectLayer.color(Fx.mix(cool, [1, 0.78, 0.46], mood.warm * 0.75))
+        }
         let camera = access.camera()
         let jolt = mood.shake * 0.003
         access.cameraAnchor.position = camera.rotation.act([0, 0, -1]) * (mood.push * 3.77)
             + [jolt * Fx.sine(mood.shake * 91), jolt, 0]
         access.veil?.dusk = Double(mood.dusk)
         access.veil?.warm = Double(mood.warm)
-    }
-
-    private static func rgb(_ color: UIColor) -> SIMD3<Float> {
-        var red: CGFloat = 0, green: CGFloat = 0, blue: CGFloat = 0
-        color.getRed(&red, green: &green, blue: &blue, alpha: nil)
-        return [Float(red), Float(green), Float(blue)]
-    }
-
-    /// The light from the surroundings is no `DirectionalLight`: every mesh takes less of it itself.
-    /// In 16 steps, so most frames touch nothing; outside dusk the meshes carry nothing, as before.
-    private func dimSurroundings(_ dusk: Float) {
-        let step = (dusk * 16).rounded() / 16
-        guard step != surroundingsDusk || newcomers else { return }
-        (surroundingsDusk, newcomers) = (step, false)
-        let dim = step > 0 ? EnvironmentLightingConfigurationComponent(environmentLightingWeight: 1 - 0.50 * step) : nil
-        layer.dim = dim
-        Self.apply(dim, below: access.boardRoot.parent ?? access.boardRoot)
-    }
-
-    private static func apply(_ dim: EnvironmentLightingConfigurationComponent?, below entity: Entity) {
-        if let dim {
-            if entity.components.has(ModelComponent.self) { entity.components.set(dim) }
-        } else {
-            entity.components.remove(EnvironmentLightingConfigurationComponent.self)
-        }
-        for child in entity.children { apply(dim, below: child) }
     }
 
     func runClock(_ on: Bool) {

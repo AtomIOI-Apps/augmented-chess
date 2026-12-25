@@ -14,8 +14,8 @@ final class EffectLayer {
     }
 
     let root = Entity()
-    /// The board's dusk, for meshes made while it lasts.
-    var dim: EnvironmentLightingConfigurationComponent?
+    /// What the board's dusk leaves of a lit colour.
+    var shade = SIMD3<Float>(1, 1, 1)
     private var slots: [Slot] = []
     private var lamps: [PointLight] = []
     private var textures: [String: TextureResource] = [:]
@@ -85,7 +85,6 @@ final class EffectLayer {
             ])
             slot.entity.model?.materials = [material(for: surface)]
             slot.entity.components.set(DynamicLightShadowComponent(castsShadow: surface.castsShadow))
-            if let dim { slot.entity.components.set(dim) }
             slot.entity.isEnabled = true
         }
         for slot in slots.dropFirst(surfaces.count) where slot.entity.isEnabled { slot.entity.isEnabled = false }
@@ -139,7 +138,7 @@ final class EffectLayer {
         case .beam: return surface.additive ? shaftLight(surface) : unlit("fx-beam", surface)
         case .solid(let metal, let rough, let emissive, let painted):
             var material = PhysicallyBasedMaterial()
-            material.baseColor = .init(tint: Self.color(surface.tint), texture: painted ? texture("fx-palette") : nil)
+            material.baseColor = .init(tint: Self.color(surface.tint * shade), texture: painted ? texture("fx-palette") : nil)
             material.metallic = .init(floatLiteral: metal)
             material.roughness = .init(floatLiteral: rough)
             // Above 1 an emissive is a colour times a strength.
