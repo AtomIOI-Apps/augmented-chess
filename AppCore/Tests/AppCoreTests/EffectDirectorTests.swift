@@ -154,6 +154,22 @@ final class EffectDirectorTests: XCTestCase {
         }
     }
 
+    /// Every pick ends by itself at every level, so the bot is never held up by a look that stays.
+    func testEveryPickEndsAtEveryLevel() throws {
+        for level in EffectLevel.allCases {
+            for card in EffectRegistry.list where card.clips[.pick] != nil {
+                let host = Host(board(EffectFreeze(card: card.id, moment: .pick, seconds: 0)))
+                defer { withExtendedLifetime(host) {} }
+                let director = EffectDirector(host: host, level: level)
+                director.play([card.demo.cue(.pick)])
+                director.settled(moving: false)
+                XCTAssertTrue(director.isBusy, "\(card.id) \(level)")
+                run(director, 2.4)
+                XCTAssertFalse(director.isBusy, "\(card.id) \(level)")
+            }
+        }
+    }
+
     /// Nothing may leave the bot waiting: a frozen picture, a board that stops, the app in the background.
     func testTheBotNeverWaitsForAnIdleBoard() throws {
         let cue = try XCTUnwrap(EffectRegistry.cards[GlassCannon.id]).demo.cue(.pick)
