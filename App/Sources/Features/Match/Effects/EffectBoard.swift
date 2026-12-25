@@ -31,6 +31,7 @@ struct EffectBoardAccess {
     let snapshot: @MainActor () -> BoardSnapshot?
     let pieces: @MainActor () -> [PieceID: Entity]
     let tile: @MainActor (Square) -> Entity?
+    let contactShadow: @MainActor (Square) -> Entity?
     let camera: @MainActor () -> Transform
     let material: @MainActor (PlayerColor) -> PhysicallyBasedMaterial
     let paint: @MainActor (Entity, PhysicallyBasedMaterial) -> Void
@@ -39,6 +40,8 @@ struct EffectBoardAccess {
     let held: @MainActor (PieceID) -> Float
     /// The board slides or lifts a piece right now.
     let slides: @MainActor () -> Bool
+    /// A move or the deal is running.
+    let isAnimating: @MainActor () -> Bool
 }
 
 /// Stands between the 3D board and the effect director. Clips think from the viewer's seat; the board
@@ -79,7 +82,8 @@ final class EffectBoard: EffectHost {
         }
         Task { [weak self] in
             await self?.layer.prepare()
-            self?.director.settled(moving: false)
+            guard let self else { return }
+            self.director.settled(moving: self.access.isAnimating())
         }
     }
 
@@ -109,7 +113,8 @@ final class EffectBoard: EffectHost {
         var stage = EffectStage(snapshot.projection, owner: snapshot.viewer, viewer: snapshot.viewer)
         var pieces: [EffectPiece] = []
         for (id, entity) in access.pieces() {
-            guard let piece = known[id] else { continue }
+            // A piece that waits for the deal is not there yet; one that a clip hides is.
+            guard let piece = known[id], entity.isEnabled || touched.contains(id) else { continue }
             let at = entity.position
             var shown = EffectPiece(id: id, kind: access.kind(id) ?? piece.kind, color: piece.color, x: at.x * sign, z: at.z * sign, y: at.y)
             shown.lift = access.held(id)
@@ -171,9 +176,16 @@ final class EffectBoard: EffectHost {
             }
             glow(entity, piece)
         }
-        for square in openTiles.subtracting(open) { access.tile(square)?.components.remove(OpacityComponent.self) }
+        // The soft shadow lies on the tile and would float over the hole.
+        for square in openTiles.subtracting(open) {
+            access.tile(square)?.components.remove(OpacityComponent.self)
+            access.contactShadow(square)?.components.remove(OpacityComponent.self)
+        }
         // Unseen but still there, so a tap on the square works.
-        for square in open.subtracting(openTiles) { access.tile(square)?.components.set(OpacityComponent(opacity: 0)) }
+        for square in open.subtracting(openTiles) {
+            access.tile(square)?.components.set(OpacityComponent(opacity: 0))
+            access.contactShadow(square)?.components.set(OpacityComponent(opacity: 0))
+        }
         openTiles = open
     }
 

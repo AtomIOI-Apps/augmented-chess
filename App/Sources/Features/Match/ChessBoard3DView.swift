@@ -120,6 +120,8 @@ struct ChessBoard3DView: View {
             configureScene()
             scene.fit(size)
             scene.build(into: &content, snapshot: snapshot, hapticsEnabled: hapticsOn)
+            // With the models already loaded the task below can run before this; then only this call starts them.
+            scene.startEffects(reduceMotion: reduceMotion, veil: veil)
         } update: { _ in
             // Reveal first: a rematch arrives together with the intro cover, so the new board must see it.
             scene.reveal(revealed)
@@ -609,6 +611,8 @@ final class BoardScene {
             reconcile(latest.drawn)
             applyOverlays(latest)
         }
+        // What the effects drew on falling pieces comes down with them.
+        effects?.director.settled(moving: false)
         markSettled()
     }
 
@@ -2025,6 +2029,7 @@ final class BoardScene {
             snapshot: { [unowned self] in self.latestSnapshot ?? self.lastSnapshot },
             pieces: { [unowned self] in self.pieces },
             tile: { [unowned self] square in self.squares.indices.contains(square.index) ? self.squares[square.index] : nil },
+            contactShadow: { [unowned self] square in self.contactShadows.indices.contains(square.index) ? self.contactShadows[square.index] : nil },
             camera: { [unowned self] in self.restingCamera },
             material: { [unowned self] color in color == .white ? self.whitePieceMaterial : self.blackPieceMaterial },
             paint: { entity, material in Self.applyMaterial(material, to: entity) },
@@ -2033,7 +2038,8 @@ final class BoardScene {
             slides: { [unowned self] in
                 let now = Date()
                 return self.lifted != nil || (self.settling?.ends ?? now) > now || self.slides.values.contains { $0.ends > now }
-            }
+            },
+            isAnimating: { [unowned self] in self.isAnimating }
         ), reduceMotion: reduceMotion)
         effects = board
         board.start()
