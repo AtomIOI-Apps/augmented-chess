@@ -63,9 +63,12 @@ extension EffectCanvas {
     }
 
     /// A slanting shaft of light from `source` down to `target`.
-    public mutating func shaft(_ color: SIMD3<Float>, _ alpha: Float, to target: SIMD3<Float>, from source: SIMD3<Float>, radius: Float) {
+    public mutating func shaft(_ color: SIMD3<Float>, _ alpha: Float, to target: SIMD3<Float>, from source: SIMD3<Float>, radius: Float,
+                               overGarden: Bool = false) {
         let d = source - target, l = Fx.length(d)
-        add(.beam, .beam(color, alpha), EffectPlace(EffectBasis(upTo: d / l).scaled([radius, l, radius]), at: target))
+        var style = EffectStyle.beam(color, alpha)
+        style.overGarden = overGarden
+        add(.beam, style, EffectPlace(EffectBasis(upTo: d / l).scaled([radius, l, radius]), at: target))
     }
 
     public mutating func crown(_ style: EffectStyle, _ x: Float, _ y: Float, _ z: Float, _ s: Float, ry: Float = 0, lean: Float = 0.55) {

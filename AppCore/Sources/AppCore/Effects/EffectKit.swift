@@ -147,6 +147,8 @@ public struct EffectStyle: Hashable, Sendable {
     /// Colours come from the mesh itself (daisy, plum).
     public var painted = false
     public var castsShadow = true
+    /// A shaft that also crosses the open garden behind the board, as strong there as over the board.
+    public var overGarden = false
 
     public static func picture(_ cell: EffectCell, _ color: SIMD3<Float> = .one, _ alpha: Float = 1, add: Float = 0,
                                flying: Bool = false, wheel: SIMD2<Float>? = nil) -> EffectStyle {

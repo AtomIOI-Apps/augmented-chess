@@ -111,6 +111,7 @@ public struct EffectSurface: Sendable {
                 rays.opacity = alpha * s.add
                 rays.additive = true
                 if rays.opacity > 0.01 { result.append(rays) }
+            case .beam where s.overGarden: result += shaft(batch, alpha, eye: canvas.eye)
             case .beam:
                 paint(.beam, tint: s.color, alpha: alpha, add: s.add, batch.mesh, batch.copies, eye: canvas.eye, into: &result) { p, n, uv in
                     let facing = abs(Fx.dot(n, Fx.normal(canvas.eye - p)))
