@@ -138,8 +138,34 @@ final class BoardPresentationTests: XCTestCase {
         }
     }
 
+    func testOnlyCardsWithAPromptKeepTheStrip() throws {
+        for name in ["double", "swap", "hud"] { XCTAssertTrue(try match(name).keepsCardStrip, name) }
+        for name in ["marks", "cracks", "black", "rebuild"] { XCTAssertFalse(try match(name).keepsCardStrip, name) }
+        XCTAssertFalse(MatchController(setup: .uiTest, settings: GameSettings()).keepsCardStrip)
+        let used = try match("hud")
+        tap(used, "g1", "f3")
+        XCTAssertTrue(used.keepsCardStrip)
+    }
+
+    func testAnHeirThatHasJustMovedIsTaken() throws {
+        let c = try match("marks")
+        tap(c, "c2", "c4")
+        XCTAssertEqual(view(c.projection.squares, "c4")?.isHeir, true)
+        XCTAssertTrue(c.performBotActionIfNeeded())
+        XCTAssertEqual(view(c.projection.squares, "c4")?.piece?.color, .black)
+        XCTAssertEqual(view(c.projection.squares, "c4")?.isHeir, false)
+    }
+
+    func testTheTablesRimIsBelowTheFirstRank() throws {
+        for size in [CGSize(width: 375, height: 667), CGSize(width: 402, height: 874)] {
+            let rim = try XCTUnwrap(GardenSeat.rimY(size: size)) * Double(size.height)
+            let square = try XCTUnwrap(GardenSeat.screenPoint(boardX: 0, boardZ: 0.48, size: size)).y * Double(size.height)
+            XCTAssertGreaterThan(rim, square + 10)
+        }
+    }
+
     func testFixedMatchesShowTheirCardsAndPlainOnesNoMarks() throws {
-        XCTAssertEqual(try match("hud").augmentSlots(for: .white).count, 4)
+        XCTAssertEqual(try match("hud").augmentSlots(for: .white).count, 3)
         XCTAssertNil(MatchSetup.uiTestCards("unknown"))
         let plain = MatchController(setup: .uiTest, settings: GameSettings())
         XCTAssertEqual(plain.augmentSlots(for: .white), [])

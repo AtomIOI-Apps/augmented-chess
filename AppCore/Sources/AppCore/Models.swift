@@ -327,13 +327,21 @@ public struct MatchSetup: Identifiable, Hashable, Sendable {
             // The draft offers the two cards that rebuild an army at the pick.
             setup.draftStyle = .prismaticChaos
             scenario.pool = [Recombobulator.id, GlassCannon.id]
+        case "badges":
+            // Next to each other on the tallest pieces and the Knight.
+            scenario.cards = [ScenarioCard(id: HeirApparent.id), ScenarioCard(id: GlassCannon.id)]
+            scenario.heirs = [.named("b1"), .named("d1"), .named("e1"), .named("d2")]
+            scenario.brokenShields = [.named("a1"), .named("c1"), .named("f1"), .named("g1")]
         case "marks":
+            // Black's d5xc4 takes the Heir that has just moved.
+            scenario = MatchScenario(startFEN: "rnbqkbnr/ppp1pppp/8/3p4/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1",
+                                     replies: ["d5c4"] + scenario.replies)
             scenario.cards = [ScenarioCard(id: HeirApparent.id), ScenarioCard(id: GlassCannon.id)]
             scenario.heirs = [.named("c2"), .named("f2")]
             scenario.shields = [.named("a1"), .named("c1")]
             scenario.brokenShields = [.named("f1"), .named("h1")]
         case "hud":
-            scenario.cards = [double, swap, ScenarioCard(id: TwinStep.id, uses: 1), ScenarioCard(id: NecromancersToll.id)]
+            scenario.cards = [double, swap, ScenarioCard(id: TwinStep.id, uses: 1)]
         default: return nil
         }
         setup.scenario = scenario

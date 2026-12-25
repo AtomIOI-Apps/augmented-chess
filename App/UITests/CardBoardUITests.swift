@@ -24,8 +24,15 @@ final class CardBoardUITests: XCTestCase {
     private func element(_ id: String) -> XCUIElement { app.descendants(matching: .any)[id].firstMatch }
 
     private func waitFor(_ id: String, _ format: String, timeout: TimeInterval = 25, line: UInt = #line) {
-        let met = XCTNSPredicateExpectation(predicate: NSPredicate(format: format), object: element(id))
-        XCTAssertEqual(XCTWaiter().wait(for: [met], timeout: timeout), .completed, "\(id): \(format)", line: line)
+        // An XCTest expectation looks once a second; most states are there at once.
+        let predicate = NSPredicate(format: format), item = element(id), end = Date().addingTimeInterval(timeout)
+        while true {
+            let there = item.exists
+            if there || format.hasPrefix("exists"), predicate.evaluate(with: item) { return }
+            guard Date() < end else { break }
+            pause(0.1)
+        }
+        XCTFail("\(id): \(format), not \(item.exists ? item.label : "there")", line: line)
     }
 
     private func pause(_ seconds: TimeInterval) { Thread.sleep(forTimeInterval: seconds) }
@@ -68,13 +75,13 @@ final class CardBoardUITests: XCTestCase {
 
     private func press(_ id: String) {
         let button = app.buttons[id].firstMatch
-        XCTAssertTrue(button.waitForExistence(timeout: 5), "\(id) is there")
+        XCTAssertTrue(button.exists || button.waitForExistence(timeout: 5), "\(id) is there")
         button.tap()
     }
 
     private func switchBoard() {
         press("cameraToggle")
-        pause(1.2)
+        pause(0.9)
     }
 
     /// The scripted reply is on the board.
@@ -134,6 +141,9 @@ final class CardBoardUITests: XCTestCase {
         shot("62-capture-3d-undone")
         tap("e4", "d5", "d5", "d6")
         waitFor("confirmMove", "exists == true", timeout: 5)
+        pause(0.3)
+        XCTAssertEqual(element("confirmTitle").label, "Play both moves?")
+        assertNoOverlap(["confirmTitle", "confirmMove"])
         shot("62-capture-3d-confirm")
         press("cancelMove")
         pause(0.5)
@@ -187,7 +197,8 @@ final class CardBoardUITests: XCTestCase {
         switchBoard()
         press("swapPill")
         tap("b1", "c1")
-        burst("64-swap-3d-slide", count: 3)
+        shot("64-swap-3d-both-marked")
+        burst("64-swap-3d-slide", count: 2)
         assertPlaced()
         shot("64-swap-3d-done")
         switchBoard()
@@ -239,7 +250,8 @@ final class CardBoardUITests: XCTestCase {
         pause(0.5)
         shot("67-marks-3d-selected")
         tap("c4")
-        burst("67-marks-3d-moving", count: 3)
+        // Black answers by taking the Heir.
+        burst("67-marks-3d-moving", count: 8)
         waitForReply()
         assertPlaced()
         shot("67-marks-3d-after")
@@ -250,8 +262,22 @@ final class CardBoardUITests: XCTestCase {
         // The next match starts without any of them.
         press("uiTestResign")
         press("playAgain")
-        pause(3)
+        let card = app.buttons["draftCard-0"]
+        XCTAssertTrue(card.waitForExistence(timeout: 20), "the next match opens with a draft")
+        pause(0.8)
+        card.tap()
+        waitFor("draftOverlay", "exists == false")
+        waitFor("uiTestBoardReady", "label == 'ready'")
+        pause(1)
         shot("67-next-match")
+    }
+
+    func testBadgesOnTallPieces() {
+        open("badges")
+        assertPlaced()
+        shot("73-badges-3d")
+        switchBoard()
+        shot("73-badges-2d")
     }
 
     func testMarksFromBlacksSide() {
@@ -321,30 +347,43 @@ final class CardBoardUITests: XCTestCase {
     func testFullHUD() {
         open("hud", "-uiTestFlat")
         shot("72-hud-2d")
+        let board = element("board2D").frame
+        assertNoOverlap(["doubleTimePrompt", "twinStepPill", "swapPill"])
         tap("g1", "f3")
         pause(0.4)
         shot("72-hud-2d-second")
         assertNoOverlap(["doubleTimePrompt", "justOneMove", "undoFirstMove"])
+        XCTAssertEqual(element("board2D").frame, board, "the board keeps its size")
         press("undoFirstMove")
         pause(0.4)
-        assertNoOverlap(["doubleTimePrompt", "twinStepPill", "swapPill"])
         press("swapPill")
         pause(0.4)
         shot("72-hud-2d-swap")
+        XCTAssertEqual(element("board2D").frame, board, "the board keeps its size")
         press("swapPill")
         switchBoard()
         shot("72-hud-3d")
+        assertNoOverlap(["doubleTimePrompt", "twinStepPill", "swapPill"])
         tap("g1", "f3")
         pause(0.5)
         shot("72-hud-3d-second")
+        assertNoOverlap(["doubleTimePrompt", "justOneMove", "undoFirstMove"])
     }
 
-    /// The strip above the player's HUD stays inside the screen, below the flat board and above the HUD.
+    /// The strip above the player's HUD stays inside the screen, below the board and above the HUD.
     private func assertNoOverlap(_ ids: [String], line: UInt = #line) {
-        let board = element("board2D").frame, hud = element("hudBottom").frame, screen = app.frame
+        let flat = element("board2D"), hud = element("hudBottom").frame, screen = app.frame
+        let edge: Double
+        if flat.exists {
+            edge = flat.frame.maxY
+        } else {
+            let table = element("board3D").frame
+            guard let rim = GardenSeat.rimY(size: table.size) else { return XCTFail("no table", line: line) }
+            edge = table.minY + rim * table.height
+        }
         for id in ids where element(id).exists {
             let frame = element(id).frame
-            XCTAssertGreaterThanOrEqual(frame.minY, board.maxY - 1, "\(id) covers the board", line: line)
+            XCTAssertGreaterThanOrEqual(frame.minY, edge - 1, "\(id) covers the board", line: line)
             XCTAssertLessThanOrEqual(frame.maxY, hud.minY + 1, "\(id) covers the HUD", line: line)
             XCTAssertTrue(screen.contains(frame), "\(id) is cut off", line: line)
         }
