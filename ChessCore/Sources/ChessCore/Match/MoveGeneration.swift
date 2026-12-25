@@ -171,7 +171,12 @@ extension ChessEngine {
     }
 
     private func moveModifiers(_ c: PlayerColor, _ s: MatchState) -> [any AugmentBehavior] {
-        s[player: c].augments.compactMap { catalog.behavior($0.id) }.filter(\.modifiesMoves)
+        // Built by hand: this runs for every move list, and most cards leave moves alone.
+        var out: [any AugmentBehavior] = []
+        for owned in s[player: c].augments {
+            if let b = catalog.behavior(owned.id), b.modifiesMoves { out.append(b) }
+        }
+        return out
     }
 
     func stage3Filter(_ input: [Move], mover: PlayerColor, state s: MatchState, hadModifiers: Bool) -> [Move] {

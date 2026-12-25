@@ -96,6 +96,10 @@ public struct BotPlayer: Sendable {
         case "twinStep": return 74
         case "ricochetBishops": return 80
         case "necromancersToll": return 72
+        case "recombobulator":
+            let minors = state.position.pieces(of: color).filter { $0.piece.kind == .knight || $0.piece.kind == .bishop }
+            return [30, 55, 72, 84, 92][min(minors.count, 4)]
+        case "glassCannon": return owns(.rook) || owns(.bishop) ? 82 : 20
         case "vanguardSwap": return 68
         default: return 65
         }
@@ -344,6 +348,8 @@ public struct BotPlayer: Sendable {
     private static let heirRankBonus = 25
     /// Per capture towards Necromancer's Toll, while a piece can return.
     private static let soulValue = 40
+    /// A broken Glass Cannon shield that will grow back.
+    private static let regrowingShieldValue = 60
 
     public func evaluate(_ state: MatchState, perspective: PlayerColor) -> Int {
         if let outcome = state.outcome {
@@ -363,6 +369,7 @@ public struct BotPlayer: Sendable {
             var val = pieceValue(piece.kind) + positionalBonus(piece, on: sq, knightKing: piece.color == .white ? hasKnightKing.white : hasKnightKing.black)
             if let st = state.statuses[piece.id] {
                 val += st.shield * 140
+                if st.shield == 0, st.tags[GlassCannon.regrowTag] != nil { val += Self.regrowingShieldValue }
                 if st.isHeir {
                     // Plus a little for each rank the Heir has advanced from its start.
                     let advanced = piece.color == .white ? sq.rank - 1 : 6 - sq.rank
