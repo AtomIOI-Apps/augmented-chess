@@ -383,6 +383,8 @@ final class BoardScene {
     @ObservationIgnored private var isBuilt = false
     @ObservationIgnored private var templatesLoaded = false
     @ObservationIgnored private var isReady = false
+    /// Effects asked for before the board stood.
+    @ObservationIgnored private var wantedEffects: (reduceMotion: Bool, veil: EffectVeilState?)?
     @ObservationIgnored private var lastSequence: Int = -1
     @ObservationIgnored private var viewSize = CGSize(width: 393, height: 852)
     @ObservationIgnored private var lastViewer: PlayerColor?
@@ -535,6 +537,7 @@ final class BoardScene {
             onReady?()
             markSettled()
         }
+        if let wantedEffects { startEffects(reduceMotion: wantedEffects.reduceMotion, veil: wantedEffects.veil) }
     }
 
     // MARK: - Deal-In
@@ -1997,7 +2000,13 @@ final class BoardScene {
 
     /// Once the board stands; nothing is built while effects are off.
     func startEffects(reduceMotion: Bool, veil: EffectVeilState?) {
-        guard AppFeatures.showsBoardEffects, effects == nil, isReady else { return }
+        guard AppFeatures.showsBoardEffects, effects == nil else { return }
+        guard isReady else {
+            // With the shapes in memory (back from the 2D board) this comes before the board is built.
+            wantedEffects = (reduceMotion, veil)
+            return
+        }
+        wantedEffects = nil
         let board = EffectBoard(access: EffectBoardAccess(
             boardRoot: boardRoot, cameraAnchor: cameraAnchor, lights: effectLights, veil: veil,
             snapshot: { [unowned self] in self.latestSnapshot ?? self.lastSnapshot },
