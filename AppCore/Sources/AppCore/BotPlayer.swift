@@ -152,15 +152,8 @@ public struct BotPlayer: Sendable {
             .sorted { ($0.priority, $1.index) > ($1.priority, $0.index) }
             .prefix(Self.multiMoveCandidates)
             .map { Action.multiMove(extras[$0.index]) }
-        // Only Sixfold Check lets a turn that cannot capture the King win outright. Without it, only a
-        // pair whose last step takes the King can win, such as Double Time's second move.
-        var winners: [Action] = []
-        if state.owned(SixfoldCheck.id, by: color) != nil {
-            winners = extras.map { .multiMove($0) }
-        } else if let king = state.position.kingSquare(of: color.opponent) {
-            winners = extras.filter { $0.source == DoubleTime.id && $0.steps.last?.to == king }
-                .map { .multiMove($0) }
-        }
+        // Only Sixfold Check lets a turn that cannot capture the King win outright.
+        let winners = state.owned(SixfoldCheck.id, by: color) == nil ? [] : extras.map { Action.multiMove($0) }
 
         // Immediate winning action (King capture or Sixfold Check win).
         for action in actions + winners {

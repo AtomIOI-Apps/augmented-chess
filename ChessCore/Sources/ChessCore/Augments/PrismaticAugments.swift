@@ -247,8 +247,8 @@ public struct ShatteredBoard: AugmentBehavior {
 }
 
 /// Prismatic — Every 5th turn of the owner, counted from the pick, may be two moves. The same piece
-/// may move twice. The first move never takes the King; a param decides about the second. A double
-/// move that is not used is lost.
+/// may move twice. Neither move takes the King: a rule holds back the first and a param, off by
+/// default, the second. A single move on such a turn still may. A double move that is not used is lost.
 public struct DoubleTime: AugmentBehavior {
     public static let id: AugmentID = "doubleTime"
     /// The owner's turns finished since the pick.
@@ -256,7 +256,7 @@ public struct DoubleTime: AugmentBehavior {
     public var definition = AugmentDefinition(
         id: DoubleTime.id, name: "Double Time", tier: .prismatic, archetype: .tempoEconomy,
         summary: "Every 5th turn of yours, you may move twice.",
-        badgeIcon: "forward.fill", params: ["every": 5, "secondMoveMayCaptureKing": 1])
+        badgeIcon: "forward.fill", params: ["every": 5, "secondMoveMayCaptureKing": 0])
 
     public init() {}
 
@@ -277,7 +277,7 @@ public struct DoubleTime: AugmentBehavior {
                 source: Self.id, steps: 2,
                 kingCaptureAllowed: [
                     !state.rules.doubleTimeFirstMoveCannotCaptureKing,
-                    definition.param("secondMoveMayCaptureKing", default: 1) != 0,
+                    definition.param("secondMoveMayCaptureKing", default: 0) != 0,
                 ])
         ]
     }

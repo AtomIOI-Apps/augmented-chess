@@ -5,13 +5,6 @@ import XCTest
 private let e = ChessEngine()
 private let double = DoubleTime.id
 
-/// Double Time as it would be with the second move unable to take the King.
-private let strict: ChessEngine = {
-    var card = DoubleTime()
-    card.definition.params["secondMoveMayCaptureKing"] = 0
-    return ChessEngine(catalog: AugmentCatalog([card]))
-}()
-
 /// White (or `owner`) holds Double Time and this is the double turn.
 private func armed(
     _ fen: String, white: [AugmentID] = [], black: [AugmentID] = [], owner: PlayerColor = .white,
@@ -51,7 +44,7 @@ final class DoubleTimeTests: XCTestCase {
     func testDefinitionAndHUD() throws {
         let card = try XCTUnwrap(e.catalog.behavior(double))
         XCTAssertEqual(card.definition.tier, .prismatic)
-        XCTAssertEqual(card.definition.params, ["every": 5, "secondMoveMayCaptureKing": 1])
+        XCTAssertEqual(card.definition.params, ["every": 5, "secondMoveMayCaptureKing": 0])
         var s = try makeState(white: [double])
         for (finished, text) in [(0, "0/5"), (3, "3/5"), (4, "Move twice"), (5, "0/5"), (9, "Move twice")] {
             s.updateAugment(double, owner: .white) { $0.counters[DoubleTime.turnsKey] = finished }
@@ -114,25 +107,37 @@ final class DoubleTimeTests: XCTestCase {
         XCTAssertEqual(turns(s), 5)
     }
 
-    func testOnlyTheSecondMoveMayTakeTheKingAndTheParamCanForbidIt() throws {
-        let open = "4k3/8/8/8/8/8/8/4R1K1 w - - 0 1"
-        let s = try armed(open)
-        XCTAssertFalse(pairs(s).contains { $0.steps[0].to == sq("e8") })
-        XCTAssertTrue(e.legalActions(s, for: .white).contains { $0.description == "e1e8" })
-
+    func testNeitherMoveOfADoubleTurnTakesTheKing() throws {
+        var card = DoubleTime()
+        card.definition.params["secondMoveMayCaptureKing"] = 1
+        let permissive = ChessEngine(catalog: AugmentCatalog([card]))
+        // The Rook takes the King at once in the first position and after one move in the second.
+        for (fen, a, b) in [
+            ("4k3/8/8/8/8/8/8/4R1K1 w - - 0 1", "e1e8", "e8a8"),
+            ("4k3/8/8/8/8/8/8/R3K3 w - - 0 1", "a1a8", "a8e8"),
+        ] {
+            let s = try armed(fen)
+            XCTAssertFalse(pairs(s).isEmpty)
+            XCTAssertFalse(pairs(s).contains { $0.steps.contains { $0.to == sq("e8") } })
+            let steps = [a, b].map { Move(from: sq(String($0.prefix(2))), to: sq(String($0.suffix(2)))) }
+            var t = s
+            XCTAssertThrowsError(try e.apply(.multiMove(MultiMove(source: double, steps: steps)), by: .white, to: &t))
+            XCTAssertEqual(t, s)
+        }
+        // With the param on, only the second move may.
         let fen = "4k3/8/8/8/8/8/8/R3K3 w - - 0 1"
-        var allowed = try armed(fen)
-        try playPair(&allowed, "a1a8", "a8e8")
+        var allowed = try armed(fen, engine: permissive)
+        try playPair(&allowed, "a1a8", "a8e8", permissive)
         XCTAssertEqual(allowed.outcome?.winner, .white)
         XCTAssertEqual(allowed.outcome?.reason, .kingCaptured)
+    }
 
-        let forbidden = try armed(fen, engine: strict)
-        XCTAssertNotNil(find(forbidden, "a1a8", "a8b8", strict))
-        XCTAssertNil(find(forbidden, "a1a8", "a8e8", strict))
-        XCTAssertFalse(pairs(forbidden, strict).contains { $0.steps.contains { $0.to == sq("e8") } })
-        let capture = try XCTUnwrap(find(try armed(fen), "a1a8", "a8e8"))
-        var t = forbidden
-        XCTAssertThrowsError(try strict.apply(.multiMove(capture), by: .white, to: &t))
+    func testASingleMoveOnADoubleTurnMayStillTakeTheKing() throws {
+        var s = try armed("4k3/8/8/8/8/8/8/4R1K1 w - - 0 1")
+        XCTAssertFalse(pairs(s).isEmpty)
+        play(e, &s, "e1e8")
+        XCTAssertEqual(s.outcome?.winner, .white)
+        XCTAssertEqual(s.outcome?.reason, .kingCaptured)
     }
 
     func testNeitherMoveTakesTheKingDuringTheBan() throws {
@@ -328,8 +333,8 @@ final class DoubleTimeTests: XCTestCase {
                         return nil
                     }
                     if !doubles.isEmpty { used += 1 }
-                    if s.outcome?.reason == .kingCaptured, s.lastEvents.count == 2, doubles.last?.steps.count == 2,
-                        s.lastEvents.last?.captured?.kind == .king
+                    if s.outcome?.reason == .kingCaptured, case .action(_, .multiMove(let mm), _)? = s.log.last,
+                        mm.source == double
                     {
                         tookKing += 1
                     }
@@ -343,8 +348,9 @@ final class DoubleTimeTests: XCTestCase {
             }
             print(
                 "soak \(name): \(games) games; doubleTime owned in \(owned), double turn reached in \(reached), "
-                    + "used in \(used), ended by a second-move King capture \(tookKing)")
+                    + "used in \(used), ended by a King capture in a double turn \(tookKing)")
             for triggered in [owned, reached, used] { XCTAssertGreaterThan(triggered, 0, name) }
+            XCTAssertEqual(tookKing, 0, name)
         }
     }
 
