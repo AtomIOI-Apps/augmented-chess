@@ -9,9 +9,10 @@ enum RicochetEffects {
 
     private static func sunny(_ alpha: Float, _ add: Float = 0.3) -> EffectStyle { .picture(.streak, FxLook.sun, alpha, add: add) }
 
-    /// Both rails; `g` lets them grow from the owner's side, `hot` lets them glow.
+    /// Both rails; `g` lets them grow from the owner's side, `hot` lets them glow. They shine by
+    /// themselves more than the page's: the app has no surroundings for the metal to mirror.
     private static func rails(_ k: inout EffectCanvas, _ stage: EffectStage, _ g: Float, hot: Float = 0) {
-        let style = EffectStyle.gold(emissive: [0.34 + 0.5 * hot, 0.21 + 0.36 * hot, 0.03 + 0.15 * hot])
+        let style = EffectStyle.gold(emissive: [0.80 + 0.20 * hot, 0.74 + 0.24 * hot, 0.30 + 0.45 * hot])
         for s: Float in [-1, 1] {
             k.add(.box, style, s * 0.487, 0.002, -stage.forward * (0.48 - 0.48 * g), size: [0.013, 0.012, 0.96 * g])
         }
