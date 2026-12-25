@@ -724,8 +724,9 @@ struct MatchView: View {
         let hud = controller.hud(for: color)
         let isTurn = controller.projection.sideToMove == color && !controller.isFinished
 
-        return HStack(spacing: 12) {
+        return HStack(spacing: 8) {
             playerAvatar(for: color, controller: controller, size: 42)
+                .padding(.trailing, 4)
 
             VStack(alignment: .leading, spacing: 4) {
                 HStack(spacing: 6) {
@@ -756,7 +757,7 @@ struct MatchView: View {
                 }
             }
 
-            Spacer(minLength: 8)
+            Spacer(minLength: 0)
 
             if AppFeatures.augmentDrafts, controller.setup.augmentsEnabled {
                 AugmentSlotsRow(controller: controller, color: color)

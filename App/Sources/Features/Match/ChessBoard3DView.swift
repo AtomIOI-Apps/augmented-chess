@@ -210,7 +210,7 @@ final class BoardScene {
         static let haloDiameter: Float = 0.095
         static let crackY: Float = 0.0011
         static let badgeSize: Float = 0.064
-        /// To the right of the piece's head, short of the head of the piece next to it.
+        /// Beside the piece's head, short of the head of the piece next to it.
         static let badgeOffset: Float = 0.046
 
         static func badgeY(above kind: PieceKind) -> Float {
@@ -1308,6 +1308,7 @@ final class BoardScene {
         let mark: CardMark
         let entity: ModelEntity
         var height: Float
+        let onLeft: Bool
     }
 
     /// Built only while a card needs them, and taken away with the state they show.
@@ -1341,7 +1342,9 @@ final class BoardScene {
             shown.insert(piece.id)
             let lift = snapshot.selected == view.square && dealAllowed ? Anim.selectLift : 0
             let height = Layout.badgeY(above: piece.kind) + lift
-            if let badge = badges[piece.id], badge.mark == mark, badge.entity.parent === holder {
+            // Pieces lean outward in the picture; a badge on the outer side stays off the piece.
+            let onLeft = (view.square.file < 4) == (snapshot.viewer == .white)
+            if let badge = badges[piece.id], badge.mark == mark, badge.onLeft == onLeft, badge.entity.parent === holder {
                 guard badge.height != height else { continue }
                 badges[piece.id]?.height = height
                 badge.entity.move(to: Transform(translation: [0, height, 0]), relativeTo: holder,
@@ -1349,12 +1352,12 @@ final class BoardScene {
                 continue
             }
             badges[piece.id]?.entity.removeFromParent()
-            let entity = ModelEntity(mesh: Self.badgeMesh, materials: [cardMarkMaterial(mark)])
+            let entity = ModelEntity(mesh: onLeft ? Self.leftBadgeMesh : Self.rightBadgeMesh, materials: [cardMarkMaterial(mark)])
             entity.name = Self.badgeName
             entity.position = [0, height, 0]
             entity.components.set(BillboardComponent())
             holder.addChild(entity)
-            badges[piece.id] = PieceBadgeMark(mark: mark, entity: entity, height: height)
+            badges[piece.id] = PieceBadgeMark(mark: mark, entity: entity, height: height, onLeft: onLeft)
         }
         for (id, badge) in badges where !shown.contains(id) {
             badge.entity.removeFromParent()
@@ -1364,16 +1367,19 @@ final class BoardScene {
 
     private static let badgeName = "badge"
 
-    /// Off centre: turned to the camera about the piece's own axis, it always stands to the right of the piece.
-    private static let badgeMesh: MeshResource = {
-        let half = Layout.badgeSize / 2, x = Layout.badgeOffset
+    private static let leftBadgeMesh = badgeMesh(x: -Layout.badgeOffset)
+    private static let rightBadgeMesh = badgeMesh(x: Layout.badgeOffset)
+
+    /// Off centre: turned to the camera about the piece's own axis, it always stands beside the piece.
+    private static func badgeMesh(x: Float) -> MeshResource {
+        let half = Layout.badgeSize / 2
         var plane = MeshDescriptor(name: badgeName)
         plane.positions = MeshBuffers.Positions([[x - half, -half, 0], [x + half, -half, 0], [x + half, half, 0], [x - half, half, 0]])
         plane.normals = MeshBuffers.Normals([SIMD3<Float>](repeating: [0, 0, 1], count: 4))
         plane.textureCoordinates = MeshBuffers.TextureCoordinates([[0, 0], [1, 0], [1, 1], [0, 1]])
         plane.primitives = .triangles([0, 1, 2, 0, 2, 3])
         return (try? MeshResource.generate(from: [plane])) ?? .generatePlane(width: Layout.badgeSize, height: Layout.badgeSize)
-    }()
+    }
 
     private func cardMarkEntity(_ key: PlacedMark) -> ModelEntity {
         let material = cardMarkMaterial(key.mark)

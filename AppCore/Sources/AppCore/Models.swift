@@ -330,8 +330,8 @@ public struct MatchSetup: Identifiable, Hashable, Sendable {
         case "badges":
             // Next to each other on the tallest pieces and the Knight.
             scenario.cards = [ScenarioCard(id: HeirApparent.id), ScenarioCard(id: GlassCannon.id)]
-            scenario.heirs = [.named("b1"), .named("d1"), .named("e1"), .named("d2")]
-            scenario.brokenShields = [.named("a1"), .named("c1"), .named("f1"), .named("g1")]
+            scenario.heirs = [.named("a2"), .named("d2"), .named("e2"), .named("g2")]
+            scenario.brokenShields = [.named("a1"), .named("b1"), .named("d1"), .named("e1"), .named("f1"), .named("g1")]
         case "marks":
             // Black's d5xc4 takes the Heir that has just moved.
             scenario = MatchScenario(startFEN: "rnbqkbnr/ppp1pppp/8/3p4/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1",
