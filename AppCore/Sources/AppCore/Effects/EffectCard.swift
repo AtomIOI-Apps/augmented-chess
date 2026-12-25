@@ -63,6 +63,8 @@ public struct EffectCue: Equatable, Sendable {
     public var changes: [EffectChange] = []
     /// Double Time: the first move of this turn.
     public var first: EffectFirstStep?
+    /// Shattered Board: what stood on the squares that fall.
+    public var falls: [EffectFall] = []
 
     public init(_ card: AugmentID, _ moment: EffectMoment, owner: PlayerColor, step: Int? = nil, piece: PieceID? = nil,
                 from: Square? = nil, to: Square? = nil, other: PieceID? = nil, otherAt: Square? = nil,

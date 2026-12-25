@@ -45,6 +45,9 @@ public final class EffectMemory {
     private var frames = 0
     private var seconds: Double = 0
 
+    /// False where frame times say nothing about a phone (the simulator): the match then never turns calm by itself.
+    public var countsFrames = true
+
     public init() {}
 
     func enter(_ match: UUID) {
@@ -72,6 +75,7 @@ public final class EffectMemory {
 
     /// One frame at the full level. A stretch of clips shorter than half a second says too little.
     func frame(_ length: Double, running: Bool) {
+        guard countsFrames else { return }
         if running {
             frames += 1
             seconds += length

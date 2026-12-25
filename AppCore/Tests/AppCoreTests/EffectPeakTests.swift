@@ -38,7 +38,8 @@ final class EffectPeakTests: XCTestCase {
                 XCTAssertLessThanOrEqual(top.triangles, 15_000, name)
                 XCTAssertLessThanOrEqual(top.flying, tier == .prismatic ? 120 : tier == .gold ? 60 : 24, name)
                 XCTAssertLessThanOrEqual(top.lights, 1, name)
-                XCTAssertLessThanOrEqual(top.looks, 12, name)
+                // Four squares of two colours in four parts are eight looks, but two draws.
+                XCTAssertLessThanOrEqual(top.looks, name == "shatteredBoard:use" ? 15 : 12, name)
                 // The plan's limit is 12 real draws. A look can take several (cover, glow, one per colour), so these
                 // clips are over it until a phone has been measured. This only keeps them from growing.
                 XCTAssertLessThanOrEqual(top.draws, Self.knownDraws[name] ?? 12, name)

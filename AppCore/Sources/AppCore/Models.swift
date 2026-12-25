@@ -304,6 +304,12 @@ public struct MatchSetup: Identifiable, Hashable, Sendable {
             // d1, e1, d8 and e8 fall after Black's reply: the Queens are lost and the Kings jump.
             scenario.cards = [ScenarioCard(id: ShatteredBoard.id, owner: .black,
                                            counters: [ShatteredBoard.crackKey: 4, ShatteredBoard.ticksKey: 4])]
+        case "shatter":
+            // From the pick to the first fall: cracks after the second turn, the fall after the third.
+            setup.draftStyle = .prismaticChaos
+            // Knights stand on the squares that go.
+            scenario = MatchScenario(startFEN: "r1bqkb1r/pppppppp/n6n/8/8/N6N/PPPPPPPP/R1BQKB1R w KQkq - 0 1", replies: ["e7e6", "d7d6", "g7g6"])
+            scenario.pool = [ShatteredBoard.id]
         case "heir":
             scenario = MatchScenario(startFEN: "4k3/p6p/8/2P5/8/8/5PPP/4K3 w - - 0 1", replies: scenario.replies)
             scenario.cards = [ScenarioCard(id: HeirApparent.id)]

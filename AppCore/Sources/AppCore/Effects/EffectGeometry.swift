@@ -81,7 +81,12 @@ public struct EffectSurface: Sendable {
                 var one = EffectSurface(look: .solid(metal: s.metal, rough: s.rough, emissive: s.emissive, painted: s.painted), tint: s.color, opacity: alpha)
                 one.castsShadow = s.castsShadow && alpha > 0.6
                 one.build(batch.mesh, batch.copies, eye: canvas.eye) { _, _, uv in uv }
-                result.append(one)
+                // Full stone hides by depth, so the order does not matter: equal looks share a draw.
+                if alpha > 0.999, let i = result.firstIndex(where: { $0.look == one.look && $0.tint == one.tint && $0.opacity == one.opacity && $0.castsShadow == one.castsShadow }) {
+                    result[i].join(one)
+                } else {
+                    result.append(one)
+                }
             case .picture:
                 for (tint, copies) in split(batch) {
                     let row = Float(s.cell.rawValue / 4), column = Float(s.cell.rawValue % 4)
@@ -98,7 +103,7 @@ public struct EffectSurface: Sendable {
                     // The page's streak: a narrow bright core, a soft skirt and short soft ends.
                     // The ramp reaches full strength halfway down.
                     let d = min(1, abs(uv.x - 0.5) / 0.488)
-                    let across = min(1, Fx.power(1 - d, 2.6) + (d < 0.13 ? 0.5 : 0))
+                    let across = min(1, Fx.power(1 - d, 2.6 * s.narrow) + (d < 0.13 ? 0.5 : 0))
                     let along = min(1, min(uv.y, 1 - uv.y) * 10)
                     return max(0.005, across * along / 2)
                 }
@@ -128,11 +133,19 @@ public struct EffectSurface: Sendable {
                     SIMD2(Fx.clamp(Fx.power(edge(p, n), 1 / 1.7), 0.01, 0.99), ramp(0.67))
                 }
                 result.append(light)
+            case .crack: result += crack(batch, alpha, eye: canvas.eye)
+            case .well: result += wells(batch, alpha, eye: canvas.eye)
             case .glass:
                 result += glass(s.grow < 1 && batch.mesh == .cocoon ? .cocoon(upTo: s.grow) : .of(batch.mesh), batch, alpha, eye: canvas.eye)
             }
         }
         return result
+    }
+
+    private mutating func join(_ other: EffectSurface) {
+        guard !other.vertices.isEmpty else { return }
+        (low, high) = vertices.isEmpty ? (other.low, other.high) : (pointwiseMin(low, other.low), pointwiseMax(high, other.high))
+        vertices += other.vertices
     }
 
     /// Thin glass: a pale body and an adding rainbow edge.
@@ -177,7 +190,7 @@ public struct EffectSurface: Sendable {
     }
 
     /// 0...1 down the first half of a ramp picture; the second half mirrors it.
-    private static func ramp(_ x: Float) -> Float { 1 - Fx.clamp(x, 0.01, 0.99) / 2 }
+    static func ramp(_ x: Float) -> Float { 1 - Fx.clamp(x, 0.01, 0.99) / 2 }
 
     /// Paint and light of one style: a covering layer and an adding layer that together equal the page's blend.
     private static func paint(_ look: Look, tint: SIMD3<Float>, alpha: Float, add: Float, _ mesh: EffectMesh, _ copies: [EffectPlace],
@@ -243,7 +256,7 @@ public struct EffectSurface: Sendable {
     /// Single sheets show their light side to the viewer from both sides.
     private static func isSheet(_ mesh: EffectMesh) -> Bool { [.petal, .glasspetal, .wing, .daisy, .plum].contains(mesh) }
 
-    private mutating func build(_ g: EffectGeometry, _ copies: [EffectPlace], eye: SIMD3<Float>, sheet: Bool, frontOnly: Bool = false,
+    mutating func build(_ g: EffectGeometry, _ copies: [EffectPlace], eye: SIMD3<Float>, sheet: Bool, frontOnly: Bool = false,
                                 uv: (SIMD3<Float>, SIMD3<Float>, SIMD2<Float>) -> SIMD2<Float>) {
         vertices.removeAll(keepingCapacity: true)
         vertices.reserveCapacity(copies.count * g.indices.count)

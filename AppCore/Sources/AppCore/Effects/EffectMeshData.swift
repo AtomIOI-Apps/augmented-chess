@@ -8,6 +8,8 @@ public enum EffectMesh: String, CaseIterable, Sendable {
     case knight, chunk0, chunk1, chunk2, chunk3
     /// Built in EffectShapesNewPrismatic.swift, not packed here.
     case cocoon, gnomon
+    /// Built in EffectShapesNewGround.swift.
+    case crack, rim, well
 
     var packed: String {
         switch self {
@@ -16,7 +18,7 @@ public enum EffectMesh: String, CaseIterable, Sendable {
         case .chunk1: EffectMeshNewGold.chunk1
         case .chunk2: EffectMeshNewGold.chunk2
         case .chunk3: EffectMeshNewGold.chunk3
-        case .cocoon, .gnomon: ""
+        case .cocoon, .gnomon, .crack, .rim, .well: ""
         case .quad: "BAAGAAAAAD8BgP9/AAAAAH8AAAD///9//38AAAAAfwD/////AYABgAAAAAB/AAAAAAD/fwGAAAAAAH8A//8AAAAAAgABAAIAAwABAA=="
         case .strip: "BAAGAAAAAD8BgP9/AAAAAH8AAAAAgP9//38AAAAAfwD//wCAAYABgAAAAAB/AAAAAID/fwGAAAAAAH8A//8AgAAAAgABAAIAAwABAA=="
         case .wing: "BAAGAAAAgD8AAAAAAMAAfwAAAAD///9/AAAAwAB/AAD/////AAAAAABAAH8AAAAAAAD/fwAAAEAAfwAA//8AAAAAAgABAAIAAwABAA=="

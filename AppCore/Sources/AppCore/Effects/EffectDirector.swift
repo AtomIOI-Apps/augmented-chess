@@ -13,6 +13,8 @@ public protocol EffectHost: AnyObject {
     func effectPiecesMove() -> Bool
     func show(_ canvas: EffectCanvas, mood: EffectMood)
     func pose(_ pieces: [EffectPiece], open: Set<Square>)
+    /// Stone that stands higher or lower for this frame; every other square lies as usual.
+    func raise(_ tiles: [Square: Float])
     /// Puts pieces back the way the board shows them.
     func restore(_ pieces: Set<PieceID>)
     /// Starts or stops the calls to `tick`.
@@ -23,6 +25,7 @@ public protocol EffectHost: AnyObject {
 
 extension EffectHost {
     public func effectPiecesMove() -> Bool { false }
+    public func raise(_ tiles: [Square: Float]) {}
 }
 
 /// Decides when clips start and end. It never blocks a tap, and it gives every piece back: when a clip
@@ -231,6 +234,7 @@ public final class EffectDirector {
         host?.restore(posed)
         posed.removeAll()
         host?.pose([], open: [])
+        host?.raise([:])
         host?.endMood()
     }
 
@@ -282,6 +286,7 @@ public final class EffectDirector {
             let stage = frozen.draw(on: &canvas, board: rested(live))
             let mood = canvas.takeMood()
             host.pose(stage.pieces, open: stage.openSquares)
+            host.raise(stage.tileHeights)
             host.show(canvas, mood: mood)
             host.runClock(true)
             return
@@ -312,6 +317,7 @@ public final class EffectDirector {
         for (rest, old) in zip(live.pieces, before.pieces) where old != rest && known.insert(old.id).inserted { pieces.append(old) }
         host.restore(posed.subtracting(known))
         host.pose(pieces, open: frame.openSquares)
+        host.raise(frame.tileHeights)
         posed = known
         host.show(canvas, mood: frame.mood)
         host.runClock(moving || (!live.facts.heirs.isEmpty && host.effectPiecesMove()) || timeline.isRunning || timeline.isAnimated(live.facts))

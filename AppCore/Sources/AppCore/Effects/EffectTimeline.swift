@@ -6,6 +6,7 @@ public struct EffectFrame: Sendable {
     /// Pieces a clip has moved, hidden or lit, in the viewer's space.
     public var pieces: [EffectPiece] = []
     public var openSquares: Set<Square> = []
+    public var tileHeights: [Square: Float] = [:]
 }
 
 /// The clips that are running. Times are seconds on any steady clock; the timeline never waits for anything.
@@ -78,6 +79,8 @@ public struct EffectTimeline: Sendable {
     func disguise(_ stage: inout EffectStage, at now: Double) {
         guard !reduceMotion else { return }
         for run in runs where !run.cue.changes.isEmpty { RecombobulatorEffects.disguise(&stage, run.cue, at: Float(now - run.start)) }
+        // Without motion no clip draws these squares, so the lasting look keeps them.
+        for run in runs where run.cue.card == ShatteredBoardEffects.id && !reduceMotion { ShatteredBoardEffects.disguise(&stage, run.cue, at: Float(now - run.start)) }
     }
 
     /// Lasting looks and shield rings. `live` holds the pieces where they are right now.
@@ -98,6 +101,8 @@ public struct EffectTimeline: Sendable {
         var frame = EffectFrame()
         for i in runs.indices {
             for later in runs where (later.cue.step ?? 0) > (runs[i].cue.step ?? 0) { runs[i].left.formUnion(later.touched) }
+            // Nor may an older clip bring back what has fallen since.
+            for later in runs where later.start > runs[i].start { runs[i].left.formUnion(later.cue.falls.compactMap(\.piece)) }
             let run = runs[i], t = Float(now - run.start)
             // A clip can be queued a moment ahead.
             var stage = run.stage
@@ -113,11 +118,13 @@ public struct EffectTimeline: Sendable {
                 stage.pieces = run.stage.pieces
                 if isPick, let p = stage.index(run.cue.piece) { stage.pieces[p].alpha = fadeIn }
                 stage.openSquares = []
+                stage.tileHeights = [:]
             } else {
                 run.clip.pose(&canvas, &stage, run.cue, min(t, run.clip.length))
             }
             frame.mood = frame.mood.strongest(canvas.takeMood())
             frame.openSquares.formUnion(stage.openSquares)
+            frame.tileHeights.merge(stage.tileHeights) { abs($0) > abs($1) ? $0 : $1 }
             for (rest, posed) in zip(run.stage.pieces, stage.pieces) where posed != rest || run.touched.contains(rest.id) {
                 guard !run.left.contains(rest.id) else { continue }
                 runs[i].touched.insert(rest.id)

@@ -38,6 +38,7 @@ public enum EffectRegistry {
         VanguardSwapEffects.card,
         RecombobulatorEffects.card,
         DoubleTimeEffects.card,
+        ShatteredBoardEffects.card,
     ]
 
     /// False when the layer draws its own sign for everything this square's plain halo stands for.
@@ -81,10 +82,17 @@ public struct EffectFreeze: Hashable, Sendable {
         var stage = board
         stage.owner = cue.owner
         card.demo.facts(moment, &stage.facts)
-        if moment == .owned {
-            card.owned?.draw(&canvas, stage, seconds)
-        } else if let clip = card.clips[moment] {
+        if let clip = card.clips[moment] {
             clip.pose(&canvas, &stage, cue, min(seconds, clip.length))
+        } else {
+            // Moments without a clip are lasting looks; what fell before is gone.
+            for fall in cue.falls {
+                guard let i = stage.index(fall) else { continue }
+                if let to = fall.to { stage.go(i, to: stage.xz(to), 1) } else { stage.pieces[i].show = false }
+            }
+            card.owned?.draw(&canvas, stage, seconds)
+            // The picture's own position still has these squares.
+            stage.openSquares.formUnion(canvas.holes)
         }
         return stage
     }
