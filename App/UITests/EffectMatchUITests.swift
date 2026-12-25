@@ -145,7 +145,8 @@ final class EffectMatchUITests: XCTestCase {
             return !shown.isEmpty
         }
         let waits = names("played").contains { $0.hasPrefix("\(shown):waiting") }
-        assertPlayed("\(shown):\(waits ? "waiting" : "pick")", atLeast: 0.7, line: line)
+        // The shortest pick (Sidestep) is 0.7 s long; the report counts from frame to frame, so allow three frames.
+        assertPlayed("\(shown):\(waits ? "waiting" : "pick")", atLeast: 0.65, line: line)
         return shown
     }
 
