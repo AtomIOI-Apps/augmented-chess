@@ -363,6 +363,8 @@ final class BoardScene {
 
     @ObservationIgnored private(set) var isAnimating = false
     @ObservationIgnored private(set) var effects: EffectBoard?
+    /// Effects asked for before the board stood.
+    @ObservationIgnored private var wantedEffects: (reduceMotion: Bool, veil: EffectVeilState?)?
     @ObservationIgnored private var effectLights: [DirectionalLight] = []
 
     // MARK: - Build & Lifecycle
@@ -515,6 +517,7 @@ final class BoardScene {
     private func markSettled() {
         guard !isSettled else { return }
         isSettled = true
+        if let wantedEffects { startEffects(reduceMotion: wantedEffects.reduceMotion, veil: wantedEffects.veil) }
         onSettled?()
     }
 
@@ -553,6 +556,8 @@ final class BoardScene {
             reconcile(latest.projection)
             applyOverlays(latest)
         }
+        // A rematch keeps its effects: what they drew on falling pieces comes down with them.
+        if !Task.isCancelled { effects?.director.settled(moving: false) }
         markSettled()
     }
 
@@ -577,6 +582,7 @@ final class BoardScene {
     }
 
     func cancelTasks() {
+        wantedEffects = nil
         dealTask?.cancel()
         dealTask = nil
         animationGeneration &+= 1
@@ -1759,7 +1765,13 @@ final class BoardScene {
 
     /// Once the board stands; nothing is built while effects are off.
     func startEffects(reduceMotion: Bool, veil: EffectVeilState?) {
-        guard AppFeatures.showsBoardEffects, effects == nil, isReady else { return }
+        guard AppFeatures.showsBoardEffects, effects == nil else { return }
+        guard isSettled else {
+            // With the piece models in memory this comes before the board is built, or while it deals.
+            wantedEffects = (reduceMotion, veil)
+            return
+        }
+        wantedEffects = nil
         let board = EffectBoard(access: EffectBoardAccess(
             boardRoot: boardRoot, cameraAnchor: cameraAnchor, lights: effectLights, veil: veil,
             snapshot: { [unowned self] in self.latestSnapshot ?? self.lastSnapshot },
