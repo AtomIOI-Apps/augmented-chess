@@ -68,6 +68,7 @@ final class EffectBoard: EffectHost {
             director.watcher = { report.drew(looks: $0, clips: $1) }
         }
         access.boardRoot.addChild(layer.root)
+        access.veil?.isBusy = { [weak director] in director?.isBusy ?? false }
         if let snapshot = access.snapshot() { update(snapshot) }
         readLevel()
         for name in [Notification.Name.NSProcessInfoPowerStateDidChange, ProcessInfo.thermalStateDidChangeNotification] {

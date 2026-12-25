@@ -110,6 +110,24 @@ final class EffectDirectorTests: XCTestCase {
         XCTAssertTrue(host.clockRuns)
     }
 
+    func testATapDoesNotEndAPickAndTheBotWaitsForIt() throws {
+        let (host, director, _) = try start("flankGuard")
+        defer { withExtendedLifetime(host) {} }
+        director.clear()
+        XCTAssertFalse(director.isBusy)
+        director.play([try XCTUnwrap(EffectRegistry.cards["flankGuard"]).demo.cue(.pick)])
+        director.held = true
+        director.settled(moving: false)
+        XCTAssertTrue(director.isBusy, "the pick still waits for the draft panel")
+        director.held = false
+        director.settled(moving: false)
+        run(director, 0.2)
+        director.skip()
+        XCTAssertTrue(director.isRunning)
+        run(director, 0.8)
+        XCTAssertFalse(director.isBusy)
+    }
+
     func testReduceMotionLeavesTheMoveToTheBoard() throws {
         let (host, director, _) = try start("ascendedMonarch", reduceMotion: true)
         XCTAssertNil(director.carry(step: 0))

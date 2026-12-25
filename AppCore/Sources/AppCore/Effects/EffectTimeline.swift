@@ -28,6 +28,7 @@ public struct EffectTimeline: Sendable {
     }
 
     public var isRunning: Bool { !runs.isEmpty }
+    var showsPick: Bool { runs.contains { $0.cue.moment == .pick || $0.cue.moment == .extra("waiting") } }
     /// When the last running clip is over.
     public var end: Double { runs.map { $0.start + $0.length }.max() ?? 0 }
 

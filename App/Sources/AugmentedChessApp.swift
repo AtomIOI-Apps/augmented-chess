@@ -33,6 +33,8 @@ struct AugmentedChessApp: App {
         let args = ProcessInfo.processInfo.arguments
         if args.contains("-uiTestMate") { return .uiTestMate }
         if args.contains("-uiTestSilver") { return .uiTestSilver }
+        if args.contains("-uiTestGold") { return .uiTestGold }
+        if args.contains("-uiTestPrismatic") { return .uiTestPrismatic }
         return args.contains("-uiTestDraft") ? .uiTestDraft : .uiTest
     }
 

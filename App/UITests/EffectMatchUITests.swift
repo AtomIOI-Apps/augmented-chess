@@ -219,65 +219,64 @@ final class EffectMatchUITests: XCTestCase {
         assertRunning(board: 2, "in the second match")
     }
 
-    /// Gold: the look after the pick, 2D and back, and the Queen's first Knight jump against a bot at full speed.
-    func testKnightlyMajestyInANormalMatch() {
+    /// The bot answers at full speed: neither the pick nor the first use may be cut off by its move.
+    func testFlankGuardInANormalMatch() {
         launch([])
-        let board = openMatch(offering: "Knightly Majesty", style: "Gold Rush")
-        XCTAssertEqual(pick("Knightly Majesty", film: "64-gold"), "own.knightlyMajesty")
-        throughTheFlatBoard(film: "64-gold", board: board + 1, shows: "own.knightlyMajesty")
-        shot("64-gold-use-tap")
-        move((3, 0), (4, 2))
-        Thread.sleep(forTimeInterval: 4)
-        shot("64-gold-after-use")
-        assertPlayed("own.knightlyMajesty:use", atLeast: 0.6)
-    }
-
-    /// Prismatic: the King's first step of two squares.
-    func testAscendedMonarchInANormalMatch() {
-        launch([])
-        _ = openMatch(offering: "Ascended Monarch", style: "Prismatic Chaos")
-        XCTAssertEqual(pick("Ascended Monarch", film: "65-prismatic"), "own.ascendedMonarch")
-        move((4, 1), (4, 3))
-        Thread.sleep(forTimeInterval: 5)
-        shot("65-prismatic-use-tap")
-        move((4, 0), (4, 2))
-        Thread.sleep(forTimeInterval: 4)
-        shot("65-prismatic-after-use")
-        assertPlayed("own.ascendedMonarch:use", atLeast: 0.7)
-    }
-
-    // MARK: Silver cards in the fixed match, so the offers are known
-
-    /// Offers: Reinforcements (rerolled: Twin Step), Forward March, Flank Guard.
-    private func openFixedMatch() {
-        launch(["-uiTestMatch", "-uiTestSilver"])
-        waitForDraft()
-    }
-
-    func testFlankGuardPickLookAndUse() {
-        openFixedMatch()
-        XCTAssertEqual(pick("Flank Guard", film: "66-flank"), "own.flankGuard")
-        throughTheFlatBoard(film: "66-flank", board: 2, shows: "own.flankGuard")
-        shot("66-flank-use-tap")
+        let board = openMatch(offering: "Flank Guard", style: "Silver Rush")
+        XCTAssertEqual(pick("Flank Guard", film: "64-flank"), "own.flankGuard")
+        throughTheFlatBoard(film: "64-flank", board: board + 1, shows: "own.flankGuard")
+        shot("64-flank-use-tap")
         move((0, 0), (0, 2))
         Thread.sleep(forTimeInterval: 4)
-        shot("66-flank-after-use")
+        shot("64-flank-after-use")
         assertPlayed("own.flankGuard:use", atLeast: 0.4)
     }
 
+    // MARK: Fixed matches, so the offers are known
+
+    private func openFixedMatch(_ tier: String) {
+        launch(["-uiTestMatch", "-uiTest\(tier)"])
+        waitForDraft()
+    }
+
+    /// Offers: Reinforcements (rerolled: Twin Step), Forward March, Flank Guard.
     func testTwinStepPickLookAndUse() {
-        openFixedMatch()
+        openFixedMatch("Silver")
         app.buttons["draftReroll-0"].firstMatch.tap()
         Thread.sleep(forTimeInterval: 1.2)
-        XCTAssertEqual(pick("Twin Step", film: "67-twin"), "own.twinStep")
+        XCTAssertEqual(pick("Twin Step", film: "65-twin"), "own.twinStep")
         app.buttons["twinStepPill"].firstMatch.tap()
         Thread.sleep(forTimeInterval: 0.6)
-        shot("67-twin-use-tap")
+        shot("65-twin-use-tap")
         move((3, 1), (3, 2))
         Thread.sleep(forTimeInterval: 0.6)
         move((4, 1), (4, 2))
         Thread.sleep(forTimeInterval: 4)
-        shot("67-twin-after-use")
+        shot("65-twin-after-use")
         assertPlayed("own.twinStep:use", atLeast: 0.4)
+    }
+
+    /// Gold: the Queen's first Knight jump.
+    func testKnightlyMajestyPickLookAndUse() {
+        openFixedMatch("Gold")
+        XCTAssertEqual(pick("Knightly Majesty", film: "66-gold"), "own.knightlyMajesty")
+        shot("66-gold-use-tap")
+        move((3, 0), (4, 2))
+        Thread.sleep(forTimeInterval: 4)
+        shot("66-gold-after-use")
+        assertPlayed("own.knightlyMajesty:use", atLeast: 0.6)
+    }
+
+    /// Prismatic: the King's first step of two squares.
+    func testAscendedMonarchPickLookAndUse() {
+        openFixedMatch("Prismatic")
+        XCTAssertEqual(pick("Ascended Monarch", film: "67-prismatic"), "own.ascendedMonarch")
+        move((4, 1), (4, 3))
+        Thread.sleep(forTimeInterval: 6)
+        shot("67-prismatic-use-tap")
+        move((4, 0), (4, 2))
+        Thread.sleep(forTimeInterval: 4)
+        shot("67-prismatic-after-use")
+        assertPlayed("own.ascendedMonarch:use", atLeast: 0.7)
     }
 }

@@ -221,6 +221,20 @@ public struct MatchSetup: Identifiable, Hashable, Sendable {
         return setup
     }
 
+    /// The draft UI-test match with Gold cards (`-uiTestGold`): Ricochet Bishops, Knightly Majesty.
+    public static var uiTestGold: MatchSetup {
+        var setup = uiTestDraft
+        setup.draftStyle = .goldRush
+        return setup
+    }
+
+    /// The draft UI-test match with Prismatic cards (`-uiTestPrismatic`): Ascended Monarch, Sixfold Check.
+    public static var uiTestPrismatic: MatchSetup {
+        var setup = uiTestDraft
+        setup.draftStyle = .prismaticChaos
+        return setup
+    }
+
     /// Ranked UI-test match two moves from a win (`-uiTestMate`), used by `BigMomentsUITests`:
     /// Qh5xf7 gives check, Black answers a7-a6, Qf7xe8 takes the king.
     public static var uiTestMate: MatchSetup {

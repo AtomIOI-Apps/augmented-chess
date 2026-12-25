@@ -84,6 +84,8 @@ public final class EffectDirector {
     }
 
     public var isRunning: Bool { timeline.isRunning }
+    /// A clip runs or is about to. The next move would end it, so the bot waits (see MatchView).
+    public var isBusy: Bool { timeline.isRunning || !waiting.isEmpty || !picks.isEmpty }
 
     // MARK: The board's calls, in the order of a move
 
@@ -167,9 +169,10 @@ public final class EffectDirector {
 
     // MARK: Ending
 
-    /// A tap: the looks jump to their end. A piece still in the air lands first.
+    /// A tap: the looks jump to their end. A piece still in the air lands first, and a pick plays on:
+    /// it comes just when the player reaches for the first piece, and it is in nobody's way.
     public func skip() {
-        guard timeline.isRunning, clock >= landsAt else { return }
+        guard timeline.isRunning, !timeline.showsPick, clock >= landsAt else { return }
         _ = timeline.finish()
         host?.endMood()
         drawFrame()

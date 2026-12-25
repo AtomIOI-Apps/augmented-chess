@@ -1116,6 +1116,11 @@ struct MatchView: View {
                 botTask = Task { @MainActor in
                     let delayMs = isUITestLaunch ? 1600 : Int.random(in: 450...800)
                     try? await Task.sleep(for: .milliseconds(delayMs))
+                    // The bot's move would cut off the clip of a card just picked or used.
+                    let patience = clock.now + .seconds(5)
+                    while !Task.isCancelled, effectVeil.isBusy(), clock.now < patience {
+                        try? await Task.sleep(for: .milliseconds(50))
+                    }
                     guard !Task.isCancelled else {
                         controller.setBotThinking(false)
                         return
