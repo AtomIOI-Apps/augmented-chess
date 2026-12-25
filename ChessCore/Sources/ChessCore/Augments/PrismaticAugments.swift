@@ -1,5 +1,6 @@
 // Prismatic cards: Recombobulator (Knights and Bishops are rebuilt), Glass Cannon (Knights are
-// traded for shields that grow back) and Shattered Board (edge squares crack, then fall away).
+// traded for shields that grow back), Shattered Board (edge squares crack, then fall away) and
+// Double Time (every 5th turn may be two moves).
 
 public struct Recombobulator: AugmentBehavior {
     public static let id: AugmentID = "recombobulator"
@@ -242,5 +243,57 @@ public struct ShatteredBoard: AugmentBehavior {
         else { return nil }
         if card.counter(Self.crackKey) != 0 { return "Cracking" }
         return "\((fallTick - card.counter(Self.ticksKey) + 1) / 2)"
+    }
+}
+
+/// Prismatic — Every 5th turn of the owner, counted from the pick, may be two moves. The same piece
+/// may move twice. The first move never takes the King; a param decides about the second. A double
+/// move that is not used is lost.
+public struct DoubleTime: AugmentBehavior {
+    public static let id: AugmentID = "doubleTime"
+    /// The owner's turns finished since the pick.
+    public static let turnsKey = "turns"
+    public var definition = AugmentDefinition(
+        id: DoubleTime.id, name: "Double Time", tier: .prismatic, archetype: .tempoEconomy,
+        summary: "Every 5th turn of yours, you may move twice.",
+        badgeIcon: "forward.fill", params: ["every": 5, "secondMoveMayCaptureKing": 1])
+
+    public init() {}
+
+    /// Only adds a longer turn, so move generation keeps its fast path.
+    public var modifiesMoves: Bool { false }
+
+    private var every: Int { max(1, definition.param("every", default: 5)) }
+
+    /// The owner's turns since the last double turn, the current one not counted.
+    private func waited(_ owner: PlayerColor, _ state: MatchState) -> Int? {
+        state.owned(Self.id, by: owner).map { $0.counter(Self.turnsKey) % every }
+    }
+
+    public func multiMoveGrants(owner: PlayerColor, state: MatchState) -> [MultiMoveGrant] {
+        guard waited(owner, state) == every - 1 else { return [] }
+        return [
+            MultiMoveGrant(
+                source: Self.id, steps: 2,
+                kingCaptureAllowed: [
+                    !state.rules.doubleTimeFirstMoveCannotCaptureKing,
+                    definition.param("secondMoveMayCaptureKing", default: 1) != 0,
+                ])
+        ]
+    }
+
+    /// Every turn counts, whatever was played. An ability that leaves the turn open is not one.
+    public func afterAction(_ action: Action, mover: PlayerColor, owner: PlayerColor, state: inout MatchState) {
+        guard mover == owner else { return }
+        if case .ability(let ability) = action, !ability.endsTurn { return }
+        state.updateAugment(Self.id, owner: owner) { $0.counters[Self.turnsKey, default: 0] += 1 }
+    }
+
+    public func hudCounter(owner: PlayerColor, state: MatchState) -> String? {
+        waited(owner, state).map { $0 == every - 1 ? "Move twice" : "\($0)/\(every)" }
+    }
+
+    public func hudProgress(owner: PlayerColor, state: MatchState) -> HUDProgress? {
+        waited(owner, state).map { HUDProgress(value: $0, goal: every) }
     }
 }

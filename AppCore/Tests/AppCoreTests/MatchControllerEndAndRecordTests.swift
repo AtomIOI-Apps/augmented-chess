@@ -306,7 +306,9 @@ final class MatchControllerFullMatchTests: XCTestCase {
         var guardCount = 0
         while !c.isFinished, guardCount < 300 {
             guardCount += 1
-            guard let action = driver.chooseAction(in: c.state, for: c.activeHumanColor) else { break }
+            guard var action = driver.chooseAction(in: c.state, for: c.activeHumanColor) else { break }
+            // Double Time has no two-move input on screen yet; its first move alone is a legal turn.
+            if case .multiMove(let mm) = action, mm.source == DoubleTime.id { action = .move(mm.steps[0]) }
             switch action {
             case .draftPick(let s): c.pickDraft(slot: s)
             case .draftReroll(let s): c.rerollDraft(slot: s)

@@ -5,7 +5,7 @@ import XCTest
 @testable import AppCore
 
 final class PrismaticBotTests: XCTestCase {
-    private let cards = [Recombobulator.id, GlassCannon.id, ShatteredBoard.id]
+    private let cards = [Recombobulator.id, GlassCannon.id, ShatteredBoard.id, DoubleTime.id]
 
     /// A position with no drafts in which both players acquired `owned`.
     private func match(_ engine: ChessEngine, _ owned: [AugmentID], seed: UInt64, maxPlies: Int) throws -> MatchState {
@@ -82,7 +82,7 @@ final class PrismaticBotTests: XCTestCase {
             let bot = BotPlayer(strength: strength, engine: engine)
             var baseline = Duration.zero
             var baselineMoves = 0
-            for owned in [[], [Recombobulator.id], [GlassCannon.id], [ShatteredBoard.id]] {
+            for owned in [[], [Recombobulator.id], [GlassCannon.id], [ShatteredBoard.id], [DoubleTime.id]] {
                 var with = Duration.zero
                 var same = Duration.zero
                 var count = 0
