@@ -5,10 +5,10 @@ final class OnlineMatchUITests: XCTestCase {
     private var app = XCUIApplication()
 
     /// You play White; `friend` is what Alex does on its turns instead of moving.
-    private func startMatch(_ friend: [String] = []) {
+    private func startMatch(_ friend: [String] = [], extra: [String] = []) {
         app = XCUIApplication()
         app.launchArguments = ["-demo", "-uiTestOnline", "-uiTestOnlineMatch"]
-            + friend.map { "-uiTestOnlineFriend-\($0)" }
+            + friend.map { "-uiTestOnlineFriend-\($0)" } + extra
         app.launch()
         tap(app.buttons["seg-Friend Duel"])
         tap(app.buttons["seg-Online"])
@@ -91,6 +91,29 @@ final class OnlineMatchUITests: XCTestCase {
         wait(for: status, "label BEGINSWITH 'White'")
         wait(for: status, "label == 'Your Turn'")
         shot("113-online-answered")
+    }
+
+    /// The cover is still fading over the first draft: a tap must reach the card, not the cover.
+    func testPickWhileTheCoverFades() {
+        startMatch(extra: ["-uiTestSlowCover"])
+        let fade = app.staticTexts["coverFade"]
+        let card = app.buttons["draftCard-0"]
+        appears(card)
+        // The card's own entrance is over by now; the slowed fade is not.
+        Thread.sleep(forTimeInterval: 1)
+        shot("122-online-cover-fading")
+        XCTAssertEqual(fade.label, "fading", "proves nothing unless the cover still fades at the tap")
+        card.tap()
+        XCTAssertEqual(fade.label, "fading", "the tap was held back until the fade was over")
+
+        let waiting = app.descendants(matching: .any)["draftWaiting"].firstMatch
+        let deadline = Date().addingTimeInterval(10)
+        var locked = false
+        while !locked && Date() < deadline {
+            locked = waiting.exists || (status.exists && status.label == "Your Turn")
+            if !locked { Thread.sleep(forTimeInterval: 0.1) }
+        }
+        XCTAssertTrue(locked, "the tap during the fade never reached the card")
     }
 
     func testDrawDeclinedThenAccepted() {
