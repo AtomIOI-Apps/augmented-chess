@@ -58,6 +58,9 @@ struct MatchView: View {
     /// The flight test keeps it, to see what players see.
     private let skipsIntroFloor = ProcessInfo.processInfo.arguments.contains { $0.hasPrefix("-uiTest") }
         && !ProcessInfo.processInfo.arguments.contains("-uiTestFlight")
+    /// `-uiTestSlowCover`: only the intro cover fades slowly, so a UI test can tap during the fade.
+    private let slowsCover = ProcessInfo.processInfo.arguments.contains("-uiTestSlowCover")
+    private var coverFade: Animation { .easeInOut(duration: slowsCover ? 8 : MatchIntroTiming.coverLift) }
 
     /// The trip that is opening this match, `nil` once it is over or when there is none.
     private var trip: GardenFlightPlan? {
@@ -127,11 +130,22 @@ struct MatchView: View {
             if !introLifted {
                 introCover(setup: controller?.setup ?? setup, style: themeStyle)
                     // No scaling: the table under the cover is the same table.
-                    .transition(.opacity)
+                    .transition(slowsCover ? AnyTransition.opacity.animation(coverFade) : .opacity)
                     .zIndex(10)
             }
 
             onlineLayer
+
+            if slowsCover {
+                // `introShown` stays true until the cover has left the screen.
+                Text(!introLifted ? "up" : introShown ? "fading" : "gone")
+                    .font(.system(size: 1))
+                    .opacity(0.01)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+                    .allowsHitTesting(false)
+                    .accessibilityIdentifier("coverFade")
+                    .zIndex(11)
+            }
         }
         .animation(.easeInOut(duration: MatchIntroTiming.coverLift), value: introLifted)
         .onAppear {
