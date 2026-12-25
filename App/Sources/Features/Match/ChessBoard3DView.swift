@@ -262,6 +262,7 @@ final class BoardScene {
         static let slideMax: TimeInterval = 0.34
         static let squashScale: SIMD3<Float> = [1.08, 0.88, 1.08]
         static let squashDuration: TimeInterval = 0.09
+        static let settleMargin: TimeInterval = 0.05
         static let dustDuration: TimeInterval = 0.25
         static let knockDistance: Float = 0.25
         static let knockTip: Float = 70 * .pi / 180
@@ -1102,9 +1103,11 @@ final class BoardScene {
                 existing.name = "pc-\(index)"
                 let onItsWay = !changedSquare && (slides[piece.id]?.ends ?? .distantPast) > Date()
                 if existing !== fallenKing, !onItsWay {
+                    // A stopped slide still writes one more frame, so a new slide has to follow it.
+                    let wasSliding = (slides[piece.id]?.ends ?? .distantPast) > Date()
                     stopSlide(of: piece.id, existing)
                     existing.scale = [1, 1, 1]
-                    if glides, changedSquare, dealAllowed {
+                    if glides || wasSliding, changedSquare, dealAllowed {
                         slide(existing, id: piece.id, to: targetPos)
                     } else {
                         existing.position = targetPos
@@ -1472,10 +1475,6 @@ final class BoardScene {
         defer {
             if animationGeneration == generation {
                 isAnimating = false
-                // The end of a landing may still run and would overwrite the resting pose.
-                for event in batch.events {
-                    if let entity = pieces[event.pieceID], entity !== fallenKing { stopLanding(entity) }
-                }
                 if let latest = latestSnapshot {
                     reconcile(latest.drawn)
                     applyOverlays(latest)
@@ -1508,6 +1507,8 @@ final class BoardScene {
                 await plainStep(event, entity: pieceEntity, index: index, batch: batch)
             }
         }
+        // The sleeps above can end a frame before their animation, which would then overwrite the resting pose.
+        if finishing == nil { try? await Task.sleep(for: .seconds(Anim.settleMargin)) }
         guard dealAllowed, !Task.isCancelled else { return }
         if let finish = finishing {
             // The king was not taken (mate): it falls where it stands.
@@ -1801,14 +1802,7 @@ final class BoardScene {
         await arc(rook, from: Self.squarePosition(castling.from), to: end, apex: Anim.arcApex, duration: 0.24, tilt: 0)
         if Task.isCancelled { return }
         rook.name = "pc-\(castling.to.index)"
-        stopLanding(rook)
-        rook.position = end
         dust(at: end)
-    }
-
-    private func stopLanding(_ entity: Entity) {
-        entity.stopAllAnimations(recursive: false)
-        entity.orientation = simd_quatf(angle: 0, axis: [0, 1, 0])
     }
 
     /// The Rook that goes with a castling King, and its way. Nil for every other move.
