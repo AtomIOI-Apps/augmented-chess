@@ -267,15 +267,16 @@ public final class EffectDirector {
     }
 
     /// Ends the clips if the frames stop coming. Late frames only make a clip longer (`tick`): as long as it
-    /// still moves, it keeps its end.
+    /// still moves, it keeps its end, but never more than about five seconds past its length.
     private func watch() {
         let length = max(0, timeline.end - clock)
         watchdog?.cancel()
         watchdog = Task { [weak self] in
             try? await Task.sleep(nanoseconds: UInt64(length * 1_000_000_000))
             var seen: Double?
-            while !Task.isCancelled, let now = self?.clock, now != seen {
-                seen = now
+            for _ in 0..<12 {
+                guard !Task.isCancelled, let self, self.timeline.isRunning, self.clock != seen else { break }
+                seen = self.clock
                 try? await Task.sleep(nanoseconds: 400_000_000)
             }
             guard !Task.isCancelled else { return }

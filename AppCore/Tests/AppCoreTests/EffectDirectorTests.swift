@@ -253,6 +253,18 @@ final class EffectDirectorTests: XCTestCase {
         XCTAssertNil(host.posed[piece])
     }
 
+    /// Frames that hardly move the clock may stretch a clip, but not without end.
+    func testACrawlingClipIsGivenUp() async throws {
+        let (host, director, piece) = try hiding()
+        for _ in 0..<80 where director.isRunning {
+            try await Task.sleep(nanoseconds: 100_000_000)
+            director.tick(0.001)
+        }
+        XCTAssertFalse(director.isRunning)
+        XCTAssertFalse(director.isBusy)
+        XCTAssertNil(host.posed[piece])
+    }
+
     func testEveryGalleryMomentDrawsAndRepeats() {
         for freeze in EffectRegistry.gallery {
             XCTAssertEqual(EffectFreeze(freeze.text), freeze)
