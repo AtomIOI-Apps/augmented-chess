@@ -16,6 +16,18 @@ enum RecombobulatorEffects {
         }
     }
 
+    /// For the lasting looks of other cards (mist on hooves, gilded saddles): a changing piece is what it
+    /// was until its cocoon closes, nothing inside it, and the new piece only once that has cracked.
+    static func disguise(_ stage: inout EffectStage, _ cue: EffectCue, at t: Float) {
+        let opens = openings(cue.changes.count)
+        for (i, change) in cue.changes.enumerated() where t < opens[i] {
+            guard let p = stage.index(change) else { continue }
+            let now = stage.pieces.remove(at: p)
+            guard t < 0.06 else { continue }
+            stage.pieces.insert(EffectPiece(id: now.id, kind: change.old, color: now.color, x: now.x, z: now.z, y: now.y), at: p)
+        }
+    }
+
     private static let fen = "r2q1rk1/ppp1bppp/2n1bn2/1R1p2R1/3P4/2R2Q2/PP1PQPPP/R4RK1 w - - 0 1"
     private static let demo: [EffectChange] = {
         let position = try? Position(fen: fen)

@@ -7,7 +7,7 @@ import XCTest
 @MainActor
 final class EffectNewGoldTests: XCTestCase {
     @MainActor
-    private final class Table: EffectHost {
+    final class Table: EffectHost {
         let match = UUID(), engine = ChessEngine(), viewer: PlayerColor
         let c: MatchController
         private(set) lazy var director = EffectDirector(host: self)
@@ -19,6 +19,7 @@ final class EffectNewGoldTests: XCTestCase {
         var posed: [PieceID: EffectPiece] = [:]
         var open: Set<Square> = []
         var canvas = EffectCanvas(), clockRuns = false
+        private var previewed: Move?
 
         init(_ fen: String, _ cards: [AugmentID], viewer: PlayerColor, prepare: (inout MatchState, PlayerColor) -> Void = { _, _ in }) {
             c = duel(fen: fen)
@@ -29,15 +30,27 @@ final class EffectNewGoldTests: XCTestCase {
             projection = engine.projection(c.state, viewer: viewer)
             place()
         }
+        init(_ controller: MatchController, viewer: PlayerColor) {
+            (c, self.viewer) = (controller, viewer)
+            projection = engine.projection(c.state, viewer: viewer)
+            place()
+        }
         /// Starts as a first look at a running match.
         func start() { update(held: false); director.settled(moving: false) }
         func update(held: Bool = false) {
             projection = engine.projection(c.state, viewer: viewer)
-            director.update(match: match, batch: c.animationBatch, projection: projection, held: held)
+            director.update(match: match, batch: c.animationBatch, projection: projection, held: held, preview: c.drawnStep)
+            if let step = c.drawnStep { previewed = step.move } else if c.animationBatch.events.first?.move != previewed { previewed = nil }
         }
         /// The board puts every piece on its square.
         func place() {
-            let rest = EffectStage(projection, owner: viewer, viewer: viewer)
+            var rest = EffectStage(projection, owner: viewer, viewer: viewer)
+            if let drawn = c.previewSquares {
+                rest.pieces = drawn.compactMap { view in
+                    let at = rest.xz(view.square)
+                    return view.piece.map { EffectPiece(id: $0.id, kind: $0.kind, color: $0.color, x: at.x, z: at.y) }
+                }
+            }
             spots = Dictionary(uniqueKeysWithValues: rest.pieces.map { ($0.id, [$0.x, $0.z]) })
             kinds = Dictionary(uniqueKeysWithValues: rest.pieces.map { ($0.id, $0.kind) })
         }
@@ -53,6 +66,10 @@ final class EffectNewGoldTests: XCTestCase {
             }
             director.settled(moving: true)
             for (step, event) in events.enumerated() {
+                if step == 0, events.count == 2, event.move == previewed {
+                    director.landed(step: 0)
+                    continue
+                }
                 run(director.carry(step: step) ?? 0.28, each: each)
                 let to = EffectStage(projection, owner: viewer, viewer: viewer).xz(event.landedOn)
                 spots[event.pieceID] = [to.x, to.y]
@@ -72,7 +89,11 @@ final class EffectNewGoldTests: XCTestCase {
         func effectStage() -> EffectStage? {
             var stage = EffectStage(projection, owner: viewer, viewer: viewer)
             let now = Dictionary(uniqueKeysWithValues: stage.pieces.map { ($0.id, $0) })
-            stage.pieces = spots.compactMap { id, at in now[id].map { EffectPiece(id: id, kind: kinds[id] ?? $0.kind, color: $0.color, x: at.x, z: at.y) } }
+            // As on the board: a piece that a clip moves is where the last frame has put it.
+            stage.pieces = spots.compactMap { id, spot in
+                let at = posed[id].map { $0.at } ?? [spot.x, 0, spot.y]
+                return now[id].map { EffectPiece(id: id, kind: kinds[id] ?? $0.kind, color: $0.color, x: at.x, z: at.z, y: at.y) }
+            }
                 .sorted { ($0.z0, $0.x0) < ($1.z0, $1.x0) }
             return stage
         }

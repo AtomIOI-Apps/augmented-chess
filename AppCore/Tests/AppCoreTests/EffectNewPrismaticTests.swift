@@ -348,7 +348,7 @@ private extension PieceKind {
     }
 }
 
-private extension MatchController {
+extension MatchController {
     /// Locks `card` for the player and lets the bot choose.
     func pickForTest(_ card: AugmentID) throws {
         pickDraft(slot: try XCTUnwrap(draftOnScreen?.offers.firstIndex { $0.definition.id == card }))

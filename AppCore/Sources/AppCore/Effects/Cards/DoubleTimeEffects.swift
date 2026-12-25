@@ -14,8 +14,8 @@ enum DoubleTimeEffects {
     static let turnStart: Float = 0.28
 
     private static func home(_ stage: EffectStage) -> SIMD3<Float> {
-        // On the owner's right, unless coins or the glass flower lie there.
-        let taken = stage.facts.cards[stage.owner]?.isDisjoint(with: ["bountyHunter", "sixfoldCheck"]) == false
+        // On the owner's right, unless coins, seeds or the glass flower lie there.
+        let taken = stage.facts.cards[stage.owner]?.isDisjoint(with: ["bountyHunter", "necromancersToll", "sixfoldCheck"]) == false
         return SIMD3(taken ? -0.30 : 0.30, 0, 0.511) * stage.near + [0, 0.001, 0]
     }
 

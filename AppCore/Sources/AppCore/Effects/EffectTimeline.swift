@@ -14,6 +14,8 @@ public struct EffectTimeline: Sendable {
         var cue: EffectCue, card: CardEffects, clip: EffectClip
         var start: Double, stage: EffectStage
         var touched: Set<PieceID> = []
+        /// Pieces that a later step of the same action has moved on; this clip lets go of them for good.
+        var left: Set<PieceID> = []
         var length: Double
     }
     private var runs: [Run] = []
@@ -72,6 +74,12 @@ public struct EffectTimeline: Sendable {
         !reduceMotion && facts.cards.values.contains { $0.contains { EffectRegistry.cards[$0]?.owned?.animated == true } }
     }
 
+    /// Hides from lasting looks what a running pick has not shown yet.
+    func disguise(_ stage: inout EffectStage, at now: Double) {
+        guard !reduceMotion else { return }
+        for run in runs where !run.cue.changes.isEmpty { RecombobulatorEffects.disguise(&stage, run.cue, at: Float(now - run.start)) }
+    }
+
     /// Lasting looks and shield rings. `live` holds the pieces where they are right now.
     public func drawOwned(on canvas: inout EffectCanvas, live: EffectStage, clock: Float) {
         for owner in [PlayerColor.white, .black] {
@@ -89,6 +97,7 @@ public struct EffectTimeline: Sendable {
     public mutating func draw(on canvas: inout EffectCanvas, at now: Double) -> EffectFrame {
         var frame = EffectFrame()
         for i in runs.indices {
+            for later in runs where (later.cue.step ?? 0) > (runs[i].cue.step ?? 0) { runs[i].left.formUnion(later.touched) }
             let run = runs[i], t = Float(now - run.start)
             // A clip can be queued a moment ahead.
             var stage = run.stage
@@ -110,6 +119,7 @@ public struct EffectTimeline: Sendable {
             frame.mood = frame.mood.strongest(canvas.takeMood())
             frame.openSquares.formUnion(stage.openSquares)
             for (rest, posed) in zip(run.stage.pieces, stage.pieces) where posed != rest || run.touched.contains(rest.id) {
+                guard !run.left.contains(rest.id) else { continue }
                 runs[i].touched.insert(rest.id)
                 frame.pieces.append(posed)
             }

@@ -291,7 +291,10 @@ public final class EffectDirector {
         live.facts = unseen(live.facts)
         // The sprout stays on the frame until the late clip takes it from there.
         for cue in waiting + late where cue.moment == .extra("late") { live.facts.waiting[cue.owner, default: []].insert(cue.card) }
-        timeline.drawOwned(on: &canvas, live: live, clock: Float(clock.truncatingRemainder(dividingBy: 600)))
+        var told = live
+        for cue in picks where !cue.changes.isEmpty { RecombobulatorEffects.disguise(&told, cue, at: -1) }
+        timeline.disguise(&told, at: clock)
+        timeline.drawOwned(on: &canvas, live: told, clock: Float(clock.truncatingRemainder(dividingBy: 600)))
         _ = canvas.takeMood()
         let frame = timeline.draw(on: &canvas, at: clock)
 
