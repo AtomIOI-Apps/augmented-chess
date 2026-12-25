@@ -149,6 +149,23 @@ final class EffectNewGroundTests: XCTestCase {
         }
     }
 
+    func testNothingIsDrawnTwice() {
+        for (crack, ticks) in [(2, 5), (0, 3)] {
+            let t = match(viewer: .white, crack: crack, ticks: ticks)
+            t.start()
+            tapMove(t.c, "a2", "a3")
+            func watch() {
+                XCTAssertEqual(t.places(.rim).count, 1)
+                for mesh in [EffectMesh.well, .crack] {
+                    let at = t.places(mesh).map { "\($0.x) \($0.z)" }
+                    XCTAssertEqual(Set(at).count, at.count, "\(mesh)")
+                }
+            }
+            t.show(each: watch)
+            t.run(2, each: watch)
+        }
+    }
+
     func testARejoinShowsTheHolesAtOnce() {
         let t = match(viewer: .white, crack: 2)
         t.start()
