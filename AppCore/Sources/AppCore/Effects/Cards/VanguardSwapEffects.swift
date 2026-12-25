@@ -6,6 +6,9 @@ import ChessCore
 /// The board has both pieces on their new squares before the clip starts; the clip only shows the way there.
 enum VanguardSwapEffects {
     static let id: AugmentID = "vanguardSwap"
+    /// Gold that is bright by itself. The page's metal mirrors a picture of a garden; the board has only
+    /// its three lamps, and a flat metal top mirrors none of them.
+    private static let gilt = EffectStyle.solid([1, 0.82, 0.36], metal: 0.15, rough: 0.35, emissive: [0.55, 0.48, 0.14])
     private static let face = EffectStyle.solid([0.30, 0.36, 0.31], rough: 0.5, castsShadow: false)
     private static let off = EffectStyle.solid([0.45, 0.40, 0.32], rough: 0.6)
     private static let dots = 4
@@ -14,7 +17,7 @@ enum VanguardSwapEffects {
     private static func dial(_ k: inout EffectCanvas, _ x: Float, _ y: Float, _ z: Float, _ s: Float, _ lit: Int, spin: Float = 0, lean: Float = 0, hot: Float = 0) {
         guard s > 1e-4 else { return }
         let sl = Fx.sine(lean), cs = Fx.cosine(lean)
-        k.add(.disc, FxLook.gold, x, y, z, size: [s, s * 0.16, s], rx: lean, ry: spin)
+        k.add(.disc, gilt, x, y, z, size: [s, s * 0.16, s], rx: lean, ry: spin)
         k.add(.disc, face, x, y + s * 0.10 * cs, z + s * 0.10 * sl, size: [s * 0.82, s * 0.05, s * 0.82], rx: lean, ry: spin)
         let on = EffectStyle.gold(emissive: [0.6 + 0.4 * hot, 0.42 + 0.4 * hot, 0.10 + 0.3 * hot])
         for i in 0..<dots {
@@ -22,31 +25,39 @@ enum VanguardSwapEffects {
             k.add(.gem, i < lit ? on : off, x + q * Fx.sine(a), y + h * cs + q * Fx.cosine(a) * sl, z + h * sl - q * Fx.cosine(a) * cs,
                   size: [s * 0.20, s * 0.13, s * 0.20], rx: lean)
         }
-        k.add(.box, FxLook.gold, x, y + s * 0.2 * cs, z + s * 0.2 * sl, size: [s * 0.07, s * 0.26, s * 0.50], rx: lean, ry: 0.6)
+        k.add(.box, gilt, x, y + s * 0.2 * cs, z + s * 0.2 * sl, size: [s * 0.07, s * 0.26, s * 0.50], rx: lean, ry: 0.6)
     }
 
-    /// The dial's place on the owner's right hand; at the corner when seeds or coins lie on the page's place.
+    /// The dial's place on the owner's right hand; at the corner when seeds, coins or the glass flower lie on the page's place.
     private static func home(_ stage: EffectStage) -> SIMD2<Float> {
         let cards = stage.facts.cards[stage.owner] ?? []
-        let taken = cards.contains(BountyHunterEffects.id) || cards.contains(NecromancersTollEffects.id)
+        let taken = !cards.isDisjoint(with: [BountyHunterEffects.id, NecromancersTollEffects.id, SixfoldEffects.id])
         return SIMD2(taken ? 0.455 : 0.36, 0.511) * stage.near
     }
     private static func small(_ k: inout EffectCanvas, _ stage: EffectStage, _ lit: Int, spin: Float = 0) {
         let at = home(stage)
         dial(&k, at.x, 0.001, at.y, 0.027, lit, spin: spin)
     }
+    /// The gleam around a dial that is ready, to be told apart at a glance on a small screen.
+    private static func gleam(_ k: inout EffectCanvas, _ stage: EffectStage, _ alpha: Float) {
+        let at = home(stage)
+        k.halo(FxLook.sun, 0.9 * alpha, at.x, 0.012, at.y, 0.125, add: 0.35)
+    }
     /// All four dots: ready. Each turn still to wait takes one away.
     private static func ready(_ stage: EffectStage) -> Int { max(0, dots - (stage.facts.cooldowns[stage.owner]?[id] ?? 0)) }
 
     static let card = CardEffects(
         id: id,
-        owned: EffectOwnedLook { k, stage, _ in small(&k, stage, ready(stage)) },
+        owned: EffectOwnedLook { k, stage, _ in
+            small(&k, stage, ready(stage))
+            if ready(stage) == dots { gleam(&k, stage, 1) }
+        },
         clips: [.pick: pick, .use: use, .echo: echo],
         before: { facts, cue in facts.cooldowns[cue.owner, default: [:]][id] = 0 },
         demo: EffectDemo(
             // The page's board after the swap: the Bishop on d3, the Pawn of the pair on e3.
             fen: "r2q1rk1/ppp2ppp/2np1n2/2b1p3/4P3/2NBPN2/PPP2PPP/R2QR1K1 w - - 0 1",
-            stills: [(.pick, 0.2), (.pick, 0.5), (.pick, 0.85), (.owned, 0), (.use, 0.1), (.use, 0.35), (.use, 0.65), (.echo, 0.15)],
+            stills: [(.pick, 0.2), (.pick, 0.5), (.pick, 0.85), (.pick, 1.1), (.owned, 0), (.use, 0.1), (.use, 0.35), (.use, 0.65), (.echo, 0.15)],
             cue: { moment in
                 moment == .pick || moment == .owned ? EffectCue(id, moment, owner: .white)
                     : EffectCue(id, moment, owner: .white, from: .named("d3"), to: .named("e3"))
@@ -66,6 +77,7 @@ enum VanguardSwapEffects {
         k.halo(FxLook.sun, 0.5 * g, x, y, z, 0.55 * (1 - 0.7 * d), add: 0.4)
         k.burst(FxLook.motes(FxLook.sun, add: 0.4), 24, 0, 0.2, 0.02 * near, Fx.seg(t, 0.16, 0.7), radius: 0.32, up: 0.1, fall: 0.12, size: 0.028)
         k.spark([end.x, 0.02, end.y - 0.006 * near], Fx.seg(t, 0.92, 1.1), 0.16)
+        if t > 0.96, ready(stage) == dots { gleam(&k, stage, Fx.seg(t, 0.96, 1.1)) }
     }
 
     /// The pair: where the pieces stand now, seen from their middle.
@@ -107,7 +119,7 @@ enum VanguardSwapEffects {
                 let at = pair.turned(side.off, angle)
                 k.add(.box, stone, at.x, h - 0.006, at.y, size: size, ry: -angle)
             }
-            k.add(.box, FxLook.gold, m.x, h - 0.016, m.y, size: [Fx.square * 2.04, 0.010, Fx.square * 1.04], ry: -angle - pair.base)
+            k.add(.box, gilt, m.x, h - 0.016, m.y, size: [Fx.square * 2.04, 0.010, Fx.square * 1.04], ry: -angle - pair.base)
             k.halo(FxLook.sun, 0.7 * Fx.bell(Fx.seg(t, 0.02, 0.72)), m.x, 0, m.y, 0.46, add: 0.5)
         }
         for side in pair.sides {
