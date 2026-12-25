@@ -34,6 +34,8 @@ struct EffectBoardAccess {
     let contactShadow: @MainActor (Square) -> Entity?
     /// The flat floor of a missing square.
     let voidCap: @MainActor (Square) -> Entity?
+    /// Lifts or lowers a tile and its shadow.
+    let raise: @MainActor (Square, Float) -> Void
     let camera: @MainActor () -> Transform
     let material: @MainActor (PlayerColor) -> PhysicallyBasedMaterial
     let paint: @MainActor (Entity, PhysicallyBasedMaterial) -> Void
@@ -206,8 +208,7 @@ final class EffectBoard: EffectHost {
     func raise(_ tiles: [Square: Float]) {
         for square in raisedTiles.union(tiles.keys) {
             let y = tiles[square] ?? 0
-            access.tile(square)?.position.y = y - BoardScene.Layout.tileHeight / 2
-            access.contactShadow(square)?.position.y = y + BoardScene.Layout.contactShadowY
+            access.raise(square, y)
         }
         raisedTiles = Set(tiles.keys)
     }

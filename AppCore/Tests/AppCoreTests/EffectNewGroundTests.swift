@@ -160,6 +160,20 @@ final class EffectNewGroundTests: XCTestCase {
         XCTAssertEqual(again.places(.rim).count, 1)
     }
 
+    func testReduceMotionShowsTheResultWithoutTravel() {
+        let t = match(viewer: .white, crack: 2)
+        t.director = EffectDirector(host: t, reduceMotion: true)
+        t.start()
+        tapMove(t.c, "a2", "a3")
+        t.show()
+        t.run(0.2) {
+            XCTAssertTrue(t.posed.isEmpty && t.canvas.figures.isEmpty && t.raised.isEmpty)
+            XCTAssertEqual(self.names(t.canvas.holes), ["b1", "g1", "b8", "g8"])
+        }
+        t.run(1)
+        XCTAssertEqual(t.places(.well).count, 4)
+    }
+
     func testACrownFallsWithItsPiece() {
         let t = match(viewer: .white, crack: 5, heirs: ["a2", "c2"])
         t.start()

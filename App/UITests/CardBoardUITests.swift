@@ -241,6 +241,29 @@ final class CardBoardUITests: XCTestCase {
         shot("66-collapse-2d-after")
     }
 
+    /// One match from the pick to the first fall, at its own speed: this is the one to film.
+    func testShatteredBoardFromPickToFall() {
+        open("shatter", waits: false)
+        let card = app.buttons["draftCard-0"]
+        XCTAssertTrue(card.waitForExistence(timeout: 25), "the draft is open")
+        pause(1)
+        card.tap()
+        waitFor("uiTestBoardReady", "label == 'ready'")
+        pause(3)
+        shot("68-shatter-picked")
+        for (turn, move) in [["h2", "h3"], ["h3", "h4"], ["g2", "g3"]].enumerated() {
+            tap(move[0])
+            tap(move[1])
+            waitForReply(turn: turn + 2)
+            pause(1.5)
+            assertPlaced()
+            shot("68-shatter-turn-\(turn + 1)")
+        }
+        switchBoard()
+        switchBoard()
+        shot("68-shatter-back-in-3d")
+    }
+
     // MARK: Crowns and shields
 
     func testMarks() {

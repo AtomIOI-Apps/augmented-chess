@@ -10,7 +10,7 @@ final class EffectNewGoldTests: XCTestCase {
     final class Table: EffectHost {
         let match = UUID(), engine = ChessEngine(), viewer: PlayerColor
         let c: MatchController
-        private(set) lazy var director = EffectDirector(host: self)
+        lazy var director = EffectDirector(host: self)
         var projection: MatchProjection
         /// Where the board has every piece, and what a clip has made of some of them.
         var spots: [PieceID: SIMD2<Float>] = [:]

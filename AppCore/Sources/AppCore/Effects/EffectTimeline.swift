@@ -79,7 +79,8 @@ public struct EffectTimeline: Sendable {
     func disguise(_ stage: inout EffectStage, at now: Double) {
         guard !reduceMotion else { return }
         for run in runs where !run.cue.changes.isEmpty { RecombobulatorEffects.disguise(&stage, run.cue, at: Float(now - run.start)) }
-        for run in runs where run.cue.card == ShatteredBoardEffects.id { ShatteredBoardEffects.disguise(&stage, run.cue, at: Float(now - run.start)) }
+        // Without motion no clip draws these squares, so the lasting look keeps them.
+        for run in runs where run.cue.card == ShatteredBoardEffects.id && !reduceMotion { ShatteredBoardEffects.disguise(&stage, run.cue, at: Float(now - run.start)) }
     }
 
     /// Lasting looks and shield rings. `live` holds the pieces where they are right now.

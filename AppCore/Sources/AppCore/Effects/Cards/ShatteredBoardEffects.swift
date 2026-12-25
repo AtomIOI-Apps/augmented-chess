@@ -15,6 +15,14 @@ enum ShatteredBoardEffects {
         id: id,
         owned: EffectOwnedLook { k, stage, _ in lasting(&k, stage) },
         clips: [.pick: pick, .use: use, .echo: echo, .extra("warning"): warning],
+        still: { k, stage, cue, u in
+            // The new cracks, or the edges of the new holes, light up once.
+            guard cue.moment != .pick else { return k.add(.rim, .crack(u, glow: 1.2), 0, 0.0016, 0, 1) }
+            for square in cue.squares {
+                let c = stage.xz(square)
+                k.flat(.picture(.glow, [0.62, 0.42, 1], 0.7 * u), c.x, c.y, 0.20, y: 0.0010)
+            }
+        },
         before: { facts, cue in
             // Until the clip starts, the squares are still there and still whole.
             facts.holes.subtract(cue.squares)
@@ -22,8 +30,8 @@ enum ShatteredBoardEffects {
         },
         demo: EffectDemo(
             fen: "rn1q1rk1/ppp2p1p/3p1np1/4p3/4P3/3P1NP1/PPP2P1P/RN1Q1RK1 w - - 0 1",
-            stills: [(.pick, 0.3), (.pick, 0.6), (.pick, 1.1), (.pick, 1.4), (.owned, 0), (.extra("warning"), 0.3), (.extra("cracks"), 0),
-                     (.use, 0.2), (.use, 0.35), (.use, 0.5), (.use, 0.7), (.use, 0.9), (.echo, 0.2), (.extra("after"), 0)],
+            stills: [(.pick, 0.6), (.pick, 1.1), (.owned, 0), (.extra("warning"), 0.3), (.extra("cracks"), 0),
+                     (.use, 0.2), (.use, 0.5), (.use, 0.8), (.echo, 0.2), (.extra("after"), 0)],
             cue: { moment in
                 var cue = EffectCue(id, moment, owner: .white, squares: [.pick, .owned].contains(moment) ? [] : demoSquares)
                 if [.use, .echo, .extra("after")].contains(moment) {

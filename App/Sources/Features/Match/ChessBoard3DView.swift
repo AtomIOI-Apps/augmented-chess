@@ -2044,6 +2044,11 @@ final class BoardScene {
             tile: { [unowned self] square in self.squares.indices.contains(square.index) ? self.squares[square.index] : nil },
             contactShadow: { [unowned self] square in self.contactShadows.indices.contains(square.index) ? self.contactShadows[square.index] : nil },
             voidCap: { [unowned self] square in self.voidCaps.indices.contains(square.index) ? self.voidCaps[square.index] : nil },
+            raise: { [unowned self] square, y in
+                guard self.squares.indices.contains(square.index), self.contactShadows.indices.contains(square.index) else { return }
+                self.squares[square.index].position.y = y - Layout.tileHeight * 0.5
+                self.contactShadows[square.index].position.y = y + Layout.contactShadowY
+            },
             camera: { [unowned self] in self.restingCamera },
             material: { [unowned self] color in color == .white ? self.whitePieceMaterial : self.blackPieceMaterial },
             paint: { entity, material in Self.applyMaterial(material, to: entity) },
