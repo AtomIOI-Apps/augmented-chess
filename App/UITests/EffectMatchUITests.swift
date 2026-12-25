@@ -87,6 +87,35 @@ final class EffectMatchUITests: XCTestCase {
         app.buttons["sheetPlay"].firstMatch.tap()
     }
 
+    private func leaveMatch() {
+        app.buttons["matchClose"].firstMatch.tap()
+        let leave = app.buttons["Leave Match"].firstMatch
+        XCTAssertTrue(leave.waitForExistence(timeout: 5), "leave dialog")
+        leave.tap()
+    }
+
+    /// Offers are random in a normal match: rerolls, then new matches, until the card is there.
+    /// Returns which board that is.
+    private func openMatch(offering card: String, style: String) -> Int {
+        let offered = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'draftCard-' AND label CONTAINS %@", card)).firstMatch
+        for board in 1...6 {
+            tapPlay(style: style, side: "White")
+            waitForDraft()
+            for slot in 0..<3 where !offered.exists {
+                let reroll = app.buttons["draftReroll-\(slot)"].firstMatch
+                guard reroll.exists, reroll.isEnabled else { continue }
+                reroll.tap()
+                Thread.sleep(forTimeInterval: 1.2)
+            }
+            if offered.exists { return board }
+            app.buttons["draftCard-0"].firstMatch.tap()
+            wait(15, "the draft closes") { !element("draftOverlay").exists }
+            leaveMatch()
+        }
+        XCTFail("\(card) was never offered")
+        return 0
+    }
+
     private func waitForDraft(line: UInt = #line) {
         let card = app.buttons["draftCard-0"].firstMatch
         wait(30, "a draft opens", line: line) { card.exists && card.isHittable && !element("matchIntro").exists }
@@ -184,10 +213,7 @@ final class EffectMatchUITests: XCTestCase {
         waitForDraft()
         app.buttons["draftCard-0"].firstMatch.tap()
         wait(15, "the draft closes") { !element("draftOverlay").exists }
-        app.buttons["matchClose"].firstMatch.tap()
-        let leave = app.buttons["Leave Match"].firstMatch
-        XCTAssertTrue(leave.waitForExistence(timeout: 5), "leave dialog")
-        leave.tap()
+        leaveMatch()
         tapPlay()
         pick(film: "63-second")
         assertRunning(board: 2, "in the second match")
@@ -196,9 +222,9 @@ final class EffectMatchUITests: XCTestCase {
     /// Gold: the look after the pick, 2D and back, and the Queen's first Knight jump against a bot at full speed.
     func testKnightlyMajestyInANormalMatch() {
         launch([])
-        tapPlay(style: "Gold Rush", side: "White")
+        let board = openMatch(offering: "Knightly Majesty", style: "Gold Rush")
         XCTAssertEqual(pick("Knightly Majesty", film: "64-gold"), "own.knightlyMajesty")
-        throughTheFlatBoard(film: "64-gold", board: 2, shows: "own.knightlyMajesty")
+        throughTheFlatBoard(film: "64-gold", board: board + 1, shows: "own.knightlyMajesty")
         shot("64-gold-use-tap")
         move((3, 0), (4, 2))
         Thread.sleep(forTimeInterval: 4)
@@ -209,7 +235,7 @@ final class EffectMatchUITests: XCTestCase {
     /// Prismatic: the King's first step of two squares.
     func testAscendedMonarchInANormalMatch() {
         launch([])
-        tapPlay(style: "Prismatic Chaos", side: "White")
+        _ = openMatch(offering: "Ascended Monarch", style: "Prismatic Chaos")
         XCTAssertEqual(pick("Ascended Monarch", film: "65-prismatic"), "own.ascendedMonarch")
         move((4, 1), (4, 3))
         Thread.sleep(forTimeInterval: 5)
