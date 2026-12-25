@@ -17,6 +17,8 @@ final class EffectLayer {
     private var slots: [Slot] = []
     private var lamps: [PointLight] = []
     private var textures: [String: TextureResource] = [:]
+    /// The same pictures laid on black, for the draws that add light.
+    private var addingTextures: [String: TextureResource] = [:]
     private var covering = UnlitMaterial(applyPostProcessToneMap: false)
     private var adding: UnlitMaterial?
     private let sorting = ModelSortGroup(depthPass: nil)
@@ -36,8 +38,27 @@ final class EffectLayer {
     private func loadTextures() {
         for name in ["fx-atlas", "fx-glass", "fx-rainbow", "fx-beam", "fx-palette"] {
             guard let image = UIImage(named: name)?.cgImage else { continue }
-            textures[name] = try? TextureResource(image: image, options: .init(semantic: .color))
+            textures[name] = Self.resource(image)
+            if name != "fx-palette", let dark = Self.onBlack(image) { addingTextures[name] = Self.resource(dark) }
         }
+    }
+
+    private static func resource(_ image: CGImage) -> TextureResource? {
+        try? TextureResource(image: image, options: .init(semantic: .color))
+    }
+
+    /// An opaque copy with the colour multiplied by alpha. The adding blend may not read alpha, so the
+    /// fall-off has to be in the colour; with no alpha left it cannot be applied a second time either.
+    private static func onBlack(_ image: CGImage) -> CGImage? {
+        guard let space = CGColorSpace(name: CGColorSpace.sRGB),
+              let context = CGContext(data: nil, width: image.width, height: image.height, bitsPerComponent: 8,
+                                      bytesPerRow: 0, space: space, bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue)
+        else { return nil }
+        let whole = CGRect(x: 0, y: 0, width: image.width, height: image.height)
+        context.setFillColor(red: 0, green: 0, blue: 0, alpha: 1)
+        context.fill(whole)
+        context.draw(image, in: whole)
+        return context.makeImage()
     }
 
     private static func sheer(_ material: UnlitMaterial) -> UnlitMaterial {
@@ -128,7 +149,14 @@ final class EffectLayer {
     }
 
     private func unlit(_ name: String, _ surface: EffectSurface) -> UnlitMaterial {
-        var material = surface.additive ? adding ?? covering : covering
+        if surface.additive, var material = adding {
+            // The draw's own strength goes into the colour, once: opacity may not be read when adding.
+            let picture = addingTextures[name].map { MaterialParameters.Texture($0) }
+            material.color = .init(tint: Self.color(surface.tint * surface.opacity), texture: picture ?? texture(name))
+            material.blending = .transparent(opacity: .init(floatLiteral: 1.0))
+            return material
+        }
+        var material = covering
         material.color = .init(tint: Self.color(surface.tint), texture: texture(name))
         material.blending = .transparent(opacity: .init(floatLiteral: surface.opacity))
         return material
