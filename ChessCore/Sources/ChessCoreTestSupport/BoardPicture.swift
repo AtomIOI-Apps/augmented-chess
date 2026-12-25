@@ -102,7 +102,10 @@ public struct BoardPicture: Equatable, Sendable {
             pieces[b] = e.piece
         case .ghostPlaced: setTile(e.square, .ghost)
         case .sanctuaryPlaced: setTile(e.square, .sanctuary)
-        case .tileCollapsed: setTile(e.square, .void)
+        case .tileCollapsed:
+            setTile(e.square, .void)
+            // This void is new, even where a timed one was: the old timer no longer applies.
+            if let square = e.square { timedVoids[square] = nil }
         case .ghostExpired, .sanctuaryUsed: setTile(e.square, .normal)
         case .tileCracked: break  // no tile kind for a crack yet
         case .shieldGained, .shieldRegrown:

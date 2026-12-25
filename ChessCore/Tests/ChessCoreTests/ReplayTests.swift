@@ -43,6 +43,12 @@ final class ReplayTests: XCTestCase {
         XCTAssertThrowsError(try e.replay(config: s.config, log: log))
     }
 
+    /// Shattered Board voids, for good, a square that a timed void would have freed on the same turn.
+    func testATimedVoidCollapsedForGoodStaysAVoidWhenRepainted() {
+        let report = RandomGame.play(engine: e, seed: 70_222, maxPlies: 250)
+        XCTAssertEqual(report.violations, [])
+    }
+
     func testFuzzSmoke() {
         var outcomes = Set<String>()
         var shieldBlocks = 0
