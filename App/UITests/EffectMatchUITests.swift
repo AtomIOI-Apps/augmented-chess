@@ -61,6 +61,14 @@ final class EffectMatchUITests: XCTestCase {
         }
     }
 
+    /// The clip ran once and for its whole length; the report counts from frame to frame.
+    private func assertPlayed(_ clip: String, about length: Double, line: UInt = #line) {
+        assertPlayed(clip, atLeast: length - 0.1, line: line)
+        let times = names("played").filter { $0.hasPrefix(clip + "@") }.compactMap { Double($0.dropFirst(clip.count + 1)) }
+        XCTAssertEqual(times.count, 1, "\(clip) plays once: \(times)", line: line)
+        XCTAssertLessThan(times.first ?? 0, length + 0.4, "\(clip) ends in time", line: line)
+    }
+
     // MARK: Steps
 
     private func tapPlay() {
@@ -123,13 +131,14 @@ final class EffectMatchUITests: XCTestCase {
     }
 
     /// Takes a card (by name, else the first) and checks that the board plays its pick and shows its look.
+    /// `length`: how long its pick clip is.
     @discardableResult
-    private func pick(_ card: String? = nil, film: String, line: UInt = #line) -> String {
+    private func pick(_ card: String? = nil, film: String, length: Double = 0.65, line: UInt = #line) -> String {
         waitForDraft(line: line)
         let cards = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'draftCard-'"))
         let button = card.map { cards.matching(NSPredicate(format: "label CONTAINS %@", $0)).firstMatch } ?? cards.firstMatch
         XCTAssertTrue(button.exists, "\(card ?? "a card") is offered", line: line)
-        let title = button.label.lowercased().filter { !$0.isWhitespace }
+        let title = button.label.lowercased().filter(\.isLetter)
         shot("\(film)-pick-tap")
         // Below the card's info button, where a finger goes: on Gold and Prismatic cards a tap on the element misses.
         let info = app.buttons[button.identifier.replacingOccurrences(of: "Card", with: "Info")].firstMatch
@@ -146,7 +155,11 @@ final class EffectMatchUITests: XCTestCase {
         }
         let waits = names("played").contains { $0.hasPrefix("\(shown):waiting") }
         // The shortest pick (Sidestep) is 0.7 s long; the report counts from frame to frame, so allow three frames.
-        assertPlayed("\(shown):\(waits ? "waiting" : "pick")", atLeast: 0.65, line: line)
+        if length > 0.65 {
+            assertPlayed("\(shown):pick", about: length, line: line)
+        } else {
+            assertPlayed("\(shown):\(waits ? "waiting" : "pick")", atLeast: length, line: line)
+        }
         return shown
     }
 
@@ -282,5 +295,126 @@ final class EffectMatchUITests: XCTestCase {
         Thread.sleep(forTimeInterval: 4)
         shot("67-prismatic-after-use")
         assertPlayed("own.ascendedMonarch:use", atLeast: 0.7)
+    }
+
+    // MARK: The six cards of the last set that change pieces and turns: picked in a draft, then used
+
+    private func openCardMatch(_ name: String) {
+        launch(["-uiTestMatch", "-uiTestCards", name])
+        waitForDraft()
+    }
+
+    /// A square by its name, White at the bottom.
+    private func tapSquare(_ name: String) {
+        let codes = Array(name.utf8)
+        tapSquare(Int(codes[0]) - 97, Int(codes[1]) - 49)
+    }
+
+    /// Two taps, then nothing is asked until the opponent has answered: `pause` covers the clips.
+    private func turn(_ number: Int, _ from: String, _ to: String, pause: TimeInterval = 2.5, line: UInt = #line) {
+        tapSquare(from)
+        Thread.sleep(forTimeInterval: 0.5)
+        tapSquare(to)
+        Thread.sleep(forTimeInterval: pause)
+        waitForTurn(number + 1, line: line)
+    }
+
+    private func waitForTurn(_ number: Int, line: UInt = #line) {
+        wait(15, "turn \(number)", line: line) { element("turnPill").exists && element("turnPill").label.contains("Turn \(number)") }
+    }
+
+    /// Every piece stands where the position says, and the opponent's side played none of this card.
+    private func assertAtRest(_ card: String, film: String, look: Bool = true, line: UInt = #line) {
+        shot("\(film)-end")
+        wait(6, "every piece on its square", line: line) { element("uiTestPlacement").label == "ok" }
+        let now = report()
+        XCTAssertEqual((now["looks"] ?? "").split(separator: ",").contains("own.\(card)"), look, "the look of \(card): \(now)", line: line)
+        XCTAssertFalse("\(now)".contains("other.\(card)"), "the opponent does not have it: \(now)", line: line)
+    }
+
+    /// The Knight leaves a horse of mist on f3. The Rook on f8 stops before it, then the horse blows away.
+    func testPhantomCavalryPickAndUse() {
+        openCardMatch("pick-cavalry")
+        XCTAssertEqual(pick("Phantom Cavalry", film: "70-cavalry", length: 1.2), "own.phantomCavalry")
+        shot("70-cavalry-use-tap")
+        turn(1, "f3", "g5", pause: 4)
+        shot("70-cavalry-ghost-gone")
+        turn(2, "g5", "e6", pause: 3.5)
+        assertPlayed("own.phantomCavalry:use", about: 0.8)
+        assertPlayed("own.phantomCavalry:echo", about: 0.35)
+        XCTAssertEqual(names("played").filter { $0.hasPrefix("own.phantomCavalry:expire@") }.count, 2, "both horses blow away: \(report())")
+        assertAtRest("phantomCavalry", film: "70-cavalry")
+    }
+
+    /// Both Pawns get a crown; one walks to c6 and becomes a Queen, the other keeps its crown.
+    func testHeirApparentPickAndPromotion() {
+        openCardMatch("pick-heir")
+        XCTAssertEqual(pick("Heir Apparent", film: "71-heir", length: 1.3), "own.heirApparent")
+        turn(1, "c4", "c5")
+        shot("71-heir-use-tap")
+        turn(2, "c5", "c6", pause: 3.5)
+        assertPlayed("own.heirApparent:use", about: 0.9)
+        assertAtRest("heirApparent", film: "71-heir")
+    }
+
+    /// One seed lights up with each capture; the fourth brings the lost Rook back to a1.
+    func testNecromancersTollPickAndReturn() {
+        openCardMatch("pick-toll")
+        XCTAssertEqual(pick("Necromancer", film: "72-toll", length: 1.2), "own.necromancersToll")
+        for (i, move) in [("e4", "d5"), ("d5", "c6"), ("c6", "b7")].enumerated() {
+            turn(i + 1, move.0, move.1)
+            shot("72-toll-seed-\(i + 1)")
+        }
+        turn(4, "f3", "e5", pause: 4)
+        assertPlayed("own.necromancersToll:use", about: 1.28)
+        assertAtRest("necromancersToll", film: "72-toll")
+    }
+
+    /// The turntable changes d3 and e3; the dial fills up again in the turns after it.
+    func testVanguardSwapPickAndUse() {
+        openCardMatch("pick-swap")
+        XCTAssertEqual(pick("Vanguard Swap", film: "73-swap", length: 1.1), "own.vanguardSwap")
+        app.buttons["swapPill"].firstMatch.tap()
+        Thread.sleep(forTimeInterval: 0.6)
+        shot("73-swap-use-tap")
+        turn(1, "d3", "e3", pause: 3.5)
+        shot("73-swap-waiting")
+        assertPlayed("own.vanguardSwap:use", about: 0.8)
+        for (i, move) in [("h2", "h3"), ("a2", "a3"), ("b2", "b3")].enumerated() { turn(i + 2, move.0, move.1) }
+        XCTAssertTrue(app.buttons["swapPill"].firstMatch.isEnabled, "ready again")
+        assertAtRest("vanguardSwap", film: "73-swap")
+    }
+
+    /// The pick is the use: four cocoons open one after the other, and the new pieces keep a sheen.
+    func testRecombobulatorPickAndNewPieces() {
+        openCardMatch("pick-rebuild")
+        XCTAssertEqual(pick("Recombobulator", film: "74-rebuild", length: 1.8), "own.recombobulator")
+        shot("74-rebuild-use-tap")
+        turn(1, "c3", "e3")
+        assertAtRest("recombobulator", film: "74-rebuild")
+    }
+
+    /// The fifth turn: a first move as a preview, taken back, played again, and the second one.
+    func testDoubleTimePickPreviewUndoAndPair() {
+        openCardMatch("pick-double")
+        XCTAssertEqual(pick("Double Time", film: "75-double", length: 1.6), "own.doubleTime")
+        for (i, move) in [("h2", "h3"), ("a2", "a3"), ("c2", "c3"), ("b2", "b4")].enumerated() { turn(i + 1, move.0, move.1, pause: 2) }
+        shot("75-double-use-tap")
+        for isKept in [false, true] {
+            tapSquare("f3")
+            Thread.sleep(forTimeInterval: 0.5)
+            tapSquare("g5")
+            Thread.sleep(forTimeInterval: 2.5)
+            shot("75-double-first-\(isKept ? "again" : "preview")")
+            if !isKept {
+                app.buttons["undoFirstMove"].firstMatch.tap()
+                Thread.sleep(forTimeInterval: 1.5)
+                shot("75-double-undone")
+            }
+        }
+        turn(5, "g5", "e6", pause: 3.5)
+        assertPlayed("own.doubleTime:use", atLeast: 0.8)
+        assertPlayed("own.doubleTime:second", about: 0.24)
+        assertAtRest("doubleTime", film: "75-double")
     }
 }
