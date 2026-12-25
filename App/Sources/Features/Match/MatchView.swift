@@ -806,6 +806,8 @@ struct MatchView: View {
                 }
             }
 
+            if let report = EffectReport.shared { EffectReportProbe(report: report) }
+
             if FlowTiming.enabled {
                 FlowTimingProbe(report: flowReport)
                 // -flowTiming only: ends the match without the animated menu (flaky hit points in XCUITest).

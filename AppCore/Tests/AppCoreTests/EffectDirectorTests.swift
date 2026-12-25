@@ -66,6 +66,23 @@ final class EffectDirectorTests: XCTestCase {
         }
     }
 
+    func testWatcherNamesTheLookAndTheClip() throws {
+        let (host, director, clip) = try start("flankGuard")
+        defer { withExtendedLifetime(host) {} }   // the director holds it weakly
+        host.stage.facts.cards[.white] = ["flankGuard"]
+        var seen: [(looks: [String], clips: [String])] = []
+        director.watcher = { seen.append(($0, $1)) }
+        director.drawFrame()
+        XCTAssertEqual(seen.last?.looks, ["own.flankGuard"])
+        XCTAssertEqual(seen.last?.clips, [])
+        XCTAssertNotNil(director.carry(step: 0))
+        XCTAssertEqual(seen.last?.looks, [], "the clip draws the look itself")
+        XCTAssertEqual(seen.last?.clips, ["own.flankGuard:use"])
+        run(director, clip.length + 0.1)
+        XCTAssertEqual(seen.last?.looks, ["own.flankGuard"])
+        XCTAssertEqual(seen.last?.clips, [])
+    }
+
     func testTapEndsAClipButNotAMoveInTheAir() throws {
         let (host, director, clip) = try start("sanctuaryTiles")
         let lands = try XCTUnwrap(clip.lands)

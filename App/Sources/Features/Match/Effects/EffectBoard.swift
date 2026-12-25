@@ -63,6 +63,10 @@ final class EffectBoard: EffectHost {
 
     /// Takes the board as it is, then loads the pictures.
     func start() {
+        if let report = EffectReport.shared {
+            report.effectsStarted()
+            director.watcher = { report.drew(looks: $0, clips: $1) }
+        }
         access.boardRoot.addChild(layer.root)
         if let snapshot = access.snapshot() { update(snapshot) }
         readLevel()

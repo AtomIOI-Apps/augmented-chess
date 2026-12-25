@@ -376,6 +376,7 @@ final class BoardScene {
         self.hapticsEnabled = hapticsEnabled
         guard !isBuilt else { return }
         isBuilt = true
+        EffectReport.shared?.boardBuilt()
         let buildMark = FlowTiming.now()
 
         let boardStyle = BoardThemeStyle.forTheme(snapshot.boardTheme)

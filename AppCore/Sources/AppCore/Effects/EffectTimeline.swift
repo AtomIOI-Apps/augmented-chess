@@ -84,6 +84,28 @@ public struct EffectTimeline: Sendable {
         for piece in live.pieces where live.facts.shields.contains(piece.id) && !hidden.contains(piece.id) { canvas.shieldRing(piece) }
     }
 
+    /// "own.flankGuard" for every lasting look that puts something on the board now, "other." for the opponent's.
+    func lookNames(_ live: EffectStage) -> [String] {
+        PlayerColor.allCases.flatMap { owner in
+            EffectRegistry.list.compactMap { card in
+                guard live.facts.cards[owner]?.contains(card.id) == true, !covers(card.id, owner), let look = card.owned else { return nil }
+                var (canvas, stage) = (EffectCanvas(), live)
+                stage.owner = owner
+                look.draw(&canvas, stage, 0)
+                return canvas.batches.isEmpty ? nil : Self.name(card.id, owner, live.viewer)
+            }
+        }
+    }
+
+    /// "own.flankGuard:use" for every clip on the board now.
+    func clipNames(at now: Double) -> [String] {
+        runs.filter { now >= $0.start }.map { "\(Self.name($0.cue.card, $0.cue.owner, $0.stage.viewer)):\($0.cue.moment.name)" }
+    }
+
+    private static func name(_ card: AugmentID, _ owner: PlayerColor, _ viewer: PlayerColor) -> String {
+        "\(owner == viewer ? "own" : "other").\(card.rawValue)"
+    }
+
     public mutating func draw(on canvas: inout EffectCanvas, at now: Double) -> EffectFrame {
         var frame = EffectFrame()
         for i in runs.indices {

@@ -46,6 +46,8 @@ public final class EffectDirector {
     }
     /// Shows one exact moment instead of the match.
     public var frozen: EffectFreeze?
+    /// For UI tests: the lasting looks and the clips that each frame draws.
+    public var watcher: ((_ looks: [String], _ clips: [String]) -> Void)?
 
     public init(host: any EffectHost, level: EffectLevel = .full, reduceMotion: Bool = false,
                 memory: EffectMemory = EffectMemory(), cards: [AugmentID: CardEffects] = EffectRegistry.cards) {
@@ -265,6 +267,7 @@ public final class EffectDirector {
         host.pose(pieces, open: frame.openSquares)
         posed = known
         host.show(canvas, mood: frame.mood)
+        watcher?(timeline.lookNames(live), timeline.clipNames(at: clock))
         host.runClock(moving || timeline.isRunning || timeline.isAnimated(live.facts))
     }
 
