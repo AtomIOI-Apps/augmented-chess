@@ -101,7 +101,8 @@ final class EffectNewGoldTests: XCTestCase {
         }
         func effectCamera() -> (eye: SIMD3<Float>, pitch: Float) { ([0, 3.545396, 1.328283], 1.22173) }
         func effectMarkers() -> [SIMD2<Float>] { [] }
-        func show(_ canvas: EffectCanvas, mood: EffectMood) { self.canvas = canvas }
+        var mood = EffectMood()
+        func show(_ canvas: EffectCanvas, mood: EffectMood) { (self.canvas, self.mood) = (canvas, mood) }
         func pose(_ pieces: [EffectPiece], open: Set<Square>) {
             for piece in pieces { posed[piece.id] = piece }
             self.open = open

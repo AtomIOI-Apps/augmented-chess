@@ -1240,8 +1240,10 @@ final class BoardScene {
             guard idx < overlays.count else { continue }
 
             let isVoid = sqView.tile.kind == .void
-            squares[idx].isEnabled = !isVoid
-            voidCaps[idx].isEnabled = isVoid
+            // A square that falls with this move stays until the move is done; its clip opens it.
+            let falls = isVoid && isAnimating && effects != nil && squares[idx].isEnabled
+            squares[idx].isEnabled = !isVoid || falls
+            voidCaps[idx].isEnabled = isVoid && !falls
 
             let hasHalo = sqView.hasRing
             halos[idx].isEnabled = hasHalo && !isVoid

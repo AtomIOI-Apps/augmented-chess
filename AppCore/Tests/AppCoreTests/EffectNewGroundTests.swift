@@ -202,4 +202,39 @@ final class EffectNewGroundTests: XCTestCase {
         t.run(2)
         XCTAssertEqual(t.places(.crown).count, 1)
     }
+
+    func testTheFirstFallIsTheWholeClipAndACalmOneTheShort() {
+        var lengths: [Int] = []
+        for (level, dusk) in [(EffectLevel.full, true), (.calm, false)] {
+            let t = match(viewer: .white, crack: 2)
+            t.director = EffectDirector(host: t, level: level)
+            t.start()
+            tapMove(t.c, "a2", "a3")
+            var dark: Float = 0, frames = 0
+            func watch() {
+                dark = max(dark, t.mood.dusk)
+                if t.director.isRunning { frames += 1 }
+                // Sheer stone makes the board pause when it is first drawn.
+                XCTAssertTrue(t.canvas.figures.allSatisfy { $0.alpha == 1 })
+            }
+            t.show(each: watch)
+            t.run(2, each: watch)
+            XCTAssertEqual(dark > 0.5, dusk, "\(level)")
+            lengths.append(frames)
+        }
+        XCTAssertGreaterThan(lengths[1], 0)
+        XCTAssertGreaterThan(lengths[0], 2 * lengths[1])
+    }
+
+    func testSlowFramesOfASimulatorDoNotCalmTheMatch() {
+        for counts in [true, false] {
+            let memory = EffectMemory()
+            memory.countsFrames = counts
+            for _ in 0..<2 {
+                for _ in 0..<40 { memory.frame(0.05, running: true) }
+                memory.frame(0.05, running: false)
+            }
+            XCTAssertEqual(memory.isRough, counts)
+        }
+    }
 }

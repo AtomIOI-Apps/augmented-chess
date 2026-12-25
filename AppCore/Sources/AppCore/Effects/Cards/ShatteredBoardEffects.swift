@@ -212,7 +212,8 @@ enum ShatteredBoardEffects {
             let c = stage.xz(fall.from)
             var piece = EffectFigure(fall.kind, fall.color, at: [c.x, -0.6 * v * v, c.y])
             piece.tilt = [0, 1.2 * v]
-            piece.alpha = 1 - Fx.seg(t, 0.2, 0.35)
+            // The page fades it out; the first sheer stone piece costs the board a pause, so it shrinks away in the deep.
+            piece.scale = 1 - Fx.seg(t, 0.2, 0.35)
             drop(&k, &stage, fall, v < 1 ? piece : nil)
         }
         rest(&stage, cue, t >= 0.35)

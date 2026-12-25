@@ -89,6 +89,9 @@ final class EffectBoard: EffectHost {
     func start() {
         access.boardRoot.addChild(layer.root)
         access.boardRoot.addChild(figures.stone)
+        #if targetEnvironment(simulator)
+        EffectMemory.shared.countsFrames = false
+        #endif
         if let snapshot = access.snapshot() { update(snapshot) }
         readLevel()
         for name in [Notification.Name.NSProcessInfoPowerStateDidChange, ProcessInfo.thermalStateDidChangeNotification] {
