@@ -134,6 +134,8 @@ public struct EffectStyle: Hashable, Sendable {
     public var sparkle = true
     /// Glass whose colours are laid on instead of added. Added in linear light over a pale piece they end in plain white.
     public var vivid = false
+    /// Glass over a black piece: a dark body, and colour only towards the edge, so that the piece stays black.
+    public var smoked = false
     /// Glass that grows from its foot (the cocoon, the armour): the share that is there.
     public var grow: Float = 1
     /// Above 1 the skirt of coloured streaks is thinner.

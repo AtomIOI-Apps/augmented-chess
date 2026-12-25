@@ -52,7 +52,7 @@ extension EffectCanvas {
         guard piece.show, alpha > 0.01 else { return }
         flat(FxLook.rain(.rainbow, 0.95 * alpha * dim(piece.x, piece.z), add: 0.05), piece.x, piece.z, 0.165)
         var film = EffectStyle.glass(.one, 0.5 * alpha, rim: 0.9)
-        film.sparkle = false
+        (film.sparkle, film.smoked) = (false, piece.color == .black)
         var figure = EffectFigure(piece.kind, piece.color, at: piece.at, glass: film)
         figure.scale = piece.scale * 1.012
         self.figure(figure)

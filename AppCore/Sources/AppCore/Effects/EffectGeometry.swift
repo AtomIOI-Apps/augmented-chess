@@ -152,10 +152,10 @@ public struct EffectSurface: Sendable {
     private static func glass(_ shape: EffectGeometry, _ batch: EffectBatch, _ alpha: Float, eye: SIMD3<Float>) -> [EffectSurface] {
         let s = batch.style, sheet = isSheet(batch.mesh)
         // Over the shining figure inside a cocoon, added colour ends in plain white: there it is laid on.
-        let cocoon = batch.mesh == .cocoon, laid = cocoon || s.vivid
+        let cocoon = batch.mesh == .cocoon, laid = cocoon || s.vivid || s.smoked
         var result: [EffectSurface] = []
         // Coloured petals keep little of the pale body: on the page their glass has no white in it.
-        var body = EffectSurface(look: .glass, tint: s.color, opacity: s.wheel == nil ? (s.vivid ? alpha * 0.45 : cocoon ? alpha * 0.6 : alpha) : alpha * 0.1)
+        var body = EffectSurface(look: .glass, tint: s.smoked ? s.color * [0.10, 0.10, 0.14] : s.color, opacity: s.wheel == nil ? (s.vivid ? alpha * 0.45 : cocoon ? alpha * 0.6 : alpha) : alpha * 0.1)
         body.build(shape, batch.copies, eye: eye, sheet: sheet) { p, n, _ in
             let g = Glass(p, n, eye: eye)
             return SIMD2(s.sparkle ? Fx.clamp(g.glint, 0.01, 0.99) : 0.01, ramp(g.edge))
@@ -176,7 +176,7 @@ public struct EffectSurface: Sendable {
             let g = Glass(p, n, eye: eye)
             // Eight turns fit the ramp; the middle keeps every place on the board inside it.
             let turns = g.edge * 0.85 + s.hue.truncatingRemainder(dividingBy: 1) + Fx.dot(p, [1.9, 2.3, 1.4])
-            return SIMD2(Fx.clamp((turns + 3.5) / 8), ramp(s.vivid ? 0.42 + 0.56 * g.edge : g.edge))
+            return SIMD2(Fx.clamp((turns + 3.5) / 8), ramp(s.smoked ? 0.04 + 0.80 * g.edge * g.edge : s.vivid ? 0.42 + 0.56 * g.edge : g.edge))
         }
         result.append(rim)
         return result

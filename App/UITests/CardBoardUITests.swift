@@ -396,6 +396,20 @@ final class CardBoardUITests: XCTestCase {
         shot("74-glass-2d")
     }
 
+    /// The dials stand on the rainbow crack; then armour goes down with its Rook.
+    func testEverythingOnTheFrame() {
+        open("frame")
+        shot("75-frame")
+        tap("e2", "e4")
+        pause(0.3)
+        press("justOneMove")
+        waitForReply(turn: 2)
+        burst("75-frame-fall", count: 3)
+        pause(2)
+        assertPlaced()
+        shot("75-frame-after")
+    }
+
     // MARK: Room for everything
 
     func testFullHUD() {

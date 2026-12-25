@@ -27,6 +27,11 @@ enum ShatteredBoardEffects {
             // Until the clip starts, the squares are still there and still whole.
             facts.holes.subtract(cue.squares)
             if cue.moment == .extra("warning") { facts.cracked.subtract(cue.squares) } else { facts.cracked.formUnion(cue.squares) }
+            for fall in cue.falls {
+                guard let piece = fall.piece else { continue }
+                if let glass = fall.glass { facts.glass[piece] = glass }
+                if fall.shielded { facts.shields.insert(piece) }
+            }
         },
         demo: EffectDemo(
             fen: "rn1q1rk1/ppp2p1p/3p1np1/4p3/4P3/3P1NP1/PPP2P1P/RN1Q1RK1 w - - 0 1",
@@ -230,7 +235,15 @@ enum ShatteredBoardEffects {
     /// The board forgets a lost piece at once, so a drawn one falls in its place.
     private static func drop(_ k: inout EffectCanvas, _ stage: inout EffectStage, _ fall: EffectFall, _ figure: EffectFigure?) {
         if let i = stage.index(fall) { stage.pieces[i].show = false }
-        if let figure { k.figure(figure) }
+        guard let figure else { return }
+        k.figure(figure)
+        // The position has forgotten what the piece wore.
+        if let glass = fall.glass { GlassCannonEffects.worn(&k, by: figure, sixths: glass) }
+        if fall.shielded {
+            var ring = EffectPiece(id: fall.piece ?? PieceID(0), kind: fall.kind, color: fall.color, x: figure.at.x, z: figure.at.z)
+            ring.y = figure.at.y
+            k.shieldRing(ring, Fx.clamp(1 + 3 * figure.at.y))
+        }
     }
 
     /// The last moment belongs to the board again.

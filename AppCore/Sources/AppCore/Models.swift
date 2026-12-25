@@ -366,6 +366,12 @@ public struct MatchSetup: Identifiable, Hashable, Sendable {
             scenario.heirs = [.named("c2"), .named("f2")]
             scenario.shields = [.named("a1"), .named("c1")]
             scenario.brokenShields = [.named("f1"), .named("h1")]
+        case "frame":
+            // Everything that lies on the frame beside the crack around the board; a1 falls with its armour.
+            scenario.cards = [double, swap, ScenarioCard(id: GlassCannon.id),
+                              ScenarioCard(id: ShatteredBoard.id, owner: .black, counters: [ShatteredBoard.crackKey: 1, ShatteredBoard.ticksKey: 4])]
+            scenario.shields = [.named("a1"), .named("c1")]
+            scenario.brokenShields = [.named("h1")]
         case "hud":
             scenario.cards = [double, swap, ScenarioCard(id: TwinStep.id, uses: 1)]
         default: return nil

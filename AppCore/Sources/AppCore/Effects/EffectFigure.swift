@@ -38,6 +38,9 @@ public struct EffectFall: Equatable, Sendable {
     public var kind: PieceKind, color: PlayerColor
     public var from: Square
     public var to: Square?
+    /// What it wore when its square gave way: sixths of glass armour, and a shield ring.
+    public var glass: Int?
+    public var shielded = false
     public init(piece: PieceID? = nil, _ kind: PieceKind, _ color: PlayerColor, from: Square, to: Square? = nil) {
         (self.piece, self.kind, self.color, self.from, self.to) = (piece, kind, color, from, to)
     }

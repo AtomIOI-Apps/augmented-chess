@@ -26,8 +26,19 @@ enum GlassCannonEffects {
         guard p.show, grown > 0.02 else { return }
         var style = vivid(.glass([0.80, 0.90, 1], 0.95 * k.dim(p.x, p.z), rim: 1.25))
         style.grow = grown >= 1 ? 1 : step(grown) + 0.001
+        style.smoked = p.color == .black
         let shape = GlassArmour(p.kind)
         k.add(shape.mesh, style, p.x, p.y, p.z, size: shape.size * size, rx: p.rx, ry: p.ry + 0.35, rz: p.rz)
+    }
+
+    /// The armour of a piece that a clip of another card draws as a figure.
+    static func worn(_ k: inout EffectCanvas, by figure: EffectFigure, sixths: Int) {
+        guard sixths > 0 else { return }
+        var style = vivid(.glass([0.80, 0.90, 1], 0.95 * figure.alpha * k.dim(figure.at.x, figure.at.z), rim: 1.25))
+        style.grow = sixths >= 6 ? 1 : step(Float(sixths) / 6) + 0.001
+        style.smoked = figure.color == .black
+        let shape = GlassArmour(figure.kind)
+        k.add(shape.mesh, style, EffectPlace(at: figure.at, rx: figure.tilt.x, rz: figure.tilt.y) * EffectPlace(at: .zero, ry: 0.35, size: shape.size * figure.scale))
     }
 
     /// The owner's armoured pieces: Bishops first, then from one side of the board to the other.
@@ -73,7 +84,9 @@ enum GlassCannonEffects {
                 guard let p = stage.index(cue.other) else { return }
                 let hit = stage.pieces[p]
                 k.shieldRing(hit, a)
-                k.add(GlassArmour(hit.kind).mesh, vivid(.glass([0.80, 0.90, 1], 0.95 * a, rim: 1.25)), hit.x, hit.y, hit.z,
+                var glass = vivid(.glass([0.80, 0.90, 1], 0.95 * a, rim: 1.25))
+                glass.smoked = hit.color == .black
+                k.add(GlassArmour(hit.kind).mesh, glass, hit.x, hit.y, hit.z,
                       size: GlassArmour(hit.kind).size, ry: 0.35)
                 k.flat(.picture(.ripple, FxLook.dew, 0.8 * a, add: 0.3), hit.x, hit.z, 0.2, y: 0.0017)
             default:

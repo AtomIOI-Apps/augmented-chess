@@ -22,6 +22,7 @@ final class EffectNewGoldTests: XCTestCase {
         func raise(_ tiles: [Square: Float]) { raised = tiles }
         var canvas = EffectCanvas(), clockRuns = false
         private var previewed: Move?
+        private var known: [PieceID: EffectPiece] = [:]
 
         init(_ fen: String, _ cards: [AugmentID], viewer: PlayerColor, prepare: (inout MatchState, PlayerColor) -> Void = { _, _ in }) {
             c = duel(fen: fen)
@@ -90,11 +91,12 @@ final class EffectNewGoldTests: XCTestCase {
 
         func effectStage() -> EffectStage? {
             var stage = EffectStage(projection, owner: viewer, viewer: viewer)
-            let now = Dictionary(uniqueKeysWithValues: stage.pieces.map { ($0.id, $0) })
+            // As on the board: a piece that has just been lost stands there until its move is done.
+            for piece in stage.pieces { known[piece.id] = piece }
             // As on the board: a piece that a clip moves is where the last frame has put it.
             stage.pieces = spots.compactMap { id, spot in
                 let at = posed[id].map { $0.at } ?? [spot.x, 0, spot.y]
-                return now[id].map { EffectPiece(id: id, kind: kinds[id] ?? $0.kind, color: $0.color, x: at.x, z: at.z, y: at.y) }
+                return known[id].map { EffectPiece(id: id, kind: kinds[id] ?? $0.kind, color: $0.color, x: at.x, z: at.z, y: at.y) }
             }
                 .sorted { ($0.z0, $0.x0) < ($1.z0, $1.x0) }
             return stage

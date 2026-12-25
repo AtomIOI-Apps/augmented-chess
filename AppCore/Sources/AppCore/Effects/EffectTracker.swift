@@ -177,7 +177,7 @@ public struct EffectTracker: Sendable {
                 continue
             }
         }
-        cues += shattered(effects, step: last)
+        cues += shattered(effects, step: last, before: before)
         // The count of a broken shield went down: its glass is a sixth higher.
         let higher = after.glass.filter { id, sixths in sixths < 6 && sixths > (before.glass[id] ?? 6) }.keys.sorted { "\($0)" < "\($1)" }
         if !higher.isEmpty {
@@ -195,7 +195,7 @@ public struct EffectTracker: Sendable {
     }
 
     /// Squares that fall, with what stood on them, and squares that crack. Without a step `from` marks them as no pick.
-    private static func shattered(_ effects: [GameEffect], step: Int? = nil) -> [EffectCue] {
+    private static func shattered(_ effects: [GameEffect], step: Int? = nil, before: EffectFacts? = nil) -> [EffectCue] {
         PlayerColor.allCases.flatMap { owner in
             let own = effects.filter { $0.source == ShatteredBoardEffects.id && $0.owner == owner }
             return [(GameEffect.Kind.tileCollapsed, EffectMoment.use), (.tileCracked, .extra("warning"))].compactMap { kind, moment -> EffectCue? in
@@ -205,7 +205,9 @@ public struct EffectTracker: Sendable {
                 guard kind == .tileCollapsed else { return cue }
                 cue.falls = own.compactMap { effect in
                     guard effect.kind == .pieceDestroyed || effect.kind == .kingDisplaced, let piece = effect.piece, let from = effect.square else { return nil }
-                    return EffectFall(piece: piece.id, piece.kind, piece.color, from: from, to: effect.kind == .kingDisplaced ? effect.toSquare : nil)
+                    var fall = EffectFall(piece: piece.id, piece.kind, piece.color, from: from, to: effect.kind == .kingDisplaced ? effect.toSquare : nil)
+                    (fall.glass, fall.shielded) = (before?.glass[piece.id], before?.shields.contains(piece.id) == true)
+                    return fall
                 }
                 return cue
             }
