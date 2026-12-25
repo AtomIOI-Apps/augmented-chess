@@ -166,7 +166,8 @@ final class BoardScene {
         static let overlayY: Float = 0.002
         static let markerY: Float = 0.0024
         static let haloY: Float = 0.0014
-        static let voidCapY: Float = -0.02
+        /// The floor of a missing square: flush with the undersides of the tiles beside it, so it leaves no gap.
+        static let voidCapY: Float = -tileHeight
         static let coordY: Float = -0.0032
         static let coordOffset: Float = 0.515
         static let coordSize: Float = 0.044
@@ -639,7 +640,7 @@ final class BoardScene {
 
     private func buildFrame(style: BoardThemeStyle) {
         let frameMat = Self.frameMaterial(style: style)
-        let frameMesh = MeshResource.generateBox(
+        let frameMesh = Self.frameMesh() ?? .generateBox(
             size: [Layout.frameSize, Layout.frameHeight, Layout.frameSize],
             cornerRadius: 0.004
         )
@@ -665,6 +666,49 @@ final class BoardScene {
             boardRoot.addChild(bar)
             return bar
         }
+    }
+
+    /// The frame as four strips around the squares, so that a missing square is a real hole. One mesh,
+    /// with the wood laid over the whole outer square, so the grain is not squeezed into a strip.
+    private static func frameMesh() -> MeshResource? {
+        let outer = Layout.frameSize / 2, inner = Layout.boardSize / 2
+        let up = SIMD3<Float>(0, Layout.frameHeight / 2, 0)
+        var positions: [SIMD3<Float>] = [], normals: [SIMD3<Float>] = []
+        var uvs: [SIMD2<Float>] = [], indices: [UInt32] = []
+        // Corners go counterclockwise as seen from the side the normal points to.
+        func quad(_ corners: [SIMD3<Float>], _ normal: SIMD3<Float>) {
+            let first = UInt32(positions.count)
+            for p in corners {
+                positions.append(p)
+                normals.append(normal)
+                uvs.append(SIMD2<Float>(0.5 + p.x / Layout.frameSize, 0.5 - p.z / Layout.frameSize))
+            }
+            indices += [first, first + 1, first + 2, first, first + 2, first + 3]
+        }
+        // Tops: the far and near strips run the full width, the side strips fill in between.
+        let strips: [(x0: Float, x1: Float, z0: Float, z1: Float)] = [
+            (-outer, outer, -outer, -inner), (-outer, outer, inner, outer),
+            (-outer, -inner, -inner, inner), (inner, outer, -inner, inner),
+        ]
+        for s in strips {
+            quad([[s.x0, up.y, s.z1], [s.x1, up.y, s.z1], [s.x1, up.y, s.z0], [s.x0, up.y, s.z0]], [0, 1, 0])
+        }
+        // Sides: the outer edge faces out, the inner edge faces into the holes.
+        let directions: [SIMD3<Float>] = [[0, 0, 1], [0, 0, -1], [1, 0, 0], [-1, 0, 0]]
+        for direction in directions {
+            for (distance, facing) in [(outer, direction), (inner, -direction)] {
+                let middle = direction * distance
+                let along = simd_cross(SIMD3<Float>(0, 1, 0), facing) * distance
+                let low: SIMD3<Float> = middle - up, high: SIMD3<Float> = middle + up
+                quad([low - along, low + along, high + along, high - along], facing)
+            }
+        }
+        var descriptor = MeshDescriptor(name: "frame")
+        descriptor.positions = MeshBuffers.Positions(positions)
+        descriptor.normals = MeshBuffers.Normals(normals)
+        descriptor.textureCoordinates = MeshBuffers.TextureCoordinates(uvs)
+        descriptor.primitives = .triangles(indices)
+        return try? MeshResource.generate(from: [descriptor])
     }
 
     private func buildSquaresAndOverlays(style: BoardThemeStyle) {
@@ -694,6 +738,7 @@ final class BoardScene {
         let contactShadowMat = Self.contactShadowMaterial()
 
         squares.reserveCapacity(64)
+        let voidCapMesh = MeshResource.generatePlane(width: Layout.squareSize, depth: Layout.squareSize)
         voidCaps.reserveCapacity(64)
         overlays.reserveCapacity(64)
         captureRings.reserveCapacity(64)
@@ -720,7 +765,7 @@ final class BoardScene {
             boardRoot.addChild(tile)
             squares.append(tile)
 
-            let voidCap = ModelEntity(mesh: overlayMesh, materials: [overlayMaterials.voidCap])
+            let voidCap = ModelEntity(mesh: voidCapMesh, materials: [overlayMaterials.voidCap])
             voidCap.position = [pos.x, Layout.voidCapY, pos.z]
             voidCap.isEnabled = false
             boardRoot.addChild(voidCap)
