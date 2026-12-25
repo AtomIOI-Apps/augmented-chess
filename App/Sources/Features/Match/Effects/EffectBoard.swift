@@ -42,6 +42,8 @@ struct EffectBoardAccess {
     let slides: @MainActor () -> Bool
     /// A move or the deal is running.
     let isAnimating: @MainActor () -> Bool
+    /// A loose piece as it would stand on this square, for drawing only.
+    let copy: @MainActor (PieceKind, PlayerColor, Square) -> Entity
 }
 
 /// Stands between the 3D board and the effect director. Clips think from the viewer's seat; the board
@@ -50,7 +52,12 @@ struct EffectBoardAccess {
 final class EffectBoard: EffectHost {
     private let access: EffectBoardAccess
     private let layer = EffectLayer()
+    private lazy var figures = EffectFigures(make: access.copy, paint: { [unowned self] entity, look in
+        self.paint(entity, self.material(look))
+    })
     private let intensities: [Float]
+    /// How the key light stands when no effect turns the sun.
+    private let noon: Transform?
     private let reduceMotion: Bool
     private(set) lazy var director = EffectDirector(host: self, reduceMotion: reduceMotion, memory: .shared)
     private var known: [PieceID: Piece] = [:]
@@ -68,11 +75,13 @@ final class EffectBoard: EffectHost {
         self.access = access
         self.reduceMotion = reduceMotion
         intensities = access.lights.map { $0.light.intensity }
+        noon = access.lights.first?.transform
     }
 
     /// Takes the board as it is, then loads the pictures.
     func start() {
         access.boardRoot.addChild(layer.root)
+        access.boardRoot.addChild(figures.stone)
         if let snapshot = access.snapshot() { update(snapshot) }
         readLevel()
         for name in [Notification.Name.NSProcessInfoPowerStateDidChange, ProcessInfo.thermalStateDidChangeNotification] {
@@ -95,7 +104,7 @@ final class EffectBoard: EffectHost {
         director.frozen = snapshot.moment
         readLevel()
         director.update(match: snapshot.matchID, lasting: snapshot.lastingID, batch: snapshot.batch,
-                        projection: snapshot.projection, held: snapshot.effectsHeld)
+                        projection: snapshot.projection, held: snapshot.effectsHeld, preview: snapshot.preview)
     }
 
     /// Setting, battery and temperature: read with every snapshot and when the system reports a change.
@@ -191,14 +200,19 @@ final class EffectBoard: EffectHost {
 
     private func glow(_ entity: Entity, _ piece: EffectPiece) {
         if piece.glow > 0.004 {
-            var material = access.material(piece.color)
-            material.emissiveColor = .init(color: EffectLayer.color(piece.glowColor), texture: nil)
-            material.emissiveIntensity = piece.glow * 0.8
-            paint(entity, material)
+            paint(entity, material(piece))
             glowing.insert(piece.id)
         } else if glowing.remove(piece.id) != nil {
             paint(entity, access.material(piece.color))
         }
+    }
+
+    private func material(_ piece: EffectPiece) -> PhysicallyBasedMaterial {
+        var material = access.material(piece.color)
+        guard piece.glow > 0.004 else { return material }
+        material.emissiveColor = .init(color: EffectLayer.color(piece.glowColor), texture: nil)
+        material.emissiveIntensity = piece.glow * 0.8
+        return material
     }
 
     /// A material of the board's own on one piece, shaded at once if it is dusk.
@@ -237,6 +251,7 @@ final class EffectBoard: EffectHost {
             shadeBoard(Self.step(mood.dusk))
         }
         layer.draw(canvas)
+        figures.draw(canvas, black: isBlack, layer: layer)
     }
 
     /// In 16 steps, so most frames leave the materials alone.
@@ -275,6 +290,11 @@ final class EffectBoard: EffectHost {
         if let key = access.lights.first {
             let cool = Fx.mix([1, 0.975, 0.935], [0.70, 0.70, 1], mood.dusk * 0.55)
             key.light.color = EffectLayer.color(Fx.mix(cool, [1, 0.78, 0.46], mood.warm * 0.75))
+            if let noon {
+                // Around the board, seen from the viewer's seat: every shadow on it runs along.
+                let turn = simd_quatf(angle: mood.sun, axis: [0, 1, 0])
+                key.transform = mood.sun == 0 ? noon : Transform(scale: noon.scale, rotation: turn * noon.rotation, translation: turn.act(noon.translation))
+            }
         }
         let camera = access.camera()
         let jolt = mood.shake * 0.003

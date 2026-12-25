@@ -120,8 +120,6 @@ struct ChessBoard3DView: View {
             configureScene()
             scene.fit(size)
             scene.build(into: &content, snapshot: snapshot, hapticsEnabled: hapticsOn)
-            // With the models already loaded the task below can run before this; then only this call starts them.
-            scene.startEffects(reduceMotion: reduceMotion, veil: veil)
         } update: { _ in
             // Reveal first: a rematch arrives together with the intro cover, so the new board must see it.
             scene.reveal(revealed)
@@ -385,6 +383,8 @@ final class BoardScene {
     @ObservationIgnored private var isBuilt = false
     @ObservationIgnored private var templatesLoaded = false
     @ObservationIgnored private var isReady = false
+    /// Effects asked for before the board stood.
+    @ObservationIgnored private var wantedEffects: (reduceMotion: Bool, veil: EffectVeilState?)?
     @ObservationIgnored private var lastSequence: Int = -1
     @ObservationIgnored private var viewSize = CGSize(width: 393, height: 852)
     @ObservationIgnored private var lastViewer: PlayerColor?
@@ -539,6 +539,7 @@ final class BoardScene {
             onReady?()
             markSettled()
         }
+        if let wantedEffects { startEffects(reduceMotion: wantedEffects.reduceMotion, veil: wantedEffects.veil) }
     }
 
     // MARK: - Deal-In
@@ -1194,25 +1195,30 @@ final class BoardScene {
     }
 
     private func spawnPiece(_ piece: Piece, at square: Square) -> Entity {
-        let container = Entity()
+        let container = makePiece(piece.kind, piece.color, at: square)
         container.name = "pc-\(square.index)"
         container.position = Self.squarePosition(square)
-
-        let template = templates[piece.kind] ?? Self.makeFallbackTemplate(for: piece.kind)
-        let model = FlowTiming.measure(.clone) { template.clone(recursive: true) }
-        model.scale = Layout.pieceScale(for: piece.kind)
-        // Knight USDZ snout points +Z. Aim each knight symmetrically inward toward the center line
-        // ahead of its rank so paired knights converge on the same spot with a clear 3/4 profile.
-        if piece.kind == .knight {
-            model.orientation = Self.knightOrientation(for: piece.color, at: square)
-        }
-        let mat = piece.color == .white ? whitePieceMaterial : blackPieceMaterial
-        FlowTiming.measure(.tint) { Self.applyMaterial(mat, to: model) }
-        container.addChild(model)
 
         // Hit testing lives strictly on the coplanar square tiles (y = 0) so tall 3D pieces
         // never occlude taps aimed at squares behind them in the angled 3D view.
         boardRoot.addChild(container)
+        return container
+    }
+
+    /// The shape of a piece facing as it does on this square, not yet on the board.
+    private func makePiece(_ kind: PieceKind, _ color: PlayerColor, at square: Square) -> Entity {
+        let container = Entity()
+        let template = templates[kind] ?? Self.makeFallbackTemplate(for: kind)
+        let model = FlowTiming.measure(.clone) { template.clone(recursive: true) }
+        model.scale = Layout.pieceScale(for: kind)
+        // Knight USDZ snout points +Z. Aim each knight symmetrically inward toward the center line
+        // ahead of its rank so paired knights converge on the same spot with a clear 3/4 profile.
+        if kind == .knight {
+            model.orientation = Self.knightOrientation(for: color, at: square)
+        }
+        let mat = color == .white ? whitePieceMaterial : blackPieceMaterial
+        FlowTiming.measure(.tint) { Self.applyMaterial(mat, to: model) }
+        container.addChild(model)
         return container
     }
 
@@ -2023,7 +2029,13 @@ final class BoardScene {
 
     /// Once the board stands; nothing is built while effects are off.
     func startEffects(reduceMotion: Bool, veil: EffectVeilState?) {
-        guard AppFeatures.showsBoardEffects, effects == nil, isReady else { return }
+        guard AppFeatures.showsBoardEffects, effects == nil else { return }
+        guard isReady else {
+            // With the shapes in memory the task can come before the board is built; `finishInitialSync` starts them then.
+            wantedEffects = (reduceMotion, veil)
+            return
+        }
+        wantedEffects = nil
         let board = EffectBoard(access: EffectBoardAccess(
             boardRoot: boardRoot, cameraAnchor: cameraAnchor, lights: effectLights, veil: veil,
             snapshot: { [unowned self] in self.latestSnapshot ?? self.lastSnapshot },
@@ -2039,7 +2051,8 @@ final class BoardScene {
                 let now = Date()
                 return self.lifted != nil || (self.settling?.ends ?? now) > now || self.slides.values.contains { $0.ends > now }
             },
-            isAnimating: { [unowned self] in self.isAnimating }
+            isAnimating: { [unowned self] in self.isAnimating },
+            copy: { [unowned self] kind, color, square in self.makePiece(kind, color, at: square) }
         ), reduceMotion: reduceMotion)
         effects = board
         board.start()

@@ -91,9 +91,10 @@ public struct EffectTimeline: Sendable {
         for i in runs.indices {
             let run = runs[i], t = Float(now - run.start)
             // A clip can be queued a moment ahead.
-            guard t >= 0 else { continue }
             var stage = run.stage
-            if reduceMotion {
+            if t < 0 {
+                run.cue.holdBack(&canvas, &stage)
+            } else if reduceMotion {
                 let isPick = run.cue.moment == .pick, fadeIn = Fx.seg(t, 0, 0.25)
                 if isPick { canvas.fade = fadeIn }
                 run.clip.pose(&canvas, &stage, run.cue, run.clip.length)

@@ -9,11 +9,15 @@ public struct EffectVertex: Equatable, Sendable {
 struct EffectGeometry: Sendable {
     let positions: [SIMD3<Float>], normals: [SIMD3<Float>], uvs: [SIMD2<Float>], indices: [Int]
 
-    static let all: [EffectMesh: EffectGeometry] = Dictionary(uniqueKeysWithValues: EffectMesh.allCases.map { ($0, EffectGeometry($0.packed)) })
+    static let all: [EffectMesh: EffectGeometry] = Dictionary(uniqueKeysWithValues: EffectMesh.allCases.map { ($0, drawn($0) ?? EffectGeometry($0.packed)) })
     static func of(_ mesh: EffectMesh) -> EffectGeometry { all[mesh]! }
 
     /// The quad cut where the page's streak picture bends, so that its corners can carry that picture.
     static let streak = EffectGeometry(across: [0, 0.25, 0.36, 0.437, 0.5, 0.563, 0.64, 0.75, 1], along: [0, 0.1, 0.9, 1])
+
+    init(positions: [SIMD3<Float>], normals: [SIMD3<Float>], uvs: [SIMD2<Float>], indices: [Int]) {
+        (self.positions, self.normals, self.uvs, self.indices) = (positions, normals, uvs, indices)
+    }
 
     private init(across: [Float], along: [Float]) {
         uvs = along.flatMap { v in across.map { SIMD2($0, v) } }
@@ -125,35 +129,51 @@ public struct EffectSurface: Sendable {
                 }
                 result.append(light)
             case .glass:
-                // Coloured petals keep little of the pale body: on the page their glass has no white in it.
-                var body = EffectSurface(look: .glass, tint: s.color, opacity: s.wheel == nil ? alpha : alpha * 0.1)
-                body.build(batch.mesh, batch.copies, eye: canvas.eye) { p, n, _ in
-                    let g = Glass(p, n, eye: canvas.eye)
-                    return SIMD2(s.sparkle ? Fx.clamp(g.glint, 0.01, 0.99) : 0.01, ramp(g.edge))
-                }
-                result.append(body)
-                if let wheel = s.wheel {
-                    // Colour laid over a faint glass, so any number of petals stays one draw. Darker and weaker than
-                    // the page's numbers, because light that is blended and added in linear looks much stronger.
-                    var tinted = EffectSurface(look: .rainbow, tint: SIMD3(repeating: 0.72), opacity: alpha * 0.62)
-                    tinted.buildWheel(.of(batch.mesh), batch.copies, eye: canvas.eye, around: wheel, hue: s.hue,
-                                      sheet: batch.mesh == .glasspetal) { p, n, _ in
-                        ramp(0.30 + 0.62 * Glass(p, n, eye: canvas.eye).edge)
-                    }
-                    result.append(tinted)
-                }
-                guard s.rim > 0 else { continue }
-                var rim = EffectSurface(look: .rainbow, tint: .one, opacity: min(1, alpha * s.rim) * (s.wheel == nil ? 1 : 0.4), additive: true)
-                rim.build(batch.mesh, batch.copies, eye: canvas.eye) { p, n, _ in
-                    let g = Glass(p, n, eye: canvas.eye)
-                    // Eight turns fit the ramp; the middle keeps every place on the board inside it.
-                    let turns = g.edge * 0.85 + s.hue.truncatingRemainder(dividingBy: 1) + Fx.dot(p, [1.9, 2.3, 1.4])
-                    return SIMD2(Fx.clamp((turns + 3.5) / 8), ramp(g.edge))
-                }
-                result.append(rim)
+                result += glass(s.grow < 1 && batch.mesh == .cocoon ? .cocoon(upTo: s.grow) : .of(batch.mesh), batch, alpha, eye: canvas.eye)
             }
         }
         return result
+    }
+
+    /// Thin glass: a pale body and an adding rainbow edge.
+    private static func glass(_ shape: EffectGeometry, _ batch: EffectBatch, _ alpha: Float, eye: SIMD3<Float>) -> [EffectSurface] {
+        let s = batch.style, sheet = isSheet(batch.mesh)
+        // Over the shining figure inside a cocoon, added colour ends in plain white: there it is laid on.
+        let cocoon = batch.mesh == .cocoon
+        var result: [EffectSurface] = []
+        // Coloured petals keep little of the pale body: on the page their glass has no white in it.
+        var body = EffectSurface(look: .glass, tint: s.color, opacity: s.wheel == nil ? (cocoon ? alpha * 0.6 : alpha) : alpha * 0.1)
+        body.build(shape, batch.copies, eye: eye, sheet: sheet) { p, n, _ in
+            let g = Glass(p, n, eye: eye)
+            return SIMD2(s.sparkle ? Fx.clamp(g.glint, 0.01, 0.99) : 0.01, ramp(g.edge))
+        }
+        result.append(body)
+        if let wheel = s.wheel {
+            // Colour laid over a faint glass, so any number of petals stays one draw. Darker and weaker than
+            // the page's numbers, because light that is blended and added in linear looks much stronger.
+            var tinted = EffectSurface(look: .rainbow, tint: SIMD3(repeating: 0.72), opacity: alpha * 0.62)
+            tinted.buildWheel(shape, batch.copies, eye: eye, around: wheel, hue: s.hue, sheet: batch.mesh == .glasspetal) { p, n, _ in
+                ramp(0.30 + 0.62 * Glass(p, n, eye: eye).edge)
+            }
+            result.append(tinted)
+        }
+        guard s.rim > 0 else { return result }
+        var rim = EffectSurface(look: .rainbow, tint: .one, opacity: min(1, alpha * s.rim) * (s.wheel == nil ? 1 : 0.4), additive: !cocoon)
+        rim.build(shape, batch.copies, eye: eye, sheet: sheet) { p, n, _ in
+            let g = Glass(p, n, eye: eye)
+            // Eight turns fit the ramp; the middle keeps every place on the board inside it.
+            let turns = g.edge * 0.85 + s.hue.truncatingRemainder(dividingBy: 1) + Fx.dot(p, [1.9, 2.3, 1.4])
+            return SIMD2(Fx.clamp((turns + 3.5) / 8), ramp(g.edge))
+        }
+        result.append(rim)
+        return result
+    }
+
+    /// The same glass for a shape the board brings along (a chess piece), standing at the origin.
+    public static func glass(positions: [SIMD3<Float>], normals: [SIMD3<Float>], indices: [Int], style: EffectStyle, eye: SIMD3<Float>) -> [EffectSurface] {
+        let shape = EffectGeometry(positions: positions, normals: normals, uvs: positions.map { _ in .zero }, indices: indices)
+        let batch = EffectBatch(mesh: .gem, style: style, fade: 1, copies: [EffectPlace(at: .zero)])
+        return glass(shape, batch, min(1, style.alpha), eye: eye)
     }
 
     /// 0...1 down the first half of a ramp picture; the second half mirrors it.
@@ -217,10 +237,11 @@ public struct EffectSurface: Sendable {
 
     private mutating func build(_ mesh: EffectMesh, _ copies: [EffectPlace], eye: SIMD3<Float>,
                                 uv: (SIMD3<Float>, SIMD3<Float>, SIMD2<Float>) -> SIMD2<Float>) {
-        // Single sheets show their light side to the viewer from both sides.
-        let sheet = [.petal, .glasspetal, .wing, .daisy, .plum].contains(mesh)
-        build(.of(mesh), copies, eye: eye, sheet: sheet, uv: uv)
+        build(.of(mesh), copies, eye: eye, sheet: Self.isSheet(mesh), uv: uv)
     }
+
+    /// Single sheets show their light side to the viewer from both sides.
+    private static func isSheet(_ mesh: EffectMesh) -> Bool { [.petal, .glasspetal, .wing, .daisy, .plum].contains(mesh) }
 
     private mutating func build(_ g: EffectGeometry, _ copies: [EffectPlace], eye: SIMD3<Float>, sheet: Bool, frontOnly: Bool = false,
                                 uv: (SIMD3<Float>, SIMD3<Float>, SIMD2<Float>) -> SIMD2<Float>) {

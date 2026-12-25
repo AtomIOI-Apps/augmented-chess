@@ -26,13 +26,6 @@ extension EffectCanvas {
                                               rz: -0.4 * fly, size: [s, s * (1 + 0.3 * fly), s]))
     }
 
-    /// Two wings that beat; `flap` is their lift in radians.
-    mutating func butterfly(_ style: EffectStyle, _ x: Float, _ y: Float, _ z: Float, ry: Float, flap: Float, _ s: Float, tilt: Float) {
-        for side: Float in [1, -1] {
-            add(.wing, style, EffectPlace(at: [x, y, z], rx: tilt, ry: ry) * EffectPlace(at: .zero, rz: side * flap, size: [side * s, s, s]))
-        }
-    }
-
     /// Mist rolling outwards over the stone; `u` 0...1.
     mutating func mistRoll(_ x: Float, _ z: Float, _ u: Float, _ count: Int, seed: Int, radius: Float = 0.22) {
         guard u > 0, u < 1 else { return }

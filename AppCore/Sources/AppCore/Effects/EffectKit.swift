@@ -128,6 +128,8 @@ public struct EffectStyle: Hashable, Sendable {
     public var rim: Float = 1
     public var hue: Float = 0
     public var sparkle = true
+    /// Glass that grows from its foot (the cocoon): the share that is there.
+    public var grow: Float = 1
     /// Rainbow colours by direction around this point (x, z).
     public var wheel: SIMD2<Float>?
     /// Loose bits: halved in Calm, left out while move markers show.
@@ -199,6 +201,7 @@ public struct EffectCanvas: Sendable {
     public private(set) var batches: [EffectBatch] = []
     public private(set) var lights: [EffectLight] = []
     public private(set) var flyingCount = 0
+    public private(set) var figures: [EffectFigure] = []
     private var skipped = 0
 
     /// Sudden dusk (Prismatic) and warm light (Gold), 0...1; back to 0 by the end of a clip.
@@ -207,6 +210,8 @@ public struct EffectCanvas: Sendable {
     /// Camera: share of the way in, and shake 0...1.
     public var push: Float = 0
     public var shake: Float = 0
+    /// Turns the sunlight, and with it every shadow, around the board.
+    public var sun: Float = 0
     /// Fades everything drawn after it is set.
     public var fade: Float = 1
 
@@ -256,6 +261,12 @@ public struct EffectCanvas: Sendable {
                              rx: Float = 0, ry: Float = 0, rz: Float = 0) {
         if abs(s) < 1e-4 { return }
         add(mesh, style, EffectPlace(at: [x, y, z], rx: rx, ry: ry, rz: rz, size: SIMD3(repeating: s)))
+    }
+
+    public mutating func figure(_ figure: EffectFigure) {
+        var figure = figure
+        figure.alpha *= fade
+        if figure.alpha >= 0.004, figure.scale > 1e-4 { figures.append(figure) }
     }
 
     /// A picture that faces the viewer.
@@ -333,10 +344,10 @@ public struct EffectCanvas: Sendable {
 
     /// Ends one clip's turn on a shared canvas and returns the mood it asked for.
     public mutating func takeMood() -> EffectMood {
-        var mood = EffectMood(dusk: dusk, warm: warm, push: push, shake: shake)
-        if calm || reduceMotion { (mood.dusk, mood.warm) = (0, 0) }
+        var mood = EffectMood(dusk: dusk, warm: warm, push: push, shake: shake, sun: sun)
+        if calm || reduceMotion { (mood.dusk, mood.warm, mood.sun) = (0, 0, 0) }
         if reduceMotion { (mood.push, mood.shake) = (0, 0) }
-        (dusk, warm, push, shake, fade) = (0, 0, 0, 0, 1)
+        (dusk, warm, push, shake, sun, fade) = (0, 0, 0, 0, 0, 1)
         return mood
     }
 
@@ -345,11 +356,12 @@ public struct EffectCanvas: Sendable {
 
 /// Light and camera for one frame.
 public struct EffectMood: Equatable, Sendable {
-    public var dusk: Float = 0, warm: Float = 0, push: Float = 0, shake: Float = 0
-    public init(dusk: Float = 0, warm: Float = 0, push: Float = 0, shake: Float = 0) {
-        (self.dusk, self.warm, self.push, self.shake) = (dusk, warm, push, shake)
+    public var dusk: Float = 0, warm: Float = 0, push: Float = 0, shake: Float = 0, sun: Float = 0
+    public init(dusk: Float = 0, warm: Float = 0, push: Float = 0, shake: Float = 0, sun: Float = 0) {
+        (self.dusk, self.warm, self.push, self.shake, self.sun) = (dusk, warm, push, shake, sun)
     }
     public func strongest(_ o: EffectMood) -> EffectMood {
-        EffectMood(dusk: max(dusk, o.dusk), warm: max(warm, o.warm), push: max(push, o.push), shake: max(shake, o.shake))
+        EffectMood(dusk: max(dusk, o.dusk), warm: max(warm, o.warm), push: max(push, o.push), shake: max(shake, o.shake),
+                   sun: abs(sun) > abs(o.sun) ? sun : o.sun)
     }
 }

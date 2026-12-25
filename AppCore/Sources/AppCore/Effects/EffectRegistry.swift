@@ -36,6 +36,8 @@ public enum EffectRegistry {
         HeirApparentEffects.card,
         NecromancersTollEffects.card,
         VanguardSwapEffects.card,
+        RecombobulatorEffects.card,
+        DoubleTimeEffects.card,
     ]
 
     /// False when the layer draws its own sign for everything this square's plain halo stands for.
