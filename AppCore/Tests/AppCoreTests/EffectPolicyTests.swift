@@ -14,6 +14,7 @@ final class EffectPolicyTests: XCTestCase {
         func pose(_ pieces: [EffectPiece], open: Set<Square>) {}
         func restore(_ pieces: Set<PieceID>) {}
         func runClock(_ on: Bool) {}
+        func endMood() {}
     }
 
     /// A card whose clips say which one they are by their number of copies.

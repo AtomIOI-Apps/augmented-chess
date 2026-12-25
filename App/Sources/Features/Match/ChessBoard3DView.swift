@@ -987,6 +987,8 @@ final class BoardScene {
         let pieceChanged = lastThemeKey?.piece != piece
         lastThemeKey = key
         effects?.director.skip()
+        effects?.willRepaint()
+        defer { effects?.didRepaint() }
 
         if boardChanged {
             let style = BoardThemeStyle.forTheme(board)
@@ -1138,6 +1140,7 @@ final class BoardScene {
             pieceMeta.removeValue(forKey: id)
             slides.removeValue(forKey: id)
         }
+        effects?.didRepaint()
     }
 
     private func slide(_ entity: Entity, id: PieceID, to target: SIMD3<Float>) {

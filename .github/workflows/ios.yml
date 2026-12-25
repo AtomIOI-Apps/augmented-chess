@@ -1,17 +1,12 @@
 name: iOS
 
-# Fast path: every push to main → unit tests → archive → TestFlight (one job).
-# UI tests + screenshots run only on pull requests, on manual dispatch with
-# `ui_tests`, or when the pushed commit message contains "[ui]".
+# A push builds nothing, not even on main: TestFlight builds are started by hand,
+# here with `testflight` (unit tests → archive → upload, one job) or on a Mac of our own.
+# UI tests + screenshots run on pull requests and on manual dispatch with `ui_tests`.
 # Until the App Store Connect secrets exist, the ship job does an unsigned
-# Simulator build instead, so compile errors still surface on every push.
+# Simulator build instead, so compile errors still surface.
 
 on:
-  push:
-    branches: [main]
-    paths-ignore:
-      - "**.md"
-      - "docs/**"
   pull_request:
   workflow_dispatch:
     inputs:
@@ -42,9 +37,9 @@ on:
         default: false
 
 concurrency:
-  # Manual runs on different Macs may wait side by side; a push replaces a default (macos-15) one.
+  # Runs on different Macs may wait side by side.
   group: ios-${{ github.ref }}-${{ inputs.runner || 'macos-15' }}
-  cancel-in-progress: true   # newest push wins; superseded builds are cancelled
+  cancel-in-progress: true   # the newest run on the same branch and Mac type wins
 
 env:
   HOMEBREW_NO_AUTO_UPDATE: "1"
@@ -54,8 +49,8 @@ env:
 jobs:
   ship:
     name: Build → TestFlight
-    if: github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.testflight)
-    runs-on: ${{ inputs.runner || 'macos-15' }}   # pushes use macos-15; manual runs can pick a free type
+    if: github.event_name == 'workflow_dispatch' && inputs.testflight
+    runs-on: ${{ inputs.runner || 'macos-15' }}   # manual runs can pick a free type
     timeout-minutes: 40
     env:
       ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
@@ -191,9 +186,8 @@ jobs:
     name: UI tests + screenshots
     if: >-
       github.event_name == 'pull_request' ||
-      (github.event_name == 'workflow_dispatch' && inputs.ui_tests) ||
-      (github.event_name == 'push' && contains(github.event.head_commit.message, '[ui]'))
-    runs-on: ${{ inputs.runner || 'macos-15' }}   # pushes use macos-15; manual runs can pick a free type
+      (github.event_name == 'workflow_dispatch' && inputs.ui_tests)
+    runs-on: ${{ inputs.runner || 'macos-15' }}   # manual runs can pick a free type
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4

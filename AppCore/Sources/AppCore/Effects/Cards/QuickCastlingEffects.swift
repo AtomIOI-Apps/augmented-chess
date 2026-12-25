@@ -18,6 +18,9 @@ enum QuickCastlingEffects {
         return (king, rook, kingTo, rookTo)
     }
 
+    /// Near white like the page's thread, which mirrors surroundings that the app does not have.
+    private static let threadLook = EffectStyle.solid([0.96, 0.98, 1], metal: 0.25, rough: 0.3, emissive: [1.5, 1.6, 1.7])
+
     private static let pick = EffectClip(length: 0.8) { k, stage, _, t in
         guard let i = stage.ownIndices(.king).first else { return }
         let king = stage.pieces[i], near = stage.near, u = Fx.out(Fx.seg(t, 0.02, 0.34)), rooks = stage.ownIndices(.rook)
@@ -30,7 +33,7 @@ enum QuickCastlingEffects {
                 let z = 0.045 + loose * 0.03 * Fx.sine(v * 11 + t * 9)
                 return [Fx.lerp(king.x, rook.x, v), y, Fx.lerp(king.z, rook.z, v) + z * near]
             }
-            k.tube(FxLook.silver, from: 0, to: u, steps: 22, radius: { _ in 0.0042 }, path: thread)
+            k.tube(threadLook, from: 0, to: u, steps: 22, radius: { _ in 0.0042 }, path: thread)
             k.ribbon(SilverLook.shine(0.8 * Fx.win(t, 0.02, 0.72, 0.1, 0.2), add: 0.3), from: max(0, u - 0.5), to: u, steps: 14, width: { _ in 0.030 }, path: thread)
             let head = thread(u), middle = thread(0.5)
             if u < 1 { k.halo(SilverLook.tint, 0.9, head.x, head.y, head.z, 0.12, add: 0.4) }

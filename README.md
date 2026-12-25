@@ -47,18 +47,17 @@ swift test --package-path AppCore       # match controller, bots, ratings, store
 - **App target:** compiles only in CI, or on a Mac after `xcodegen generate`.
 - **Launch arguments:** `-demo` loads sample profile and history data; `-startTab <play|augments|history|profile>` opens a tab. For UI tests: `-uiTestMatch`, `-uiTestDraft`, `-uiTestMate`, `-uiTestFlight` (plays the flight, which automated launches skip) and `-flowTiming` (timing report). `-fxGallery` steps through pictures of every augment animation (`-fxGallery 2/3` shows one share) and `-fxFreeze <card>:<moment>:<seconds>` shows one; `EffectGalleryUITests` photographs them all.
 - **Feature switches:** unfinished features hide behind `App/Sources/AppFeatures.swift`. `augmentDrafts`, `onlineDuel` and `boardEffects` are on.
-- **Workflow:** develop on a feature branch. Logic goes into ChessCore/AppCore with tests (they run on Linux); views stay thin, because only CI compiles the app. Run the UI-test job on the branch by manual dispatch, review the screenshots, then merge to `main` to ship.
+- **Workflow:** develop on a feature branch. Logic goes into ChessCore/AppCore with tests (they run on Linux); views stay thin, because only CI compiles the app. Run the UI-test job on the branch by manual dispatch, review the screenshots, then merge to `main`. A merge ships nothing by itself; start the TestFlight build by hand.
 
 ## CI → TestFlight
 | Trigger | What runs |
 |---|---|
-| Push to `main` | Package tests → archive → TestFlight upload. Doc-only pushes don't build. |
+| Push to any branch, `main` included | Nothing. |
 | Pull request | UI tests + screenshots (artifact `screenshots`). No upload. |
 | Manual dispatch on a branch (`ui_tests=true`, `testflight=false`) | Same as a pull request; the usual way to check a feature branch. |
-| `[ui]` in a commit message on `main` | UI tests + screenshots too. |
-| Manual dispatch | Choose `testflight` and/or `ui_tests`. |
+| Manual dispatch with `testflight=true` | Package tests → archive → TestFlight upload. |
 
-- A push to any other branch runs nothing on its own. Dispatch the workflow on that branch (or open a pull request) to get builds and screenshots.
+- TestFlight builds normally come from our own Mac; the workflow is the fallback. Dispatch it on a branch (or open a pull request) to get builds and screenshots.
 - Screenshots: the `screenshots` artifact holds the xcresult images plus `manifest.json`, which maps file names to screenshot names.
 - Runner: `macos-15` by default; a manual dispatch can pick another. The default UI run leaves out the online and effect-gallery tests; name them in `only_testing`.
 - **Signing:** the App Store Connect API key comes from secrets (`ASC_KEY_ID`, `ASC_ISSUER_ID`, and `ASC_KEY_P8` or `ASC_KEY_P8_BASE64`). CI registers the bundle ID and reads the Team ID from Apple. `APPLE_TEAM_ID` is optional. Without credentials, CI runs an unsigned compile check instead of uploading.
