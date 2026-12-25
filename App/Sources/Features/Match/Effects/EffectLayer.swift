@@ -14,6 +14,8 @@ final class EffectLayer {
     }
 
     let root = Entity()
+    /// The board's dusk, for meshes made while it lasts.
+    var dim: EnvironmentLightingConfigurationComponent?
     private var slots: [Slot] = []
     private var lamps: [PointLight] = []
     private var textures: [String: TextureResource] = [:]
@@ -83,6 +85,7 @@ final class EffectLayer {
             ])
             slot.entity.model?.materials = [material(for: surface)]
             slot.entity.components.set(DynamicLightShadowComponent(castsShadow: surface.castsShadow))
+            if let dim { slot.entity.components.set(dim) }
             slot.entity.isEnabled = true
         }
         for slot in slots.dropFirst(surfaces.count) where slot.entity.isEnabled { slot.entity.isEnabled = false }
