@@ -212,6 +212,10 @@ final class BoardScene {
         static let badgeSize: Float = 0.064
         /// Beside the piece's head, short of the head of the piece next to it.
         static let badgeOffset: Float = 0.046
+        /// The turns until a shield is back stand on the foot of their piece, in the near outer corner of its square.
+        static let countSize: Float = 0.058
+        static let countOffset: SIMD3<Float> = [0.022, -0.026, 0.05]
+        static let countY: Float = 0.03
 
         static func badgeY(above kind: PieceKind) -> Float {
             switch kind {
@@ -1358,7 +1362,8 @@ final class BoardScene {
             if mark == .crown, effects != nil { continue }
             shown.insert(piece.id)
             let lift = snapshot.selected == view.square && dealAllowed ? Anim.selectLift : 0
-            let height = Layout.badgeY(above: piece.kind) + lift
+            let counts = if case .shieldTurns = mark { true } else { false }
+            let height = (counts ? Layout.countY : Layout.badgeY(above: piece.kind)) + lift
             // Pieces lean outward in the picture; a badge on the outer side stays off the piece.
             let onLeft = (view.square.file < 4) == (snapshot.viewer == .white)
             if let badge = badges[piece.id], badge.mark == mark, badge.onLeft == onLeft, badge.entity.parent === holder {
@@ -1369,7 +1374,8 @@ final class BoardScene {
                 continue
             }
             badges[piece.id]?.entity.removeFromParent()
-            let entity = ModelEntity(mesh: onLeft ? Self.leftBadgeMesh : Self.rightBadgeMesh, materials: [cardMarkMaterial(mark)])
+            let mesh = counts ? (onLeft ? Self.leftCountMesh : Self.rightCountMesh) : (onLeft ? Self.leftBadgeMesh : Self.rightBadgeMesh)
+            let entity = ModelEntity(mesh: mesh, materials: [cardMarkMaterial(mark)])
             entity.name = Self.badgeName
             entity.position = [0, height, 0]
             entity.components.set(BillboardComponent())
@@ -1384,18 +1390,20 @@ final class BoardScene {
 
     private static let badgeName = "badge"
 
-    private static let leftBadgeMesh = badgeMesh(x: -Layout.badgeOffset)
-    private static let rightBadgeMesh = badgeMesh(x: Layout.badgeOffset)
+    private static let leftBadgeMesh = badgeMesh([-Layout.badgeOffset, 0, 0], size: Layout.badgeSize)
+    private static let rightBadgeMesh = badgeMesh([Layout.badgeOffset, 0, 0], size: Layout.badgeSize)
+    private static let leftCountMesh = badgeMesh(Layout.countOffset * [-1, 1, 1], size: Layout.countSize)
+    private static let rightCountMesh = badgeMesh(Layout.countOffset, size: Layout.countSize)
 
     /// Off centre: turned to the camera about the piece's own axis, it always stands beside the piece.
-    private static func badgeMesh(x: Float) -> MeshResource {
-        let half = Layout.badgeSize / 2
+    private static func badgeMesh(_ at: SIMD3<Float>, size: Float) -> MeshResource {
+        let half = size / 2, x = at.x, y = at.y, z = at.z
         var plane = MeshDescriptor(name: badgeName)
-        plane.positions = MeshBuffers.Positions([[x - half, -half, 0], [x + half, -half, 0], [x + half, half, 0], [x - half, half, 0]])
+        plane.positions = MeshBuffers.Positions([[x - half, y - half, z], [x + half, y - half, z], [x + half, y + half, z], [x - half, y + half, z]])
         plane.normals = MeshBuffers.Normals([SIMD3<Float>](repeating: [0, 0, 1], count: 4))
         plane.textureCoordinates = MeshBuffers.TextureCoordinates([[0, 0], [1, 0], [1, 1], [0, 1]])
         plane.primitives = .triangles([0, 1, 2, 0, 2, 3])
-        return (try? MeshResource.generate(from: [plane])) ?? .generatePlane(width: Layout.badgeSize, height: Layout.badgeSize)
+        return (try? MeshResource.generate(from: [plane])) ?? .generatePlane(width: size, height: size)
     }
 
     private func cardMarkEntity(_ key: PlacedMark) -> ModelEntity {

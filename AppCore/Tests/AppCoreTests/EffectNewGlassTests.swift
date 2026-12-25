@@ -194,6 +194,49 @@ final class EffectNewGlassTests: XCTestCase {
         XCTAssertEqual(height(t), 1)
     }
 
+    /// The match that is filmed: the pick, a Bishop hit on g5, and its glass back after six turns.
+    func testTheWholeMatch() throws {
+        let c = MatchController(setup: try XCTUnwrap(MatchSetup.uiTestCards("glass")), settings: GameSettings()), t = Table(c, viewer: .white)
+        t.start()
+        try c.pickForTest(GlassCannon.id)
+        t.place()
+        t.update()
+        t.director.settled(moving: false)
+        t.run(8)
+        XCTAssertEqual(armour(t), 4)
+        let moves = [["d2", "d4"], ["c1", "g5"], ["g5", "e3"], ["a2", "a3"], ["b2", "b3"], ["c2", "c3"], ["f2", "f3"], ["g2", "g3"]]
+        // The bot may take Glass Cannon in the second draft.
+        func theirs() -> Int {
+            Square.all.filter { sq in c.state.position[sq].map { $0.color == .black && c.state.status(of: $0.id).tags[GlassCannon.glassTag] != nil } ?? false }.count
+        }
+        for (turn, move) in moves.enumerated() {
+            if turn == 7 {
+                // The next draft: the other card changes pieces in armour, one of them still growing it back.
+                try c.pickForTest(RecombobulatorEffects.id)
+                t.update()
+                t.place()
+                t.director.settled(moving: false)
+                t.run(8)
+                XCTAssertEqual(armour(t), 4 + theirs(), "after the Recombobulator")
+                XCTAssertEqual(height(t), 0.851, accuracy: 1e-4)
+                let at = t.xz("e3"), kind = try XCTUnwrap(c.state.position[.named("e3")]).kind
+                XCTAssertTrue(t.places(GlassArmour(kind).mesh).contains { abs($0.x - at.x) + abs($0.z - at.y) < 0.01 })
+            }
+            XCTAssertNil(c.projection.draft, "turn \(turn)")
+            tapMove(c, move[0], move[1])
+            t.show()
+            t.run(1)
+            let request = try XCTUnwrap(c.botSearchRequest(), "turn \(turn)")
+            XCTAssertTrue(c.applyBotAction(try XCTUnwrap(MatchController.searchBotAction(request)), for: request))
+            XCTAssertEqual(c.animationBatch.events.last?.shieldAbsorbed == true, turn == 1, "only h6xg5 is absorbed")
+            t.show()
+            t.run(1)
+            XCTAssertEqual(armour(t), (turn == 1 ? 3 : 4) + theirs(), "turn \(turn)")
+            XCTAssertEqual(height(t), turn < 2 || turn == 7 ? 1 : (Float(turn - 1) / 6 * 20).rounded() / 20 + 0.001, accuracy: 1e-4, "turn \(turn)")
+        }
+        XCTAssertEqual(rings(t), 4 + theirs())
+    }
+
     /// Mist belongs to a Knight's hooves and goes when the Knights do. The Recombobulator changes armoured pieces:
     /// their glass is gone inside the cocoon and comes back in the new shape, on the pieces the engine names.
     func testWithOtherCards() throws {
@@ -205,8 +248,8 @@ final class EffectNewGlassTests: XCTestCase {
             let bishop = try XCTUnwrap(t.id(sq("c1"))), at = t.xz(sq("c1"))
             var rng = DeterministicRNG(seed: 3)
             Recombobulator().onAcquire(owner: owner, state: &t.c.state, rng: &rng)
-            t.place()
             t.update()
+            t.place()
             let kind = try XCTUnwrap(t.c.state.position[.named(sq("c1"))]).kind
             XCTAssertNotEqual(kind, .bishop, name)
             XCTAssertEqual(t.id(sq("c1")), bishop, "\(name): the same piece in a new shape")

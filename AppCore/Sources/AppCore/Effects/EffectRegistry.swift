@@ -50,8 +50,12 @@ public enum EffectRegistry {
     public static func gallery(part: String?) -> [EffectFreeze] {
         let numbers = (part ?? "").split(separator: "/").compactMap { Int($0) }
         guard numbers.count == 2, numbers[1] > 0, (1...numbers[1]).contains(numbers[0]) else { return gallery }
-        let ids = Set(list.indices.filter { $0 * numbers[1] / list.count == numbers[0] - 1 }.map { list[$0].id })
-        return gallery.filter { ids.contains($0.card) }
+        // Whole cards, in order; a card belongs to the part its middle picture falls into.
+        let all = gallery
+        return list.flatMap { card -> [EffectFreeze] in
+            let own = all.filter { $0.card == card.id }, first = all.firstIndex { $0.card == card.id } ?? 0
+            return (2 * first + own.count) * numbers[1] / (2 * all.count) == numbers[0] - 1 ? own : []
+        }
     }
 
     /// Every gallery picture, in order.

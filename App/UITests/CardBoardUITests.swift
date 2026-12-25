@@ -342,6 +342,37 @@ final class CardBoardUITests: XCTestCase {
         }
     }
 
+    /// A normal match at its own speed: the pick, a hit on the armoured Bishop, and the glass growing back.
+    func testGlassArmour() {
+        open("glass", waits: false)
+        func pick(_ name: String) {
+            let card = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'draftCard' AND label CONTAINS[c] %@", name)).firstMatch
+            XCTAssertTrue(card.waitForExistence(timeout: 20), "\(name) is offered")
+            pause(2)
+            card.tap()
+            waitFor("draftOverlay", "exists == false")
+            pause(6)
+            assertPlaced()
+        }
+        pick("Glass Cannon")
+        shot("74-glass-armour")
+        let moves = [("d2", "d4"), ("c1", "g5"), ("g5", "e3"), ("a2", "a3"), ("b2", "b3"), ("c2", "c3"), ("f2", "f3"), ("g2", "g3")]
+        for (i, move) in moves.enumerated() {
+            if i == 7 {
+                pick("Recombobulator")
+                shot("74-glass-rebuilt")
+            }
+            tap(move.0, move.1)
+            // The turn that ends with a draft shows no pill.
+            if i == 6 { waitFor("draftOverlay", "exists == true") } else { waitForReply(turn: i + 2) }
+            pause(1)
+            if i >= 1 { shot("74-glass-\(i - 1)") }
+        }
+        assertPlaced()
+        switchBoard()
+        shot("74-glass-2d")
+    }
+
     // MARK: Room for everything
 
     func testFullHUD() {
