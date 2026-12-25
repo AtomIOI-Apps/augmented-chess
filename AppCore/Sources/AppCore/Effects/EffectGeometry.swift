@@ -121,9 +121,11 @@ public struct EffectSurface: Sendable {
     /// Thin glass: a pale body and an adding rainbow edge.
     private static func glass(_ shape: EffectGeometry, _ batch: EffectBatch, _ alpha: Float, eye: SIMD3<Float>) -> [EffectSurface] {
         let s = batch.style, sheet = isSheet(batch.mesh)
+        // Over the shining figure inside a cocoon, added colour ends in plain white: there it is laid on.
+        let cocoon = batch.mesh == .cocoon
         var result: [EffectSurface] = []
         // Coloured petals keep little of the pale body: on the page their glass has no white in it.
-        var body = EffectSurface(look: .glass, tint: s.color, opacity: s.wheel == nil ? alpha : alpha * 0.1)
+        var body = EffectSurface(look: .glass, tint: s.color, opacity: s.wheel == nil ? (cocoon ? alpha * 0.6 : alpha) : alpha * 0.1)
         body.build(shape, batch.copies, eye: eye, sheet: sheet) { p, n, _ in
             let g = Glass(p, n, eye: eye)
             return SIMD2(s.sparkle ? Fx.clamp(g.glint, 0.01, 0.99) : 0.01, ramp(g.edge))
@@ -139,7 +141,7 @@ public struct EffectSurface: Sendable {
             result.append(tinted)
         }
         guard s.rim > 0 else { return result }
-        var rim = EffectSurface(look: .rainbow, tint: .one, opacity: min(1, alpha * s.rim) * (s.wheel == nil ? 1 : 0.4), additive: true)
+        var rim = EffectSurface(look: .rainbow, tint: .one, opacity: min(1, alpha * s.rim) * (s.wheel == nil ? 1 : 0.4), additive: !cocoon)
         rim.build(shape, batch.copies, eye: eye, sheet: sheet) { p, n, _ in
             let g = Glass(p, n, eye: eye)
             // Eight turns fit the ramp; the middle keeps every place on the board inside it.
