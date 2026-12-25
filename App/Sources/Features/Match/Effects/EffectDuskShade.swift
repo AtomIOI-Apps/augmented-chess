@@ -29,6 +29,11 @@ final class EffectDuskShade {
         walk(root, except: except)
     }
 
+    /// Shades one entity that was just painted, without walking the rest of the board.
+    func paint(_ entity: Entity) {
+        if dusk > 0 { walk(entity, except: nil) }
+    }
+
     /// Every material back as it was, also on pieces that are off the board by now.
     func lift() {
         for (place, held) in shaded {
@@ -47,7 +52,7 @@ final class EffectDuskShade {
         simd_reduce_max(simd_abs(rgb(material.baseColor.tint) - held.tint)) < 0.004
     }
 
-    private func walk(_ entity: Entity, except: Entity) {
+    private func walk(_ entity: Entity, except: Entity?) {
         guard entity !== except else { return }
         if var model = entity.components[ModelComponent.self] {
             var changed = false

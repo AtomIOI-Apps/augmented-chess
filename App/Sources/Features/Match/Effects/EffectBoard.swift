@@ -51,8 +51,6 @@ final class EffectBoard: EffectHost {
     private var openTiles: Set<Square> = []
     private var shownMood = EffectMood()
     private let shade = EffectDuskShade()
-    /// Meshes or materials may have come since the dusk was last handed out.
-    private var newcomers = false
     private var frames: (any Cancellable)?
     private var watches: [AnyCancellable] = []
     private static let halfTurn = simd_quatf(angle: .pi, axis: [0, 1, 0])
@@ -85,7 +83,6 @@ final class EffectBoard: EffectHost {
             if let piece = view.piece { known[piece.id] = piece }
         }
         director.frozen = snapshot.moment
-        newcomers = shade.dusk > 0
         readLevel()
         director.update(match: snapshot.matchID, lasting: snapshot.lastingID, batch: snapshot.batch,
                         projection: snapshot.projection, held: snapshot.effectsHeld)
@@ -161,13 +158,17 @@ final class EffectBoard: EffectHost {
             var material = access.material(piece.color)
             material.emissiveColor = .init(color: EffectLayer.color(piece.glowColor), texture: nil)
             material.emissiveIntensity = piece.glow * 0.8
-            access.paint(entity, material)
+            paint(entity, material)
             glowing.insert(piece.id)
-            newcomers = shade.dusk > 0
         } else if glowing.remove(piece.id) != nil {
-            access.paint(entity, access.material(piece.color))
-            newcomers = shade.dusk > 0
+            paint(entity, access.material(piece.color))
         }
+    }
+
+    /// A material of the board's own on one piece, shaded at once if it is dusk.
+    private func paint(_ entity: Entity, _ material: PhysicallyBasedMaterial) {
+        access.paint(entity, material)
+        shade.paint(entity)
     }
 
     func restore(_ pieces: Set<PieceID>) {
@@ -179,10 +180,7 @@ final class EffectBoard: EffectHost {
             guard let entity = entities[id] else { continue }
             entity.isEnabled = true
             entity.components.remove(OpacityComponent.self)
-            if glowed, let color = known[id]?.color {
-                access.paint(entity, access.material(color))
-                newcomers = shade.dusk > 0
-            }
+            if glowed, let color = known[id]?.color { paint(entity, access.material(color)) }
             // The square it stands on now; the board may be about to move it from there.
             entity.transform = Transform(translation: [Self.centre(entity.position.x), 0, Self.centre(entity.position.z)])
         }
@@ -199,8 +197,7 @@ final class EffectBoard: EffectHost {
             shownMood = mood
             set(mood)
         }
-        if Self.step(mood.dusk) != shade.dusk || newcomers {
-            newcomers = false
+        if Self.step(mood.dusk) != shade.dusk {
             shadeBoard(Self.step(mood.dusk))
         }
         layer.draw(canvas)
@@ -217,7 +214,6 @@ final class EffectBoard: EffectHost {
 
     /// Lamps, camera, veil and materials as with no effect, at once: no frame may follow.
     func endMood() {
-        newcomers = false
         guard shownMood != EffectMood() || shade.dusk > 0 else { return }
         shownMood = EffectMood()
         set(shownMood)

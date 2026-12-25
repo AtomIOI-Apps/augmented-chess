@@ -1064,6 +1064,7 @@ final class BoardScene {
             pieces.removeValue(forKey: id)
             pieceMeta.removeValue(forKey: id)
         }
+        effects?.didRepaint()
     }
 
     private func spawnPiece(_ piece: Piece, at square: Square) -> Entity {
