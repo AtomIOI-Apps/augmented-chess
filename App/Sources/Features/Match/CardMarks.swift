@@ -29,8 +29,8 @@ struct CardMarkView: View {
         switch mark {
         case .crack:
             ZStack {
-                CrackShape().stroke(Color.white.opacity(0.45), style: line(0.055)).offset(y: side * 0.014)
-                CrackShape().stroke(Color.black.opacity(0.60), style: line(0.028))
+                CrackShape().stroke(Color.white.opacity(0.55), style: line(0.075)).offset(y: side * 0.018)
+                CrackShape().stroke(Color.black.opacity(0.72), style: line(0.040))
             }
             .frame(width: side, height: side)
         case .swap(let partner):
@@ -51,17 +51,17 @@ struct CardMarkView: View {
             .frame(width: side, height: side)
         case .crown:
             Image(systemName: "crown.fill")
-                .font(.system(size: side * 0.46, weight: .bold))
+                .font(.system(size: side * 0.60, weight: .bold))
                 .foregroundStyle(Palette.goldLight)
                 .frame(width: side, height: side)
                 .background(Circle().fill(Palette.ink))
         case .shieldTurns(let turns):
             Image(systemName: "shield.fill")
-                .font(.system(size: side * 0.86))
+                .font(.system(size: side * 0.92))
                 .foregroundStyle(Palette.ink)
                 .overlay(
                     Text("\(turns)")
-                        .font(.system(size: side * 0.48, weight: .bold).monospacedDigit())
+                        .font(.system(size: side * 0.58, weight: .bold).monospacedDigit())
                         .foregroundStyle(Color.white)
                 )
                 .frame(width: side, height: side)
@@ -73,14 +73,18 @@ struct CardMarkView: View {
     }
 }
 
-/// Runs to the edges of the square, so it shows around a standing piece.
+/// Most of it lies in the corners and along the edges, where it shows around a standing piece.
 struct CrackShape: Shape {
     private static let lines: [[(CGFloat, CGFloat)]] = [
         [(0.02, 0.30), (0.18, 0.36), (0.26, 0.28), (0.42, 0.44), (0.60, 0.40), (0.72, 0.56), (0.98, 0.62)],
         [(0.42, 0.44), (0.36, 0.62), (0.46, 0.76), (0.40, 0.98)],
         [(0.60, 0.40), (0.66, 0.22), (0.58, 0.02)],
         [(0.72, 0.56), (0.82, 0.74), (0.78, 0.97)],
-        [(0.18, 0.36), (0.10, 0.55), (0.16, 0.72)],
+        [(0.18, 0.36), (0.10, 0.55), (0.16, 0.72), (0.06, 0.84), (0.14, 0.98)],
+        [(0.40, 0.98), (0.27, 0.90), (0.16, 0.72)],
+        [(0.78, 0.97), (0.90, 0.86), (0.86, 0.73), (0.98, 0.62)],
+        [(0.26, 0.28), (0.14, 0.16), (0.20, 0.02)],
+        [(0.72, 0.56), (0.88, 0.38), (0.82, 0.18), (0.98, 0.08)],
     ]
 
     func path(in rect: CGRect) -> Path {

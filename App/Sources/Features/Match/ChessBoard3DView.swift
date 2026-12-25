@@ -209,7 +209,9 @@ final class BoardScene {
         static let ringBarThickness: Float = 0.010
         static let haloDiameter: Float = 0.095
         static let crackY: Float = 0.0011
-        static let badgeSize: Float = 0.042
+        static let badgeSize: Float = 0.064
+        /// To the right of the piece's head, short of the head of the piece next to it.
+        static let badgeOffset: Float = 0.046
 
         static func badgeY(above kind: PieceKind) -> Float {
             switch kind {
@@ -1347,8 +1349,7 @@ final class BoardScene {
                 continue
             }
             badges[piece.id]?.entity.removeFromParent()
-            let entity = ModelEntity(mesh: .generatePlane(width: Layout.badgeSize, height: Layout.badgeSize),
-                                     materials: [cardMarkMaterial(mark)])
+            let entity = ModelEntity(mesh: Self.badgeMesh, materials: [cardMarkMaterial(mark)])
             entity.name = Self.badgeName
             entity.position = [0, height, 0]
             entity.components.set(BillboardComponent())
@@ -1363,12 +1364,23 @@ final class BoardScene {
 
     private static let badgeName = "badge"
 
+    /// Off centre: turned to the camera about the piece's own axis, it always stands to the right of the piece.
+    private static let badgeMesh: MeshResource = {
+        let half = Layout.badgeSize / 2, x = Layout.badgeOffset
+        var plane = MeshDescriptor(name: badgeName)
+        plane.positions = MeshBuffers.Positions([[x - half, -half, 0], [x + half, -half, 0], [x + half, half, 0], [x - half, half, 0]])
+        plane.normals = MeshBuffers.Normals([SIMD3<Float>](repeating: [0, 0, 1], count: 4))
+        plane.textureCoordinates = MeshBuffers.TextureCoordinates([[0, 0], [1, 0], [1, 1], [0, 1]])
+        plane.primitives = .triangles([0, 1, 2, 0, 2, 3])
+        return (try? MeshResource.generate(from: [plane])) ?? .generatePlane(width: Layout.badgeSize, height: Layout.badgeSize)
+    }()
+
     private func cardMarkEntity(_ key: PlacedMark) -> ModelEntity {
         let material = cardMarkMaterial(key.mark)
         var position = Self.squarePosition(Square(index: key.square))
         position.y = key.mark == .crack ? Layout.crackY : Layout.markerY
-        let entity = ModelEntity(mesh: .generatePlane(width: Layout.overlaySize, depth: Layout.overlaySize),
-                                 materials: [material])
+        let side = key.mark == .crack ? Layout.squareSize : Layout.overlaySize
+        let entity = ModelEntity(mesh: .generatePlane(width: side, depth: side), materials: [material])
         entity.position = position
         return entity
     }
