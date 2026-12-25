@@ -19,30 +19,6 @@ public struct PendingPromotion: Equatable, Sendable {
     }
 }
 
-/// The two-Pawn input mode (Twin Step). Nothing moves on the board until the second step commits.
-public struct TwinStepInput: Equatable, Sendable {
-    /// The chosen first step, or nil while the player is still picking it.
-    public internal(set) var first: Move?
-    /// Every legal pair on the board the mode was opened on.
-    let pairs: [MultiMove]
-
-    /// Moves of the Pawn on `square` that can be the next step.
-    func steps(from square: Square) -> [Move] {
-        var out: [Move] = []
-        for pair in pairs where pair.steps.count == 2 {
-            let move: Move
-            if let first {
-                guard pair.steps[0] == first else { continue }
-                move = pair.steps[1]
-            } else {
-                move = pair.steps[0]
-            }
-            if move.from == square, !out.contains(move) { out.append(move) }
-        }
-        return out
-    }
-}
-
 /// A result that did not come from the rules engine (resignation, agreed draw).
 public struct ManualOutcome: Equatable, Sendable {
     public let winner: PlayerColor?
@@ -97,17 +73,32 @@ public final class MatchController {
     // MARK: Engine state
 
     /// Settable inside the module so tests can hand a match its augments.
-    public internal(set) var state: MatchState
+    public internal(set) var state: MatchState {
+        didSet {
+            doubleTimeCache = nil
+            swapCache = nil
+        }
+    }
     public internal(set) var projection: MatchProjection
 
     // MARK: Input state
 
-    public private(set) var selectedSquare: Square?
+    public internal(set) var selectedSquare: Square?
     public private(set) var moveHints: [MoveHint] = []
     public private(set) var pendingPromotion: PendingPromotion?
-    public private(set) var pendingConfirmMove: MoveHint?
-    /// Non-nil while the two-Pawn mode is on.
-    public private(set) var twinStep: TwinStepInput?
+    public internal(set) var pendingConfirmMove: MoveHint?
+
+    // Card input (see MatchController+Cards.swift).
+
+    /// Twin Step's pairs while that mode is on.
+    var twinStepPairs: [MultiMove]?
+    /// The previewed first step of either two-step mode.
+    var previewedStep: StepEvent?
+    /// The legal swaps while the swap mode is on.
+    var swapMoves: [AbilityActivation]?
+    /// Listed once per state: listing on every view update costs too much.
+    @ObservationIgnored var doubleTimeCache: [MultiMove]?
+    @ObservationIgnored var swapCache: [AbilityActivation]?
 
     // MARK: Animation
 
@@ -116,7 +107,7 @@ public final class MatchController {
     public internal(set) var lastActionMover: PlayerColor?
     public internal(set) var lastGivesCheck = false
     /// Counts taps that tried to move the selected piece somewhere it can't go (drives the "nope" sound).
-    public private(set) var rejectedTaps = 0
+    public internal(set) var rejectedTaps = 0
 
     // MARK: Flow
 
@@ -313,44 +304,6 @@ public final class MatchController {
         refreshProjection()
     }
 
-    // MARK: - Twin Step
-
-    /// The human to move holds an unspent Twin Step and has at least one legal pair.
-    public var twinStepAvailable: Bool {
-        isHumanTurn
-            && !engine.optionalMultiMoves(state, for: state.sideToMove, source: TwinStep.id, limit: 1).isEmpty
-    }
-
-    public func beginTwinStep() {
-        guard isHumanTurn, twinStep == nil else { return }
-        let pairs = engine.optionalMultiMoves(state, for: state.sideToMove, source: TwinStep.id)
-        guard !pairs.isEmpty else { return }
-        deselect()
-        twinStep = TwinStepInput(pairs: pairs)
-    }
-
-    public func cancelTwinStep() {
-        guard twinStep != nil else { return }
-        clearSelection()
-    }
-
-    private func twinStepHints(from square: Square) -> [MoveHint] {
-        guard let input = twinStep else { return [] }
-        let mover = state.sideToMove
-        return input.steps(from: square).map { move in
-            // The first tap's action is only a carrier for the step; `stage` never commits it.
-            let action: Action = input.first.map {
-                .multiMove(MultiMove(source: TwinStep.id, steps: [$0, move]))
-            } ?? .move(move)
-            // The second step may enter the square the first Pawn is still drawn on.
-            let isCapture = move.flag == .enPassant
-                || state.position[move.to].map { $0.color != mover } ?? false
-            return MoveHint(
-                action: action, to: move.to, origin: move.origin, isCapture: isCapture,
-                capturesKing: engine.capturesKing(move, in: state), promotion: move.promotion)
-        }
-    }
-
     // MARK: - Board input
 
     public func tapSquare(_ square: Square) {
@@ -364,6 +317,9 @@ public final class MatchController {
             pendingConfirmMove = nil
         }
 
+        if let swapInput { return tapInSwap(square, swapInput) }
+
+        let input = twoStep
         if let from = selectedSquare {
             let targets = moveHints.filter { $0.to == square }
             if !targets.isEmpty {
@@ -371,25 +327,34 @@ public final class MatchController {
                 return
             }
             if square == from {
-                deselect()
+                // Tapping the previewed piece a second time takes its step back.
+                if input?.source == DoubleTime.id, input?.firstStep?.landedOn == square {
+                    takeBackFirstStep()
+                } else {
+                    deselect()
+                }
                 return
             }
         }
 
-        // Tapping the first Pawn again takes its step back (a highlighted target wins above).
-        if let first = twinStep?.first, first.from == square {
-            deselect()
-            twinStep?.first = nil
+        // Once a step is previewed (always with Twin Step) only the pairs say what may move, and
+        // from where: the previewed piece may stand on a square the board still shows empty.
+        let byPairs = input.map { $0.source == TwinStep.id || $0.firstStep != nil } ?? false
+        let isMine = state.position[square]?.color == state.sideToMove
+        let hints = byPairs ? input.map { twoStepHints(from: square, in: $0) } ?? []
+            : isMine ? engine.moveHints(state, from: square) : []
+
+        // Tapping the first piece again takes its step back (a highlighted target wins above).
+        if hints.isEmpty, let input, let step = input.firstStep,
+           step.move.from == square || (input.source == DoubleTime.id && step.landedOn == square) {
+            takeBackFirstStep()
             return
         }
 
-        if let piece = state.position[square], piece.color == state.sideToMove {
-            let hints = twinStep == nil ? engine.moveHints(state, from: square) : twinStepHints(from: square)
-            if twinStep == nil || !hints.isEmpty {
-                selectedSquare = square
-                moveHints = hints
-                return
-            }
+        if byPairs ? !hints.isEmpty : isMine {
+            selectedSquare = square
+            moveHints = hints
+            return
         }
         if selectedSquare != nil { rejectedTaps += 1 }
         deselect()
@@ -625,11 +590,12 @@ public final class MatchController {
         }
     }
 
-    /// Either plays the move or parks it until the player confirms.
-    private func stage(_ hint: MoveHint) {
-        if twinStep != nil, case .move(let first) = hint.action {
-            deselect()
-            twinStep?.first = first
+    /// Previews a first step, plays the move, or parks it until the player confirms. In the
+    /// Double Time mode a move that starts no pair (a King capture among them) is a normal move.
+    func stage(_ hint: MoveHint) {
+        if let input = twoStep, input.firstStep == nil, case .move(let move) = hint.action,
+           input.source == TwinStep.id || input.startsPair(move) {
+            preview(move)
         } else if settings.confirmMoves {
             pendingConfirmMove = hint
         } else {
@@ -637,7 +603,7 @@ public final class MatchController {
         }
     }
 
-    private func commitHuman(_ action: Action) {
+    func commitHuman(_ action: Action) {
         if remote != nil { return submit(action) }
         let mover = activeHumanColor
         guard apply(action, by: mover, elapsedMs: turnElapsedMs) else {
@@ -672,13 +638,16 @@ public final class MatchController {
         return true
     }
 
-    /// Drops all pending input, the two-Pawn mode included.
+    /// Drops all pending input, the card modes included. The Double Time mode follows from the
+    /// state, so it is open again as soon as the turn can be played.
     func clearSelection() {
-        twinStep = nil
+        twinStepPairs = nil
+        swapMoves = nil
+        previewedStep = nil
         deselect()
     }
 
-    private func deselect() {
+    func deselect() {
         selectedSquare = nil
         moveHints = []
         pendingPromotion = nil
@@ -688,6 +657,34 @@ public final class MatchController {
     func refreshProjection() {
         // A hot-seat draft must show the offers of whoever is picking, whatever the board orientation.
         let viewer: PlayerColor = (isPassAndPlay && state.draft != nil) ? activeHumanColor : viewerColor
-        projection = engine.projection(state, viewer: viewer)
+        var view = engine.projection(state, viewer: viewer)
+        // A swap has no step events to mark its squares from. `squares` is in square order.
+        if let swap = lastSwap {
+            view.squares[swap[0].index].overlays.append(.lastMoveFrom)
+            view.squares[swap[1].index].overlays.append(.lastMoveTo)
+        }
+        projection = view
+    }
+
+    /// The two squares of the last play action if it was a Vanguard Swap. Read from the log, so it
+    /// holds through a draft that follows, and after a rejoin.
+    private var lastSwap: [Square]? {
+        // A flag fall is logged with the action that was never played.
+        var unplayed = state.outcome?.reason == .timeout
+        for entry in state.log.reversed() {
+            guard case .action(_, let action, _) = entry else {
+                // A timer the host reported: no action was left unplayed.
+                unplayed = false
+                continue
+            }
+            if action.isDraftAction { continue }
+            if unplayed {
+                unplayed = false
+                continue
+            }
+            guard case .ability(let ability) = action, ability.source == VanguardSwap.id else { return nil }
+            return ability.squares
+        }
+        return nil
     }
 }

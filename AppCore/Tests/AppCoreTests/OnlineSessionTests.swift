@@ -913,3 +913,60 @@ private struct SeededDice: RandomNumberGenerator {
         return z ^ (z >> 31)
     }
 }
+
+// MARK: - Double Time online
+
+@MainActor
+final class OnlineDoubleTimeTests: XCTestCase {
+    private func ready(_ h: Harness) -> (OnlineSession, OnlineSession) {
+        let (host, guest) = h.match()
+        h.playUntilTurn([host, guest])
+        let c = host.controller!
+        c.state[player: .white].augments = [OwnedAugment(id: DoubleTime.id, stage: 0)]
+        c.state.updateAugment(DoubleTime.id, owner: .white) { $0.counters[DoubleTime.turnsKey] = 4 }
+        return (host, guest)
+    }
+
+    func testOneSubmissionPerTurnAndNoneDuringThePreview() {
+        let h = Harness()
+        let (host, _) = ready(h)
+        let c = host.controller!
+        let sent = acts(h.referee)
+        tapMove(c, "e2", "e4")
+        h.referee.run()
+        XCTAssertEqual(acts(h.referee), sent)
+        tapMove(c, "d2", "d4")
+        XCTAssertTrue(c.awaitingReferee)
+        XCTAssertNil(c.twoStep)
+        h.referee.run()
+        XCTAssertEqual(acts(h.referee), sent + 1)
+    }
+
+    func testAnUnansweredOrRefusedTurnLeavesAWorkingMode() {
+        let h = Harness()
+        let (host, _) = ready(h)
+        let c = host.controller!
+        tapMove(c, "e2", "e4")
+        tapMove(c, "d2", "d4")
+        XCTAssertNil(c.twoStep)
+        // What the session does once the referee turns an action down.
+        c.awaitingReferee = false
+        XCTAssertEqual(c.twoStep?.source, DoubleTime.id)
+        XCTAssertNil(c.twoStep?.first)
+        tapMove(c, "e2", "e4")
+        XCTAssertEqual(c.twoStep?.first?.uci, "e2e4")
+    }
+
+    func testTimeRunningOutDropsThePreview() {
+        let h = Harness()
+        let (host, _) = ready(h)
+        let c = host.controller!
+        let sent = acts(h.referee)
+        tapMove(c, "e2", "e4")
+        h.advance(200_000)
+        XCTAssertEqual(c.endReason, .timeout)
+        XCTAssertNil(c.twoStep)
+        XCTAssertNil(c.previewedStep)
+        XCTAssertEqual(acts(h.referee), sent)
+    }
+}

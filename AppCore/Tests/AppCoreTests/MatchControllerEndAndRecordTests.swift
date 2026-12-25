@@ -306,9 +306,7 @@ final class MatchControllerFullMatchTests: XCTestCase {
         var guardCount = 0
         while !c.isFinished, guardCount < 300 {
             guardCount += 1
-            guard var action = driver.chooseAction(in: c.state, for: c.activeHumanColor) else { break }
-            // Double Time has no two-move input on screen yet; its first move alone is a legal turn.
-            if case .multiMove(let mm) = action, mm.source == DoubleTime.id { action = .move(mm.steps[0]) }
+            guard let action = driver.chooseAction(in: c.state, for: c.activeHumanColor) else { break }
             switch action {
             case .draftPick(let s): c.pickDraft(slot: s)
             case .draftReroll(let s): c.rerollDraft(slot: s)
@@ -316,7 +314,15 @@ final class MatchControllerFullMatchTests: XCTestCase {
                 c.tapSquare(m.from)
                 c.tapSquare(m.to)
                 if let kind = m.promotion, c.pendingPromotion != nil { c.choosePromotion(kind) }
+                // On a Double Time turn the move is only previewed until it is confirmed as the only one.
+                if c.twoStep?.first != nil { c.playJustOneMove() }
             case .ability(let a): c.activateAbility(a)
+            case .multiMove(let mm) where mm.source == DoubleTime.id:
+                for m in mm.steps {
+                    c.tapSquare(m.from)
+                    c.tapSquare(m.to)
+                    if let kind = m.promotion, c.pendingPromotion != nil { c.choosePromotion(kind) }
+                }
             case .multiMove: XCTFail("unexpected multi-move")
             }
         }
