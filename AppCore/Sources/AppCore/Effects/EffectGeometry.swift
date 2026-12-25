@@ -58,6 +58,8 @@ public struct EffectSurface: Sendable {
     public enum Look: Equatable, Sendable {
         /// `fx-atlas`, `fx-glass`, `fx-rainbow`, `fx-beam` in the asset catalog.
         case picture, glass, rainbow, beam
+        /// `fx-beam` added in linear values: faint light also shows on pale stone.
+        case light
         /// Lit; `painted` takes its colours from `fx-palette`.
         case solid(metal: Float, rough: Float, emissive: SIMD3<Float>, painted: Bool)
     }

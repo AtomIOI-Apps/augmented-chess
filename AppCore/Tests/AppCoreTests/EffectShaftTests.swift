@@ -33,6 +33,12 @@ final class EffectShaftTests: XCTestCase {
             XCTAssertTrue(abs(middle.x) > edge - 1e-3 || middle.y < -edge + 1e-3, "\(middle) lies on the board")
         }
         XCTAssertLessThan(garden.opacity, board.opacity)
+        XCTAssertEqual([garden.look, board.look], [.beam, .light])
+        // Both parts read the same light where they meet, and some of it is left at the foot.
+        for v in board.vertices where !(abs(seen(v).y) < edge - 1e-3) {
+            XCTAssertTrue(garden.vertices.contains { abs($0.px - v.px) + abs($0.py - v.py) + abs($0.pz - v.pz) < 1e-5 && $0.u == v.u && $0.v == v.v })
+        }
+        XCTAssertEqual(try XCTUnwrap(board.vertices.map(\.v).min()), 0.525, accuracy: 1e-3)
     }
 
     func testAShaftOverTheBoardHasNoGardenPart() {

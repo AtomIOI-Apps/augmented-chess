@@ -10,15 +10,19 @@ extension EffectSurface {
     /// The page's shaft also covers part of the garden, which keeps its blue as it was. Taken off the light instead.
     private static let coveredGarden: SIMD3<Float> = [0.17, 0.17, 0.25]
     /// Measured against the page's picture, at the edge of the board and halfway up the garden.
-    private static let boardShare: Float = 1.2, gardenShare: Float = 0.45
+    private static let boardShare: Float = 1.07, gardenShare: Float = 0.5
+    /// Added in linear values, the page's colour comes out too deep; this much white brings it back.
+    private static let paler: Float = 0.2
+    /// The shaft starts this far up its own fall-off, so that its light still shows on the stone at its foot.
+    private static let foot: Float = 0.05
 
     static func shaft(_ batch: EffectBatch, _ alpha: Float, eye: SIMD3<Float>) -> [EffectSurface] {
-        var board = EffectSurface(look: .beam, tint: batch.style.color, opacity: alpha * boardShare, additive: true)
+        var board = EffectSurface(look: .light, tint: Fx.mix(batch.style.color, .one, paler), opacity: alpha * boardShare, additive: true)
         var garden = EffectSurface(look: .beam, tint: pointwiseMax(batch.style.color - coveredGarden, .zero), opacity: alpha * gardenShare, additive: true)
         // One side of the shaft only: two layers would add up in linear values and come out too strong again.
         var whole = board
         whole.build(.of(batch.mesh), batch.copies, eye: eye, sheet: false, frontOnly: true) { p, n, uv in
-            SIMD2(Fx.clamp(abs(Fx.dot(n, Fx.normal(eye - p))), 0.01, 0.99), ramp(1 - uv.y))
+            SIMD2(Fx.clamp(abs(Fx.dot(n, Fx.normal(eye - p))), 0.01, 0.99), ramp((1 - uv.y) * (1 - foot)))
         }
         // Left, right and back edge of the frame, each as the plane through the eye; positive is inside.
         let e = boardEdge, corners: [SIMD3<Float>] = [[-e, boardTop, e], [-e, boardTop, -e], [e, boardTop, -e], [e, boardTop, e]]

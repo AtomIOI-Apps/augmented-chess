@@ -158,6 +158,7 @@ final class EffectLayer {
         case .glass: return unlit("fx-glass", surface)
         case .rainbow: return unlit("fx-rainbow", surface)
         case .beam: return surface.additive ? shaftLight(surface) : unlit("fx-beam", surface)
+        case .light: return unlit("fx-beam", surface)
         case .solid(let metal, let rough, let emissive, let painted):
             var material = PhysicallyBasedMaterial()
             material.baseColor = .init(tint: Self.color(surface.tint * shade), texture: painted ? texture("fx-palette") : nil)
