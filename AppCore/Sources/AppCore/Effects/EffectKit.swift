@@ -134,6 +134,8 @@ public struct EffectStyle: Hashable, Sendable {
     public var sparkle = true
     /// Glass that grows from its foot (the cocoon): the share that is there.
     public var grow: Float = 1
+    /// Above 1 the skirt of coloured streaks is thinner.
+    public var narrow: Float = 1
     /// Rainbow colours by direction around this point (x, z).
     public var wheel: SIMD2<Float>?
     /// Loose bits: halved in Calm, left out while move markers show.

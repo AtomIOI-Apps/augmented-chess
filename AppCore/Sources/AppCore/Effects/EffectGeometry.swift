@@ -103,7 +103,7 @@ public struct EffectSurface: Sendable {
                     // The page's streak: a narrow bright core, a soft skirt and short soft ends.
                     // The ramp reaches full strength halfway down.
                     let d = min(1, abs(uv.x - 0.5) / 0.488)
-                    let across = min(1, Fx.power(1 - d, 2.6) + (d < 0.13 ? 0.5 : 0))
+                    let across = min(1, Fx.power(1 - d, 2.6 * s.narrow) + (d < 0.13 ? 0.5 : 0))
                     let along = min(1, min(uv.y, 1 - uv.y) * 10)
                     return max(0.005, across * along / 2)
                 }

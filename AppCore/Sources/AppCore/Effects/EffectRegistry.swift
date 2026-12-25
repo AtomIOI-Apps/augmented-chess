@@ -91,6 +91,8 @@ public struct EffectFreeze: Hashable, Sendable {
                 if let to = fall.to { stage.go(i, to: stage.xz(to), 1) } else { stage.pieces[i].show = false }
             }
             card.owned?.draw(&canvas, stage, seconds)
+            // The picture's own position still has these squares.
+            stage.openSquares.formUnion(canvas.holes)
         }
         return stage
     }

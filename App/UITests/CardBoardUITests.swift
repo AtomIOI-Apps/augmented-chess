@@ -251,7 +251,7 @@ final class CardBoardUITests: XCTestCase {
         waitFor("uiTestBoardReady", "label == 'ready'")
         pause(3)
         shot("68-shatter-picked")
-        for (turn, move) in [["h2", "h3"], ["h3", "h4"], ["g2", "g3"]].enumerated() {
+        for (turn, move) in [["e2", "e3"], ["d2", "d3"], ["g2", "g3"]].enumerated() {
             tap(move[0])
             tap(move[1])
             waitForReply(turn: turn + 2)

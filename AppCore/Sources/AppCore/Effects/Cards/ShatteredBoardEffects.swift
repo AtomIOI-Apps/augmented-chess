@@ -114,12 +114,13 @@ enum ShatteredBoardEffects {
         guard boom > 0 else { return }
         k.add(.rim, .crack(1 - boom * 0.3, glow: 3), 0, 0.0018, 0, size: [1 + 0.02 * boom, 1, 1 + 0.02 * boom])
         var rays = EffectStyle.beam(.one, step(0.85 * (1 - boom)), add: 0.6)
-        rays.wheel = .zero
+        // Light is added in linear here and looks stronger than on the page: a thinner skirt, a fainter ring.
+        (rays.wheel, rays.narrow) = (.zero, 2.4)
         for i in 0..<24 {
             let p = EffectCanvas.rim(Float(i) / 24)
             k.ray(rays, from: [p.x, 0, p.y], to: [p.x * 1.04, 0.34 * Fx.out(boom) + 0.02, p.y * 1.04], width: 0.085)
         }
-        k.flat(FxLook.rain(.rainbow, step(0.8 * (1 - boom))), 0, 0, 1.2 + 0.35 * boom)
+        k.flat(FxLook.rain(.rainbow, step(0.35 * (1 - boom))), 0, 0, 1.2 + 0.35 * boom)
     }
 
     private static let warning = EffectClip(length: 0.9) { k, stage, cue, t in
@@ -143,13 +144,12 @@ enum ShatteredBoardEffects {
         let falling = t >= gives
         if falling { for square in cue.squares { k.hole(stage, square, glow: 1.4) } }
         lasting(&k, stage, glow: 0.8, 0.8, besides: cue.squares)
+        // All stone first: what is drawn after it lies on it, whatever its colour.
         for (j, square) in cue.squares.enumerated() {
-            let c = stage.xz(square)
             guard falling else {
-                let pre = Fx.seg(t, 0, gives), y = -0.004 * abs(Fx.sine(t * 60 + Float(97 + square.file))) * pre
+                let y = -0.004 * abs(Fx.sine(t * 60 + Float(97 + square.file))) * Fx.seg(t, 0, gives)
                 // The board may have taken the square away already: its parts still hold together.
                 k.brokenStone(&stage, square) { _ in ([0, y, 0], .zero) }
-                k.cracks(stage, square, under: 0.5 + 0.5 * pre)
                 continue
             }
             let start = gives + Float(j) * 0.025
@@ -157,6 +157,13 @@ enum ShatteredBoardEffects {
                 let n = Float(i), u = Fx.seg(t, start + n * 0.035, start + 0.70 + n * 0.03), d: Float = i % 2 == 1 ? 1 : -1, e: Float = i < 2 ? -1 : 1
                 guard u < 1 else { return nil }
                 return ([-d * 0.012 * u, -0.62 * u * u + 0.010 * Fx.bell(u * 5), -e * 0.010 * u], [e * 2.6 * u * u + 0.25 * Fx.bell(u), d * 2.2 * u * u])
+            }
+        }
+        for (j, square) in cue.squares.enumerated() {
+            let c = stage.xz(square)
+            guard falling else {
+                k.cracks(stage, square, under: 0.5 + 0.5 * Fx.seg(t, 0, gives))
+                continue
             }
             let v = Fx.seg(t, gives, gives + 0.55)
             k.puffs(c.x, c.y, v, 0.24, color: [0.80, 0.74, 0.74])
@@ -167,12 +174,12 @@ enum ShatteredBoardEffects {
             k.burst(FxLook.motes([0.85, 0.8, 1], add: 1), 10, c.x, 0, c.y, Fx.seg(t, 0.5, 1.2), radius: 0.06, up: 0.28, fall: 0, size: 0.018, seed: j + 20)
         }
 
-        for (j, fall) in cue.falls.enumerated() {
+        for fall in cue.falls {
             if let to = fall.to {
                 leap(&stage, fall, to, Fx.seg(t, 0.05, gives), height: 0.12, land: Fx.seg(t, 0.29, 0.42))
                 continue
             }
-            let c = stage.xz(fall.from), s: Float = j % 2 == 0 ? 1 : -1, tip = Fx.seg(t, 0.26, 0.52), f = Fx.seg(t, 0.46, 1.12)
+            let c = stage.xz(fall.from), s: Float = (fall.color == .white) == (fall.from.file < 4) ? 1 : -1, tip = Fx.seg(t, 0.26, 0.52), f = Fx.seg(t, 0.46, 1.12)
             var piece = EffectFigure(fall.kind, fall.color, at: [c.x - 0.012 * s * tip, -0.03 * tip - 0.95 * f * f, c.y])
             piece.tilt = [-0.5 * Fx.io(tip) - 1.4 * f,
                           0.10 * Fx.sine(t * 60) * Fx.bell(Fx.seg(t, 0.05, 0.4)) + 0.42 * s * Fx.io(tip) + 2.2 * s * f * f]
@@ -192,6 +199,9 @@ enum ShatteredBoardEffects {
                 guard u < 1 else { return nil }
                 return ([0, -0.55 * u * u, 0], [(i < 2 ? -1 : 1) * 2 * u * u, (i % 2 == 1 ? 1 : -1) * 1.5 * u * u])
             }
+        }
+        for square in cue.squares {
+            let c = stage.xz(square)
             k.puffs(c.x, c.y, v)
         }
         for fall in cue.falls {

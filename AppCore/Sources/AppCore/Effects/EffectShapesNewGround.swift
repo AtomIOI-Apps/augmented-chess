@@ -89,10 +89,12 @@ extension EffectSurface {
             let e = 1 - abs(uv.x * 2 - 1), tip = Fx.io(Fx.seg(left, 0, 0.05))
             let core = Fx.io(Fx.seg(e, 0.46, 0.70)), skirt = Fx.io(Fx.seg(e, 0, 0.6)) * (1 - core)
             let hot = (1 - Fx.io(Fx.seg(left, 0, 0.12))) * (g < 1 ? 1 : 0)
-            return (core * Fx.lerp(0.6, 1, tip), Fx.clamp((skirt * 0.55 + core * glow * 0.62) * tip + hot * 0.9 * e))
+            // In daylight added light only bleaches the stone, so a weak crack has little of it.
+            return (core * Fx.lerp(0.6, 1, tip), Fx.clamp((skirt * (0.15 + 0.4 * min(1, glow)) + core * glow * 0.62) * tip + hot * 0.9 * e))
         }
-        var dark = EffectSurface(look: .glass, tint: [0.05, 0.02, 0.10], opacity: min(1, alpha * 0.95))
-        dark.build(.of(batch.mesh), batch.copies, eye: eye, sheet: false) { _, _, uv in SIMD2(0.01, ramp(line(uv).dark)) }
+        // The dark line keeps some of its colour.
+        var dark = EffectSurface(look: .rainbow, tint: SIMD3(repeating: 0.26 + 0.2 * min(1, glow)), opacity: min(1, alpha * 1.5))
+        dark.build(.of(batch.mesh), batch.copies, eye: eye, sheet: false) { p, _, uv in SIMD2(Fx.clamp((uv.y * 2.4 + p.x * 1.7 + 3.5) / 8), ramp(line(uv).dark)) }
         var light = EffectSurface(look: .rainbow, tint: .one, opacity: alpha, additive: true)
         light.build(.of(batch.mesh), batch.copies, eye: eye, sheet: false) { p, _, uv in
             SIMD2(Fx.clamp((uv.y * 2.4 + p.x * 1.7 + 3.5) / 8), ramp(line(uv).light))
@@ -229,6 +231,7 @@ extension EffectCanvas {
     mutating func cracks(_ stage: EffectStage, _ square: Square, grow: Float = 1, under: Float = 0.45) {
         let c = stage.xz(square), d: Float = dim(c.x, c.y) < 1 ? 0.6 : 1
         if under > 0 { flat(.picture(.glow, [0.62, 0.42, 1], under * d), c.x, c.y, 0.20, y: 0.0009) }
-        add(.crack, .crack(grow: grow, d, glow: 0.9), c.x, 0.0013, c.y, 1)
+        // Above the tint of the last move, below the marks of the targets.
+        add(.crack, .crack(grow: grow, d, glow: 0.9), c.x, 0.0022, c.y, 1)
     }
 }
