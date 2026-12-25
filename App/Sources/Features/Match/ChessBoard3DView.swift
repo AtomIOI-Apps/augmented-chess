@@ -1282,7 +1282,10 @@ final class BoardScene {
                 effects?.director.landed(step: index)
                 continue
             }
+            hideContactShadow(at: event.move.from)
             if finishing == nil, let lands = effects?.director.carry(step: index) {
+                // The clip carries a castling Rook along with the King.
+                if let castling = castlingRook(event) { hideContactShadow(at: castling.from) }
                 await carriedStep(event, entity: pieceEntity, index: index, batch: batch, lands: lands)
             } else if dealAllowed {
                 await juicyStep(event, entity: pieceEntity, index: index, batch: batch)
@@ -1576,6 +1579,22 @@ final class BoardScene {
 
     /// The rook hops over the king instead of snapping at the end of the batch.
     private func hopCastlingRook(_ event: StepEvent) async {
+        guard let castling = castlingRook(event) else { return }
+        let rook = castling.rook
+        let end = Self.squarePosition(castling.to)
+        hideContactShadow(at: castling.from)
+        await arc(rook, from: Self.squarePosition(castling.from), to: end, apex: Anim.arcApex, duration: 0.24, tilt: 0)
+        if Task.isCancelled { return }
+        rook.name = "pc-\(castling.to.index)"
+        dust(at: end)
+    }
+
+    /// The Rook that goes with a castling King, and its way. Nil for every other move.
+    private func castlingRook(_ event: StepEvent) -> (rook: Entity, from: Square, to: Square)? {
+        switch event.move.flag {
+        case .castleKingside, .castleQueenside, .quickCastle: break
+        default: return nil
+        }
         let rank = event.move.from.rank
         // The King lands on the g-file (kingside) or c-file (queenside). A quick castle targets the
         // Rook's square, which can be any file.
@@ -1583,13 +1602,14 @@ final class BoardScene {
         let from = event.move.flag == .quickCastle ? event.move.to : Square(index: rank * 8 + (kingside ? 7 : 0))
         let to = Square(index: rank * 8 + (kingside ? 5 : 3))
         guard let entry = pieces.first(where: { $0.value.name == "pc-\(from.index)" }),
-              pieceMeta[entry.key]?.kind == .rook else { return }
-        let rook = entry.value
-        let end = Self.squarePosition(to)
-        await arc(rook, from: Self.squarePosition(from), to: end, apex: Anim.arcApex, duration: 0.24, tilt: 0)
-        if Task.isCancelled { return }
-        rook.name = "pc-\(to.index)"
-        dust(at: end)
+              pieceMeta[entry.key]?.kind == .rook else { return nil }
+        return (entry.value, from, to)
+    }
+
+    /// A piece leaving a square takes its shadow along; `reconcile` sets all shadows right again.
+    private func hideContactShadow(at square: Square) {
+        guard square.index < contactShadows.count else { return }
+        contactShadows[square.index].isEnabled = false
     }
 
     /// The pawn spins up a little, the square flashes, and the end-of-batch reconcile swaps the model.
