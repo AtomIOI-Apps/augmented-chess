@@ -131,7 +131,12 @@ final class EffectCardTests: XCTestCase {
         XCTAssertEqual(surfaces[0].opacity, 0.8 * 0.55, accuracy: 1e-5)
         XCTAssertEqual(surfaces[1].opacity, 0.8 * 0.45, accuracy: 1e-5)
         XCTAssertEqual(surfaces[0].vertices, surfaces[1].vertices)
-        XCTAssertFalse(surfaces[0].vertices.isEmpty)
+        // A streak: nothing at the rim of the sheet, full strength (half the ramp) in its middle.
+        let ramp = surfaces[0].vertices.map(\.v)
+        XCTAssertEqual(ramp.max() ?? 0, 0.5, accuracy: 1e-4)
+        XCTAssertEqual(ramp.min() ?? 1, 0.005, accuracy: 1e-4)
+        XCTAssertEqual(surfaces[0].vertices.map(\.px).min() ?? 0, 0, accuracy: 1e-5)
+        XCTAssertEqual(surfaces[0].vertices.map(\.px).max() ?? 0, 0.2, accuracy: 1e-5)
     }
 
     func testFreezeText() {
