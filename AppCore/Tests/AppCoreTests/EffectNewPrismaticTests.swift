@@ -304,6 +304,9 @@ final class EffectNewPrismaticTests: XCTestCase {
         XCTAssertGreaterThan(table.mood.dusk, 0.5)
 
         director.skip()
+        XCTAssertTrue(director.isRunning, "a tap does not cut a pick")
+        // The other side's pick follows.
+        run(director, 4)
         XCTAssertFalse(director.isRunning)
         XCTAssertTrue(table.posed.isEmpty, "every piece shows its true shape")
         XCTAssertEqual(table.mood, EffectMood())

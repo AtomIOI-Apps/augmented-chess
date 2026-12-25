@@ -58,6 +58,8 @@ public final class EffectDirector {
     }
     /// Shows one exact moment instead of the match.
     public var frozen: EffectFreeze?
+    /// For UI tests: the lasting looks and the clips that each frame draws.
+    public var watcher: ((_ looks: [String], _ clips: [String]) -> Void)?
 
     public init(host: any EffectHost, level: EffectLevel = .full, reduceMotion: Bool = false,
                 memory: EffectMemory = EffectMemory(), cards: [AugmentID: CardEffects] = EffectRegistry.cards) {
@@ -94,6 +96,8 @@ public final class EffectDirector {
     }
 
     public var isRunning: Bool { timeline.isRunning }
+    /// A clip runs or is about to. The next move would end it, so the bot waits (see MatchView).
+    public var isBusy: Bool { frozen == nil && (timeline.isRunning || !waiting.isEmpty || !picks.isEmpty) }
 
     // MARK: The board's calls, in the order of a move
 
@@ -200,9 +204,10 @@ public final class EffectDirector {
 
     // MARK: Ending
 
-    /// A tap: the looks jump to their end. A piece still in the air lands first.
+    /// A tap: the looks jump to their end. A piece still in the air lands first, and a pick plays on:
+    /// it comes just when the player reaches for the first piece, and it is in nobody's way.
     public func skip() {
-        guard timeline.isRunning, clock >= landsAt else { return }
+        guard timeline.isRunning, !timeline.showsPick, clock >= landsAt else { return }
         _ = timeline.finish()
         host?.endMood()
         drawFrame()
@@ -321,6 +326,7 @@ public final class EffectDirector {
         host.raise(frame.tileHeights)
         posed = known
         host.show(canvas, mood: frame.mood)
+        watcher?(timeline.lookNames(live), timeline.clipNames(at: clock))
         host.runClock(moving || ((!live.facts.heirs.isEmpty || !live.facts.glass.isEmpty) && host.effectPiecesMove()) || timeline.isRunning || timeline.isAnimated(live.facts))
     }
 

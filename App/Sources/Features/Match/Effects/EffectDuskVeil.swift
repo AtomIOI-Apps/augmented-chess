@@ -1,12 +1,14 @@
 import Observation
 import SwiftUI
 
-/// How dark or warm the garden behind the board is, 0...1.
+/// What the match screen has to know of the effects: how dark or warm the garden behind the board
+/// is, 0...1, and whether a clip still plays.
 @MainActor
 @Observable
 final class EffectVeilState {
     var dusk: Double = 0
     var warm: Double = 0
+    @ObservationIgnored var isBusy: () -> Bool = { false }
 }
 
 /// Lies between the garden and the 3D board. The bars and buttons stay bright.

@@ -66,6 +66,23 @@ final class EffectDirectorTests: XCTestCase {
         }
     }
 
+    func testWatcherNamesTheLookAndTheClip() throws {
+        let (host, director, clip) = try start("flankGuard")
+        defer { withExtendedLifetime(host) {} }   // the director holds it weakly
+        host.stage.facts.cards[.white] = ["flankGuard"]
+        var seen: [(looks: [String], clips: [String])] = []
+        director.watcher = { seen.append(($0, $1)) }
+        director.drawFrame()
+        XCTAssertEqual(seen.last?.looks, ["own.flankGuard"])
+        XCTAssertEqual(seen.last?.clips, [])
+        XCTAssertNotNil(director.carry(step: 0))
+        XCTAssertEqual(seen.last?.looks, [], "the clip draws the look itself")
+        XCTAssertEqual(seen.last?.clips, ["own.flankGuard:use"])
+        run(director, clip.length + 0.1)
+        XCTAssertEqual(seen.last?.looks, ["own.flankGuard"])
+        XCTAssertEqual(seen.last?.clips, [])
+    }
+
     func testTapEndsAClipButNotAMoveInTheAir() throws {
         let (host, director, clip) = try start("sanctuaryTiles")
         let lands = try XCTUnwrap(clip.lands)
@@ -91,6 +108,66 @@ final class EffectDirectorTests: XCTestCase {
         director.settled(moving: false)
         XCTAssertTrue(director.isRunning)
         XCTAssertTrue(host.clockRuns)
+    }
+
+    func testATapDoesNotEndAPickAndTheBotWaitsForIt() throws {
+        let (host, director, _) = try start("flankGuard")
+        defer { withExtendedLifetime(host) {} }
+        director.clear()
+        XCTAssertFalse(director.isBusy)
+        director.play([try XCTUnwrap(EffectRegistry.cards["flankGuard"]).demo.cue(.pick)])
+        director.held = true
+        director.settled(moving: false)
+        XCTAssertTrue(director.isBusy, "the pick still waits for the draft panel")
+        director.held = false
+        director.settled(moving: false)
+        run(director, 0.2)
+        director.skip()
+        XCTAssertTrue(director.isRunning)
+        run(director, 0.8)
+        XCTAssertFalse(director.isBusy)
+    }
+
+    /// The bot waits 5 s at most (see MatchView), also when both players have just picked.
+    func testTwoPicksInARowEndBeforeTheBotMovesAnyway() throws {
+        let lengths = EffectRegistry.list.flatMap { card in
+            [false, true].flatMap { calm in card.clips.keys.filter { $0 == .pick || $0 == .extra("waiting") }.map { Double(card.clip($0, calm: calm)?.length ?? 0) } }
+        }
+        XCTAssertLessThan(try XCTUnwrap(lengths.max()) * 2, 4.5)
+        let (host, director, _) = try start("shatteredBoard")
+        defer { withExtendedLifetime(host) {} }
+        for (one, two) in [(GlassCannon.id, ShatteredBoard.id), (RecombobulatorEffects.id, GlassCannon.id), (ShatteredBoard.id, DoubleTime.id)] {
+            director.clear()
+            var cues = [one, two].compactMap { EffectRegistry.cards[$0]?.demo.cue(.pick) }
+            XCTAssertEqual(cues.count, 2)
+            cues[1].owner = .black
+            director.play(cues)
+            director.settled(moving: false)
+            var seconds = 0.0
+            while director.isBusy, seconds < 10 {
+                run(director, 0.05)
+                seconds += 0.05
+                director.skip()
+            }
+            XCTAssertLessThan(seconds, 4.5, "\(one) and \(two)")
+            XCTAssertGreaterThan(seconds, 2.5, "a tap cuts neither pick")
+        }
+    }
+
+    /// Nothing may leave the bot waiting: a frozen picture, a board that stops, the app in the background.
+    func testTheBotNeverWaitsForAnIdleBoard() throws {
+        let cue = try XCTUnwrap(EffectRegistry.cards[GlassCannon.id]).demo.cue(.pick)
+        for stop: (EffectDirector) -> Void in [{ $0.clear() }, { $0.suspend() }, { $0.frozen = EffectFreeze(card: GlassCannon.id, moment: .pick, seconds: 0.5) }] {
+            let (host, director, _) = try start("flankGuard")
+            defer { withExtendedLifetime(host) {} }
+            director.clear()
+            director.play([cue])
+            director.held = true
+            director.settled(moving: false)
+            XCTAssertTrue(director.isBusy)
+            stop(director)
+            XCTAssertFalse(director.isBusy)
+        }
     }
 
     func testReduceMotionLeavesTheMoveToTheBoard() throws {

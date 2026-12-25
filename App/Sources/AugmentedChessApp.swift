@@ -52,6 +52,8 @@ struct AugmentedChessApp: App {
             setup.draftStyle = style
             return setup
         }
+        if args.contains("-uiTestGold") { return .uiTestGold }
+        if args.contains("-uiTestPrismatic") { return .uiTestPrismatic }
         return args.contains("-uiTestDraft") ? .uiTestDraft : .uiTest
     }
 

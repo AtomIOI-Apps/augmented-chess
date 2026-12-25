@@ -31,6 +31,7 @@ public struct EffectTimeline: Sendable {
     }
 
     public var isRunning: Bool { !runs.isEmpty }
+    var showsPick: Bool { runs.contains { $0.cue.moment == .pick || $0.cue.moment == .extra("waiting") } }
     /// When the last running clip is over.
     public var end: Double { runs.map { $0.start + $0.length }.max() ?? 0 }
 
@@ -70,6 +71,9 @@ public struct EffectTimeline: Sendable {
     /// True while the look of `card` in play is drawn by a clip instead.
     private func covers(_ card: AugmentID, _ owner: PlayerColor) -> Bool { runs.contains { $0.cue.card == card && $0.cue.owner == owner } }
 
+    /// Armour stays on while its card's clips play, except where a clip draws it.
+    private func isDrawn(_ card: AugmentID, _ owner: PlayerColor) -> Bool { card == GlassCannonEffects.id || !covers(card, owner) }
+
     /// Lasting looks move by themselves on this board.
     public func isAnimated(_ facts: EffectFacts) -> Bool {
         !reduceMotion && facts.cards.values.contains { $0.contains { EffectRegistry.cards[$0]?.owned?.animated == true } }
@@ -85,20 +89,41 @@ public struct EffectTimeline: Sendable {
 
     /// Lasting looks and shield rings. `live` holds the pieces where they are right now.
     public func drawOwned(on canvas: inout EffectCanvas, live: EffectStage, clock: Float) {
-        // Armour stays on while its card's clips play, except where a clip draws it.
         var carried: Set<PieceID> = []
         for run in runs where run.cue.card == GlassCannonEffects.id { carried.formUnion(GlassCannonEffects.carried(run.cue, run.stage)) }
         for owner in [PlayerColor.white, .black] {
             var stage = live
             stage.facts.glass = live.facts.glass.filter { !carried.contains($0.key) }
             stage.owner = owner
-            for card in EffectRegistry.list where live.facts.cards[owner]?.contains(card.id) == true && (card.id == GlassCannonEffects.id || !covers(card.id, owner)) {
+            for card in EffectRegistry.list where live.facts.cards[owner]?.contains(card.id) == true && isDrawn(card.id, owner) {
                 card.owned?.draw(&canvas, stage, reduceMotion ? 0 : clock)
             }
         }
         // A clip about a shield draws that ring itself.
         let hidden = Set(runs.filter { $0.cue.card == SanctuaryEffects.id }.flatMap { [$0.cue.piece, $0.cue.other] }).union(carried)
         for piece in live.pieces where live.facts.shields.contains(piece.id) && !hidden.contains(piece.id) { canvas.shieldRing(piece) }
+    }
+
+    /// "own.flankGuard" for every lasting look that puts something on the board now, "other." for the opponent's.
+    func lookNames(_ live: EffectStage) -> [String] {
+        PlayerColor.allCases.flatMap { owner in
+            EffectRegistry.list.compactMap { card in
+                guard live.facts.cards[owner]?.contains(card.id) == true, isDrawn(card.id, owner), let look = card.owned else { return nil }
+                var (canvas, stage) = (EffectCanvas(), live)
+                stage.owner = owner
+                look.draw(&canvas, stage, 0)
+                return canvas.batches.isEmpty ? nil : Self.name(card.id, owner, live.viewer)
+            }
+        }
+    }
+
+    /// "own.flankGuard:use" for every clip on the board now.
+    func clipNames(at now: Double) -> [String] {
+        runs.filter { now >= $0.start }.map { "\(Self.name($0.cue.card, $0.cue.owner, $0.stage.viewer)):\($0.cue.moment.name)" }
+    }
+
+    private static func name(_ card: AugmentID, _ owner: PlayerColor, _ viewer: PlayerColor) -> String {
+        "\(owner == viewer ? "own" : "other").\(card.rawValue)"
     }
 
     public mutating func draw(on canvas: inout EffectCanvas, at now: Double) -> EffectFrame {
