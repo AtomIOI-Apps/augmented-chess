@@ -199,15 +199,39 @@ final class EffectBoard: EffectHost {
             shownMood = mood
             set(mood)
         }
-        // In 16 steps, so most frames leave the materials alone.
-        let dusk = (mood.dusk * 16).rounded() / 16
-        if dusk != shade.dusk || newcomers {
+        if Self.step(mood.dusk) != shade.dusk || newcomers {
             newcomers = false
-            // The effect layer shades its own meshes as it draws them.
-            shade.apply(dusk, below: access.boardRoot.parent ?? access.boardRoot, except: layer.root)
-            layer.shade = EffectDuskShade.factor(dusk)
+            shadeBoard(Self.step(mood.dusk))
         }
         layer.draw(canvas)
+    }
+
+    /// In 16 steps, so most frames leave the materials alone.
+    private static func step(_ dusk: Float) -> Float { (dusk * 16).rounded() / 16 }
+
+    private func shadeBoard(_ dusk: Float) {
+        // The effect layer shades its own meshes as it draws them.
+        shade.apply(dusk, below: access.boardRoot.parent ?? access.boardRoot, except: layer.root)
+        layer.shade = EffectDuskShade.factor(dusk)
+    }
+
+    /// Lamps, camera, veil and materials as with no effect, at once: no frame may follow.
+    func endMood() {
+        newcomers = false
+        guard shownMood != EffectMood() || shade.dusk > 0 else { return }
+        shownMood = EffectMood()
+        set(shownMood)
+        shadeBoard(0)
+    }
+
+    /// Before the board swaps materials, so that none of ours is taken for the board's own.
+    func willRepaint() {
+        shadeBoard(0)
+    }
+
+    /// After the board made or swapped materials: they join a running dusk in the same frame.
+    func didRepaint() {
+        shadeBoard(Self.step(shownMood.dusk))
     }
 
     /// Dusk, warm light, and the camera's small push. The camera's own nudges stay untouched.

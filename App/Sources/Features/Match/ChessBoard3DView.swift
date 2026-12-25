@@ -926,6 +926,8 @@ final class BoardScene {
         let pieceChanged = lastThemeKey?.piece != piece
         lastThemeKey = key
         effects?.director.skip()
+        effects?.willRepaint()
+        defer { effects?.didRepaint() }
 
         if boardChanged {
             let style = BoardThemeStyle.forTheme(board)
