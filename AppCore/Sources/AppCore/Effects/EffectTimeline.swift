@@ -82,15 +82,19 @@ public struct EffectTimeline: Sendable {
 
     /// Lasting looks and shield rings. `live` holds the pieces where they are right now.
     public func drawOwned(on canvas: inout EffectCanvas, live: EffectStage, clock: Float) {
+        // Armour stays on while its card's clips play, except where a clip draws it.
+        var carried: Set<PieceID> = []
+        for run in runs where run.cue.card == GlassCannonEffects.id { carried.formUnion(GlassCannonEffects.carried(run.cue, run.stage)) }
         for owner in [PlayerColor.white, .black] {
             var stage = live
+            stage.facts.glass = live.facts.glass.filter { !carried.contains($0.key) }
             stage.owner = owner
-            for card in EffectRegistry.list where live.facts.cards[owner]?.contains(card.id) == true && !covers(card.id, owner) {
+            for card in EffectRegistry.list where live.facts.cards[owner]?.contains(card.id) == true && (card.id == GlassCannonEffects.id || !covers(card.id, owner)) {
                 card.owned?.draw(&canvas, stage, reduceMotion ? 0 : clock)
             }
         }
         // A clip about a shield draws that ring itself.
-        let hidden = Set(runs.filter { $0.cue.card == SanctuaryEffects.id }.flatMap { [$0.cue.piece, $0.cue.other] })
+        let hidden = Set(runs.filter { $0.cue.card == SanctuaryEffects.id }.flatMap { [$0.cue.piece, $0.cue.other] }).union(carried)
         for piece in live.pieces where live.facts.shields.contains(piece.id) && !hidden.contains(piece.id) { canvas.shieldRing(piece) }
     }
 

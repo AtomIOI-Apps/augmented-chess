@@ -38,6 +38,7 @@ public enum EffectRegistry {
         VanguardSwapEffects.card,
         RecombobulatorEffects.card,
         DoubleTimeEffects.card,
+        GlassCannonEffects.card,
     ]
 
     /// False when the layer draws its own sign for everything this square's plain halo stands for.
@@ -81,6 +82,11 @@ public struct EffectFreeze: Hashable, Sendable {
         var stage = board
         stage.owner = cue.owner
         card.demo.facts(moment, &stage.facts)
+        if card.id == GlassCannonEffects.id {
+            // The rings and the rest of the armour, which the timeline draws in a match.
+            let carried = moment == .owned ? [] : GlassCannonEffects.carried(cue, stage)
+            GlassCannonEffects.lasting(&canvas, stage, except: carried, armour: moment != .owned)
+        }
         if moment == .owned {
             card.owned?.draw(&canvas, stage, seconds)
         } else if let clip = card.clips[moment] {

@@ -53,6 +53,13 @@ public struct EffectTracker: Sendable {
             let waits = card == "reinforcements" && summoned == nil
             var cue = EffectCue(card, waits ? .extra("waiting") : .pick, owner: acquired.owner, piece: summoned?.piece?.id, to: summoned?.square,
                                 squares: own.filter { $0.kind == .sanctuaryPlaced }.compactMap(\.square))
+            if card == GlassCannonEffects.id {
+                cue.gone = own.compactMap { effect in
+                    guard effect.kind == .pieceDestroyed, let square = effect.square, let piece = effect.piece else { return nil }
+                    return EffectChange(piece: piece.id, square: square, old: piece.kind)
+                }
+                cue.guarded = own.filter { $0.kind == .shieldGained }.compactMap(\.piece?.id)
+            }
             // From the far row to the owner's own, whatever became of them: the order must not give the result away.
             let away = acquired.owner.pawnDirection
             cue.changes = own.compactMap { effect in
@@ -72,6 +79,8 @@ public struct EffectTracker: Sendable {
                 return EffectCue(VanguardSwap.id, .use, owner: effect.owner, from: effect.square, to: effect.toSquare)
             case .ghostExpired:
                 return EffectCue(PhantomCavalry.id, .extra("expire"), owner: effect.owner, from: effect.square, to: effect.square)
+            case .shieldRegrown where effect.source == GlassCannonEffects.id:
+                return regrown(effect)
             default: return nil
             }
         }
@@ -92,7 +101,9 @@ public struct EffectTracker: Sendable {
         for (step, event) in events.enumerated() {
             if event.shieldAbsorbed {
                 // The bounce wins over the card that made the move.
-                var hit = cue("sanctuaryTiles", .extra("break"), step, owner: event.mover.opponent)
+                // A piece in glass armour has its own way to break.
+                let armoured = event.shieldedPiece.map { before.glass[$0] != nil } ?? false
+                var hit = cue(armoured ? GlassCannonEffects.id : "sanctuaryTiles", armoured ? .use : .extra("break"), step, owner: event.mover.opponent)
                 (hit.other, hit.otherAt, hit.squares) = (event.shieldedPiece, event.move.to, [event.move.to])
                 cues.append(hit)
             } else if let card = event.move.origin.augmentID {
@@ -155,6 +166,8 @@ public struct EffectTracker: Sendable {
             case (.ghostPlaced, PhantomCavalry.id?):
                 guard events.indices.contains(effect.step) else { continue }
                 cues.append(cue(PhantomCavalry.id, .use, effect.step, owner: effect.owner))
+            case (.shieldRegrown, GlassCannonEffects.id?):
+                cues.append(regrown(effect, step: last))
             case (.ghostExpired, _):
                 cues.append(EffectCue(PhantomCavalry.id, .extra("expire"), owner: effect.owner, step: min(effect.step, last), from: effect.square, to: effect.square))
             case (.pieceSummoned, NecromancersToll.id?):
@@ -164,6 +177,13 @@ public struct EffectTracker: Sendable {
                 continue
             }
         }
+        // The count of a broken shield went down: its glass is a sixth higher.
+        let higher = after.glass.filter { id, sixths in sixths < 6 && sixths > (before.glass[id] ?? 6) }.keys.sorted { "\($0)" < "\($1)" }
+        if !higher.isEmpty {
+            var growing = EffectCue(GlassCannonEffects.id, .extra("growing"), owner: events[last].mover, step: last)
+            growing.guarded = higher
+            cues.append(growing)
+        }
         for (step, event) in events.enumerated() {
             // The crown of a taken Heir. The capturing piece is not the card's, so only its way is told.
             guard !event.shieldAbsorbed, let taken = event.captured, before.heirs.contains(taken.id) else { continue }
@@ -171,6 +191,12 @@ public struct EffectTracker: Sendable {
                                   other: taken.id, otherAt: event.capturedOn ?? event.landedOn))
         }
         return cues.enumerated().sorted { ($0.element.step ?? 0, $0.offset) < ($1.element.step ?? 0, $1.offset) }.map(\.element)
+    }
+
+    /// The piece is told as `other`: it stands on the board already and must not be held back.
+    private static func regrown(_ effect: GameEffect, step: Int? = nil) -> EffectCue {
+        EffectCue(GlassCannonEffects.id, .extra("regrown"), owner: effect.owner, step: step, from: effect.square,
+                  other: effect.piece?.id, otherAt: effect.square)
     }
 
     /// Where the Rook of a plain castling comes from and goes to. (Quick Castling has its own clip.)

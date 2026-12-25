@@ -65,12 +65,17 @@ final class EffectFigures {
         return Square(file: line(x), rank: 7 - line(z)) ?? .named("a1")
     }
 
+    private static func turn(_ figure: EffectFigure, _ sign: Float) -> simd_quatf {
+        let turn = simd_quatf(angle: figure.turn, axis: [0, 1, 0]), tilt = figure.tilt * [sign, 1, sign], angle = simd_length(tilt)
+        return angle > 1e-4 ? simd_quatf(angle: angle, axis: tilt / angle) * turn : turn
+    }
+
     private func stand(_ figure: EffectFigure, _ key: Key, on square: Square, sign: Float) {
         var copy = copies[key] ?? Copy(entity: make(figure.kind, figure.color, square))
         if copy.entity.parent == nil { stone.addChild(copy.entity) }
         let at = figure.at * [sign, 1, sign], entity = copy.entity
         entity.isEnabled = true
-        entity.transform = Transform(scale: SIMD3(repeating: figure.scale), rotation: simd_quatf(angle: figure.turn, axis: [0, 1, 0]), translation: at)
+        entity.transform = Transform(scale: SIMD3(repeating: figure.scale), rotation: Self.turn(figure, sign), translation: at)
         if figure.alpha < 0.999 {
             entity.components.set(OpacityComponent(opacity: figure.alpha))
         } else {
@@ -106,7 +111,7 @@ final class EffectFigures {
             var surface = sheet.surface
             surface.opacity = min(1, surface.opacity * figure.alpha * style.alpha)
             sheet.entity.transform = Transform(scale: SIMD3(repeating: figure.scale),
-                                               rotation: simd_quatf(angle: figure.turn, axis: [0, 1, 0]) * half, translation: figure.at)
+                                               rotation: Self.turn(figure, 1) * half, translation: figure.at)
             sheet.entity.model?.materials = [layer.material(for: surface)]
         }
     }

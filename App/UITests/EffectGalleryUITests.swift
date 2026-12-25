@@ -1,6 +1,6 @@
 import XCTest
 
-/// One picture per frozen effect moment, in four launches of about 20 to 35 each. Not part of the default run:
+/// One picture per frozen effect moment, in five launches of about 20 to 35 each. Not part of the default run:
 /// -only-testing:AugmentedChessUITests/EffectGalleryUITests.
 final class EffectGalleryUITests: XCTestCase {
     @MainActor
@@ -16,10 +16,13 @@ final class EffectGalleryUITests: XCTestCase {
     func testNewCards() { takePictures(part: 4) }
 
     @MainActor
+    func testNewestCards() { takePictures(part: 5) }
+
+    @MainActor
     private func takePictures(part: Int) {
         continueAfterFailure = false
         let app = XCUIApplication()
-        app.launchArguments = ["-demo", "-fxGallery", "\(part)/4"]
+        app.launchArguments = ["-demo", "-fxGallery", "\(part)/5"]
         app.launch()
         let name = app.staticTexts["fx.name"], count = app.staticTexts["fx.count"], next = app.buttons["fx.next"]
         // The button appears once the board stands; the effect pictures load a moment longer.

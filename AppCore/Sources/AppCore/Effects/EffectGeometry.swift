@@ -129,7 +129,7 @@ public struct EffectSurface: Sendable {
                 }
                 result.append(light)
             case .glass:
-                result += glass(s.grow < 1 && batch.mesh == .cocoon ? .cocoon(upTo: s.grow) : .of(batch.mesh), batch, alpha, eye: canvas.eye)
+                result += glass(s.grow >= 1 ? .of(batch.mesh) : batch.mesh == .cocoon ? .cocoon(upTo: s.grow) : .of(batch.mesh).cut(upTo: s.grow), batch, alpha, eye: canvas.eye)
             }
         }
         return result

@@ -8,6 +8,8 @@ public struct EffectFigure: Equatable, Sendable {
     public var at: SIMD3<Float>
     /// Extra turn on top of the way such a piece faces.
     public var turn: Float = 0
+    /// A lean on top of that: the axis it turns about, as long as the angle.
+    public var tilt: SIMD3<Float> = .zero
     public var scale: Float = 1
     public var alpha: Float = 1
     public var glow: Float = 0
@@ -45,6 +47,11 @@ extension EffectStage {
 extension EffectCue {
     /// Changed pieces look as before, and what comes with them is unseen, until the clip of this pick begins.
     func holdBack(_ canvas: inout EffectCanvas, _ stage: inout EffectStage) {
+        // Given up, but still seen until their clip begins.
+        for knight in gone {
+            let at = stage.xz(knight.square)
+            canvas.figure(EffectFigure(knight.old, owner, at: [at.x, 0, at.y]))
+        }
         guard !changes.isEmpty else { return }
         for change in changes {
             guard let i = stage.index(change) else { continue }

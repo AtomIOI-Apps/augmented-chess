@@ -63,6 +63,10 @@ public struct EffectCue: Equatable, Sendable {
     public var changes: [EffectChange] = []
     /// Double Time: the first move of this turn.
     public var first: EffectFirstStep?
+    /// Glass Cannon: the Knights that were given up. They have left the board.
+    public var gone: [EffectChange] = []
+    /// Glass Cannon: the pieces this is about, when there are several.
+    public var guarded: [PieceID] = []
 
     public init(_ card: AugmentID, _ moment: EffectMoment, owner: PlayerColor, step: Int? = nil, piece: PieceID? = nil,
                 from: Square? = nil, to: Square? = nil, other: PieceID? = nil, otherAt: Square? = nil,

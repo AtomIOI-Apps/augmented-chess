@@ -288,6 +288,7 @@ public final class EffectDirector {
         }
         // A picked card shows nothing before its own clip.
         for cue in picks where cue.from == nil { live.facts.cards[cue.owner]?.remove(cue.card) }
+        for cue in picks where cue.card == GlassCannonEffects.id { timeline.before(cue)?(&live.facts, cue) }
         live.facts = unseen(live.facts)
         // The sprout stays on the frame until the late clip takes it from there.
         for cue in waiting + late where cue.moment == .extra("late") { live.facts.waiting[cue.owner, default: []].insert(cue.card) }
@@ -314,7 +315,7 @@ public final class EffectDirector {
         host.pose(pieces, open: frame.openSquares)
         posed = known
         host.show(canvas, mood: frame.mood)
-        host.runClock(moving || (!live.facts.heirs.isEmpty && host.effectPiecesMove()) || timeline.isRunning || timeline.isAnimated(live.facts))
+        host.runClock(moving || ((!live.facts.heirs.isEmpty || !live.facts.glass.isEmpty) && host.effectPiecesMove()) || timeline.isRunning || timeline.isAnimated(live.facts))
     }
 
     /// The same pieces on the centres of their squares: a frozen moment is posed again every frame.

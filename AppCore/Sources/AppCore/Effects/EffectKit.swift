@@ -128,7 +128,7 @@ public struct EffectStyle: Hashable, Sendable {
     public var rim: Float = 1
     public var hue: Float = 0
     public var sparkle = true
-    /// Glass that grows from its foot (the cocoon): the share that is there.
+    /// Glass that grows from its foot (the cocoon, the armour): the share that is there.
     public var grow: Float = 1
     /// Rainbow colours by direction around this point (x, z).
     public var wheel: SIMD2<Float>?
