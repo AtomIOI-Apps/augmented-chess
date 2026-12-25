@@ -283,7 +283,7 @@ final class EffectBoard: EffectHost {
         }
         layer.draw(canvas)
         deepen(canvas.holes)
-        figures.draw(canvas, black: isBlack, layer: layer)
+        effectWork(.figure) { figures.draw(canvas, black: isBlack, layer: layer) }
     }
 
     /// In 16 steps, so most frames leave the materials alone.
@@ -340,10 +340,14 @@ final class EffectBoard: EffectHost {
         if !on {
             frames?.cancel()
             frames = nil
+            EffectReport.shared?.meter.rest()
         } else if frames == nil, let scene = access.boardRoot.scene {
             frames = scene.subscribe(to: SceneEvents.Update.self) { [weak self] event in
                 let seconds = event.deltaTime
-                MainActor.assumeIsolated { self?.director.tick(seconds) }
+                MainActor.assumeIsolated {
+                    EffectReport.shared?.frame(seconds)
+                    effectWork(.draw) { self?.director.tick(seconds) }
+                }
             }
         }
     }

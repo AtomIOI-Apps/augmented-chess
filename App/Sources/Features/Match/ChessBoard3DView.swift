@@ -932,6 +932,10 @@ final class BoardScene {
     // MARK: - Sync & State Application
 
     func sync(_ snapshot: BoardSnapshot, hapticsEnabled: Bool) {
+        effectWork(.board) { apply(snapshot, hapticsEnabled: hapticsEnabled) }
+    }
+
+    private func apply(_ snapshot: BoardSnapshot, hapticsEnabled: Bool) {
         self.hapticsEnabled = hapticsEnabled
         latestSnapshot = snapshot
         guard isReady else { return }

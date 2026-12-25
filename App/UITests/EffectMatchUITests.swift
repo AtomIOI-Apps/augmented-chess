@@ -328,6 +328,8 @@ final class EffectMatchUITests: XCTestCase {
         shot("\(film)-end")
         wait(6, "every piece on its square", line: line) { element("uiTestPlacement").label == "ok" }
         let now = report()
+        // Longest waits between frames: to read next to a film, not to pass or fail by.
+        print("frame gaps \(card): \(now["gaps"] ?? "none")")
         XCTAssertEqual((now["looks"] ?? "").split(separator: ",").contains("own.\(card)"), look, "the look of \(card): \(now)", line: line)
         XCTAssertFalse("\(now)".contains("other.\(card)"), "the opponent does not have it: \(now)", line: line)
     }

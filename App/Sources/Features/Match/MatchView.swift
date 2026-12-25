@@ -1212,9 +1212,11 @@ struct MatchView: View {
                         controller.setBotThinking(false)
                         return
                     }
+                    EffectReport.shared?.meter.search(true)
                     let action = await Task.detached(priority: .userInitiated) {
                         MatchController.searchBotAction(request)
                     }.value
+                    EffectReport.shared?.meter.search(false)
                     guard !Task.isCancelled else {
                         controller.setBotThinking(false)
                         return

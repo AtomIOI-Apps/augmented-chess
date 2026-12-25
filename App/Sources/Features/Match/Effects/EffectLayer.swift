@@ -95,7 +95,7 @@ final class EffectLayer {
         if index < slots.count, slots[index].capacity >= count { return slots[index] }
         var capacity = 512
         while capacity < count { capacity *= 2 }
-        guard index <= slots.count, let mesh = Self.makeMesh(capacity), let resource = try? MeshResource(from: mesh) else { return nil }
+        guard index <= slots.count, let (mesh, resource) = effectWork(.mesh, { Self.makeResource(capacity) }) else { return nil }
         let entity = ModelEntity(mesh: resource, materials: [covering])
         entity.components.set(ModelSortGroupComponent(group: sorting, order: Int32(index)))
         root.addChild(entity)
@@ -124,6 +124,11 @@ final class EffectLayer {
         entity.components.set(DynamicLightShadowComponent(castsShadow: false))
         root.addChild(entity)
         return entity
+    }
+
+    private static func makeResource(_ capacity: Int) -> (LowLevelMesh, MeshResource)? {
+        guard let mesh = makeMesh(capacity), let resource = try? MeshResource(from: mesh) else { return nil }
+        return (mesh, resource)
     }
 
     private static func makeMesh(_ capacity: Int) -> LowLevelMesh? {
