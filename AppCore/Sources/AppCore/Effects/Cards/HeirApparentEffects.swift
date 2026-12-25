@@ -95,7 +95,7 @@ enum HeirApparentEffects {
         k.warm = 0.9 * Fx.io(beam)
         k.push = 0.015 * Fx.io(beam)
         crowns(&k, stage, but: i)
-        k.shaft([1, 0.88, 0.5], 0.75 * beam, to: [at.x, 0, at.y], from: [at.x - 0.55, 1.7, at.y - 1.2], radius: 0.10, overGarden: true)
+        k.shaft([1, 0.88, 0.5], 0.75 * beam, to: [at.x, 0, at.y], from: [at.x - 0.55, 1.7, at.y - 1.2], radius: 0.10)
         k.flat(.picture(.glow, [1, 0.84, 0.45], 0.8 * beam, add: 0.5), at.x, at.y, 0.30, y: 0.0013)
         k.light(FxLook.sun, 0.10 * beam, at.x, 0.3, at.y)
         // The crown rises, grows and comes down over the Pawn.

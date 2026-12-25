@@ -6,9 +6,9 @@ import XCTest
 final class EffectShaftTests: XCTestCase {
     private let eye: SIMD3<Float> = [0, 3.545396, 1.328283]
 
-    private func surfaces(to target: SIMD3<Float>, from source: SIMD3<Float>, overGarden: Bool) -> [EffectSurface] {
+    private func surfaces(to target: SIMD3<Float>, from source: SIMD3<Float>, radius: Float = 0.10) -> [EffectSurface] {
         var canvas = EffectCanvas(eye: eye, pitch: 1.22173)
-        canvas.shaft([1, 0.88, 0.5], 0.75, to: target, from: source, radius: 0.10, overGarden: overGarden)
+        canvas.shaft([1, 0.88, 0.5], 0.75, to: target, from: source, radius: radius)
         return EffectSurface.surfaces(of: canvas)
     }
 
@@ -19,7 +19,13 @@ final class EffectShaftTests: XCTestCase {
     }
 
     func testTheShaftIsCutWhereTheBoardEnds() throws {
-        let parts = surfaces(to: [0.06, 0, -0.30], from: [-0.49, 1.7, -1.5], overGarden: true)
+        try assertCut(surfaces(to: [0.06, 0, -0.30], from: [-0.49, 1.7, -1.5]))
+        // Ascended Monarch's two, down to a King on its first square.
+        try assertCut(surfaces(to: [0.06, -0.01, 0.42], from: [-0.69, 2, -1.28], radius: 0.105))
+        try assertCut(surfaces(to: [0.06, 0, 0.42], from: [-0.69, 2, -1.28], radius: 0.05))
+    }
+
+    private func assertCut(_ parts: [EffectSurface]) throws {
         XCTAssertEqual(parts.count, 2)
         let garden = try XCTUnwrap(parts.first), board = try XCTUnwrap(parts.last), edge = EffectSurface.boardEdge
         XCTAssertTrue(parts.allSatisfy { $0.additive && $0.vertices.count % 3 == 0 && $0.low.x <= $0.high.x })
@@ -42,19 +48,19 @@ final class EffectShaftTests: XCTestCase {
     }
 
     func testAShaftOverTheBoardHasNoGardenPart() {
-        XCTAssertEqual(surfaces(to: [0, 0, 0.1], from: [0, 0.3, 0.05], overGarden: true).count, 1)
+        XCTAssertEqual(surfaces(to: [0, 0, 0.1], from: [0, 0.3, 0.05]).count, 1)
     }
 
-    /// Only Heir Apparent asks for it; Ascended Monarch's shaft is as it was.
+    /// The slanting shafts only: the upright beams of other cards are drawn as they were.
     @MainActor
-    func testOnlyHeirApparentAsksForIt() {
+    func testOnlyTheSlantingShaftsAreCut() {
+        var cut: Set<String> = []
         for freeze in EffectRegistry.gallery {
             var canvas = EffectCanvas(eye: eye, pitch: 1.22173)
             let controller = MatchController(setup: .effectGallery(freeze), settings: AppStore.demo().profile.settings)
             _ = freeze.draw(on: &canvas, board: EffectStage(controller.projection, owner: .white, viewer: .white))
-            let asks = canvas.batches.contains { $0.style.overGarden }
-            if freeze.card != "heirApparent" { XCTAssertFalse(asks, freeze.text) }
+            if canvas.batches.contains(where: { $0.style.overGarden }) { cut.insert("\(freeze.card.rawValue):\(freeze.moment.name)") }
         }
-        XCTAssertEqual(surfaces(to: [0, 0, 0], from: [-0.75, 2, -1.7], overGarden: false).count, 2, "back and front layer")
+        XCTAssertEqual(cut, ["ascendedMonarch:pick", "heirApparent:use"])
     }
 }
