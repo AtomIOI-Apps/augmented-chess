@@ -39,6 +39,8 @@ struct MatchView: View {
     @State private var toast: String?
     /// The intro cover is down: the board is ready and the player has seen who they're playing.
     @State private var introLifted = false
+    /// The lifted cover has faded out and can be unmounted.
+    @State private var coverGone = false
     /// When a tap cut the flight short in this view.
     @State private var skippedAt: Date?
     /// The camera has reached the table and the card comes in.
@@ -49,6 +51,7 @@ struct MatchView: View {
     @State private var arrivalOver = false
     @State private var flowReport: String?
     @State private var moments = MatchMoments()
+    @State private var effectVeil = EffectVeilState()
     /// Runs from the end of the game to the result screen.
     @State private var finishTask: Task<Void, Never>?
 
@@ -57,6 +60,9 @@ struct MatchView: View {
     /// The flight test keeps it, to see what players see.
     private let skipsIntroFloor = ProcessInfo.processInfo.arguments.contains { $0.hasPrefix("-uiTest") }
         && !ProcessInfo.processInfo.arguments.contains("-uiTestFlight")
+    /// `-uiTestSlowCover`: only the intro cover fades slowly, so a UI test can tap during the fade.
+    private let slowsCover = ProcessInfo.processInfo.arguments.contains("-uiTestSlowCover")
+    private var coverSeconds: TimeInterval { slowsCover ? 8 : MatchIntroTiming.coverLift }
 
     /// The trip that is opening this match, `nil` once it is over or when there is none.
     private var trip: GardenFlightPlan? {
@@ -123,16 +129,38 @@ struct MatchView: View {
             FinishFlash(trigger: moments.flashes)
 
             // Covers the backdrop-only frames, the HUD pop-in and the board load (Phase 6 Fast Flow).
-            if !introLifted {
+            // It fades while still mounted: a view that is being removed can go on taking taps.
+            if !(introLifted && coverGone) {
                 introCover(setup: controller?.setup ?? setup, style: themeStyle)
+                    .allowsHitTesting(!introLifted)
+                    .accessibilityHidden(introLifted)
                     // No scaling: the table under the cover is the same table.
-                    .transition(.opacity)
+                    .opacity(introLifted ? 0 : 1)
+                    .animation(.easeInOut(duration: coverSeconds), value: introLifted)
+                    .transition(.asymmetric(insertion: .opacity, removal: .identity))
                     .zIndex(10)
             }
 
             onlineLayer
+
+            if slowsCover {
+                // `introShown` stays true until the cover has left the screen.
+                Text(!introLifted ? "up" : introShown ? "fading" : "gone")
+                    .font(.system(size: 1))
+                    .opacity(0.01)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+                    .allowsHitTesting(false)
+                    .accessibilityIdentifier("coverFade")
+                    .zIndex(11)
+            }
         }
         .animation(.easeInOut(duration: MatchIntroTiming.coverLift), value: introLifted)
+        .task(id: introLifted) {
+            coverGone = false
+            guard introLifted else { return }
+            try? await Task.sleep(for: .seconds(coverSeconds))
+            if !Task.isCancelled { coverGone = true }
+        }
         .onAppear {
             FlowTiming.markAppear()
             if controller == nil {
@@ -332,6 +360,7 @@ struct MatchView: View {
 
         ZStack {
             if !isTopDown {
+                if AppFeatures.showsBoardEffects { EffectDuskVeil(state: effectVeil) }
                 ChessBoard3DView(
                     snapshot: snapshot,
                     onTap: { square in
@@ -342,7 +371,9 @@ struct MatchView: View {
                     revealed: introLifted,
                     dealsIn: trip == nil,
                     onSettled: { boardSettled = true },
-                    onLanded: { batch, step in land(batch, step: step) }
+                    onLanded: { batch, step in land(batch, step: step) },
+                    veil: effectVeil,
+                    onAnyTap: { if controller.isFinished, !showResult { moments.resultRequested = true } }
                 )
                 .modifier(ResultBackdrop(active: showResult))
                 .ignoresSafeArea()
@@ -514,7 +545,10 @@ struct MatchView: View {
             showLegalMoves: controller.settings.showLegalMoves,
             inputLocked: inputLocked,
             rejectSequence: controller.rejectedTaps,
-            finish: controller.kingFall
+            finish: controller.kingFall,
+            effectsHeld: lingeringDraft != nil || controller.draftOnScreen != nil,
+            effectSetting: controller.settings.effects,
+            lastingID: controller.lastingID
         )
     }
 
@@ -1123,10 +1157,16 @@ struct MatchView: View {
         guard finished, !leaving, let controller, let reason = controller.endReason else { return }
         controller.recordIfFinished(into: store)
         let sequence = FinishSequence(reason: reason, steps: controller.animationBatch.events.count,
-                                      reduceMotion: reduceMotion)
+                                      reduceMotion: reduceMotion, fullEffects: showsFullEffects(controller))
         finishTask = Task { @MainActor in
             await playFinish(sequence, of: controller)
         }
+    }
+
+    /// The 3D board is on screen and draws its effects at the full level.
+    private func showsFullEffects(_ controller: MatchController) -> Bool {
+        AppFeatures.showsBoardEffects && controller.settings.boardView == .threeD && !EffectMemory.shared.isRough
+            && EffectLevel.now(setting: controller.settings.effects, reduceMotion: reduceMotion) == .full
     }
 
     /// Final landing → flash, sound and rumble → result. Cancelled by a rematch or leaving the match.
@@ -1134,7 +1174,8 @@ struct MatchView: View {
     private func playFinish(_ sequence: FinishSequence, of finished: MatchController) async {
         let clock = ContinuousClock()
         let deadline = clock.now.advanced(by: .seconds(sequence.landingTimeout))
-        while !moments.finalLanding, clock.now < deadline {
+        func tapped() -> Bool { sequence.tapOpensResult && moments.resultRequested }
+        while !moments.finalLanding, !tapped(), clock.now < deadline {
             try? await clock.sleep(for: .milliseconds(16))
             if Task.isCancelled { return }
         }
@@ -1151,7 +1192,12 @@ struct MatchView: View {
                 if Task.isCancelled { return }
             }
         }
-        try? await clock.sleep(until: landed.advanced(by: .seconds(sequence.resultDelay)), tolerance: nil)
+        let opening = landed.advanced(by: .seconds(sequence.resultDelay))
+        while sequence.tapOpensResult, !tapped(), clock.now < opening {
+            try? await clock.sleep(for: .milliseconds(16))
+            if Task.isCancelled { return }
+        }
+        if !tapped() { try? await clock.sleep(until: opening, tolerance: nil) }
         guard !Task.isCancelled, controller === finished else { return }
         sound?.play(resultCue(for: finished))
         withAnimation(reduceMotion ? Motion.fade : Motion.hero) { showResult = true }

@@ -256,6 +256,9 @@ public final class MatchController {
         return state.outcome?.winner
     }
 
+    /// The same for the whole match, also after a rejoin (which sets the match up anew).
+    public var lastingID: UUID { remote?.recordID ?? setup.id }
+
     public var endReason: EndReason? {
         if let manual = manualOutcome { return manual.reason }
         return state.outcome.map { Self.endReason(for: $0.reason) }

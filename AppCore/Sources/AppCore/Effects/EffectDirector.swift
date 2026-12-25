@@ -1,0 +1,279 @@
+import ChessCore
+import Foundation
+
+/// What the director needs from the 3D board. Everything is seen from the viewer's seat.
+@MainActor
+public protocol EffectHost: AnyObject {
+    /// The board now: pieces where they stand, facts of the newest projection.
+    func effectStage() -> EffectStage?
+    func effectCamera() -> (eye: SIMD3<Float>, pitch: Float)
+    /// Squares (x, z) with a move marker.
+    func effectMarkers() -> [SIMD2<Float>]
+    func show(_ canvas: EffectCanvas, mood: EffectMood)
+    func pose(_ pieces: [EffectPiece], open: Set<Square>)
+    /// Puts pieces back the way the board shows them.
+    func restore(_ pieces: Set<PieceID>)
+    /// Starts or stops the calls to `tick`.
+    func runClock(_ on: Bool)
+}
+
+/// Decides when clips start and end. It never blocks a tap, and it gives every piece back: when a clip
+/// ends, on a tap, on the next move, and by a timer if the frames stop coming.
+@MainActor
+public final class EffectDirector {
+    private weak var host: (any EffectHost)?
+    private var tracker = EffectTracker()
+    private var timeline: EffectTimeline
+    private var clock: Double = 0
+    private var sequence: Int?
+    /// Cues for steps that have not landed, for pieces the board has yet to add, and for finished drafts.
+    private var waiting: [EffectCue] = []
+    private var late: [EffectCue] = []
+    private var picks: [EffectCue] = []
+    private var posed: Set<PieceID> = []
+    private var landsAt: Double = 0
+    private var moving = false
+    private var watchdog: Task<Void, Never>?
+    /// The draft panel still covers the board.
+    var held = false
+    private let memory: EffectMemory
+    /// What the setting, the battery, the phone's temperature and Reduce Motion allow now. A change
+    /// during a clip counts from the next one.
+    public var level: EffectLevel {
+        didSet { if level != oldValue, applyLevel() { drawFrame() } }
+    }
+    /// Shows one exact moment instead of the match.
+    public var frozen: EffectFreeze?
+
+    public init(host: any EffectHost, level: EffectLevel = .full, reduceMotion: Bool = false,
+                memory: EffectMemory = EffectMemory(), cards: [AugmentID: CardEffects] = EffectRegistry.cards) {
+        self.host = host
+        self.memory = memory
+        self.level = reduceMotion ? .still : level
+        timeline = EffectTimeline(calm: self.level == .calm, reduceMotion: self.level == .still, cards: cards)
+    }
+
+    // MARK: Policy
+
+    /// The one place that decides which cues play and how. Every new cue passes here once.
+    /// The first use of a card by each player plays in full, every later one as its echo. Picks and
+    /// the rare moments (a broken shield, the sixth check) are always full.
+    private func admit(_ cues: [EffectCue]) -> [EffectCue] {
+        let uses = cues.filter { $0.moment == .use }.map { EffectMemory.Use(card: $0.card, owner: $0.owner) }
+        let repeats = memory.repeats(in: uses)
+        return cues.compactMap { cue in
+            var short = cue
+            short.moment = .echo
+            if cue.moment == .use, repeats.contains(EffectMemory.Use(card: cue.card, owner: cue.owner)),
+               timeline.clip(for: short) != nil { return short }
+            return timeline.clip(for: cue) == nil ? nil : cue
+        }
+    }
+
+    /// Never while a clip runs: a piece in the air keeps its way.
+    @discardableResult
+    private func applyLevel() -> Bool {
+        let now = memory.isRough ? min(level, .calm) : level
+        guard !timeline.isRunning, timeline.calm != (now == .calm) || timeline.reduceMotion != (now == .still) else { return false }
+        (timeline.calm, timeline.reduceMotion) = (now == .calm, now == .still)
+        return true
+    }
+
+    public var isRunning: Bool { timeline.isRunning }
+
+    // MARK: The board's calls, in the order of a move
+
+    /// A new snapshot, before the board touches its pieces.
+    /// `lasting` names the match across a rejoin.
+    public func update(match: UUID, lasting: UUID? = nil, batch: MoveAnimationBatch, projection: MatchProjection, held: Bool) {
+        // An open draft holds everything back, whatever the panel does.
+        self.held = held || projection.draft != nil
+        memory.enter(lasting ?? match)
+        if batch.sequence != sequence {
+            sequence = batch.sequence
+            end()
+        }
+        applyLevel()
+        switch tracker.update(match: match, batch: batch, projection: projection) {
+        case .none: break
+        case .adopt: end()
+        case .play(let cues): if frozen == nil { play(cues) }
+        }
+    }
+
+    func play(_ cues: [EffectCue]) {
+        let known = admit(cues)
+        waiting = known.filter { $0.step != nil }
+        picks = known.filter { $0.step == nil }
+    }
+
+    /// A clip will bring this new piece in, so the board must not drop it.
+    public func claims(_ piece: PieceID) -> Bool { (waiting + late + picks).contains { $0.piece == piece } }
+
+    /// Before a step moves: if a clip carries the piece, it starts now and the answer is when it lands.
+    public func carry(step: Int) -> Float? {
+        guard !timeline.reduceMotion, let stage = host?.effectStage() else { return nil }
+        let carriers = waiting.filter { $0.step == step && timeline.clip(for: $0)?.lands != nil }
+        guard let first = carriers.first, let lands = timeline.clip(for: first)?.lands else { return nil }
+        // Two cards on one move land together. The newest run poses the piece, so the first card goes last.
+        for cue in carriers.reversed() {
+            begin(cue, stage, at: clock + Double(lands - (timeline.clip(for: cue)?.lands ?? lands)))
+        }
+        waiting.removeAll { carriers.contains($0) }
+        landsAt = clock + Double(lands)
+        drawFrame()
+        return lands
+    }
+
+    /// The piece of this step touched down.
+    public func landed(step: Int) {
+        landsAt = 0
+        let due = waiting.filter { $0.step == step }
+        guard !due.isEmpty, let stage = host?.effectStage() else { return }
+        waiting.removeAll { $0.step == step }
+        for cue in due {
+            if cue.piece != nil, stage.index(cue.piece) == nil {
+                late.append(cue)
+            } else {
+                // The board moved the piece itself: only the part after the landing is left.
+                begin(cue, stage, at: clock, skip: timeline.clip(for: cue)?.lands ?? 0)
+            }
+        }
+        drawFrame()
+    }
+
+    /// After every snapshot, and once more when a move has finished.
+    public func settled(moving: Bool) {
+        self.moving = moving
+        if !moving {
+            waiting.removeAll()
+            if !held, let stage = host?.effectStage() {
+                for cue in late where stage.index(cue.piece) != nil { begin(cue, stage, at: clock) }
+                late.removeAll()
+                var at = clock
+                for cue in picks {
+                    begin(cue, stage, at: at)
+                    at += timeline.reduceMotion ? 0.5 : Double(timeline.clip(for: cue)?.length ?? 0)
+                }
+                picks.removeAll()
+            }
+        }
+        drawFrame()
+    }
+
+    // MARK: Ending
+
+    /// A tap: the looks jump to their end. A piece still in the air lands first.
+    public func skip() {
+        guard timeline.isRunning, clock >= landsAt else { return }
+        _ = timeline.finish()
+        drawFrame()
+    }
+
+    /// The board stops: nothing is drawn, every piece is given back.
+    public func clear() {
+        end()
+        moving = false
+        host?.show(EffectCanvas(), mood: EffectMood())
+        host?.runClock(false)
+    }
+
+    /// The app leaves the screen. What happens meanwhile is shown, not replayed.
+    public func suspend() {
+        tracker = EffectTracker()
+        end()
+        drawFrame()
+    }
+
+    private func end() {
+        _ = timeline.finish()
+        watchdog?.cancel()
+        watchdog = nil
+        waiting.removeAll()
+        late.removeAll()
+        picks.removeAll()
+        landsAt = 0
+        host?.restore(posed)
+        posed.removeAll()
+        host?.pose([], open: [])
+    }
+
+    private func begin(_ cue: EffectCue, _ stage: EffectStage, at start: Double, skip: Float = 0) {
+        guard timeline.start(cue, stage: stage, at: start, skip: skip) else { return }
+        let limit = max(0, timeline.end - clock) + 0.2
+        watchdog?.cancel()
+        watchdog = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: UInt64(limit * 1_000_000_000))
+            guard !Task.isCancelled else { return }
+            self?.giveUp()
+        }
+    }
+
+    private func giveUp() {
+        guard timeline.isRunning else { return }
+        _ = timeline.finish()
+        drawFrame()
+    }
+
+    // MARK: Frames
+
+    public func tick(_ seconds: Double) {
+        clock += min(max(seconds, 0), 0.1)
+        if level == .full { memory.frame(seconds, running: timeline.isRunning) }
+        _ = timeline.prune(clock)
+        applyLevel()
+        drawFrame()
+    }
+
+    /// Draws the current moment once.
+    public func drawFrame() {
+        guard let host, var live = host.effectStage() else { return }
+        let camera = host.effectCamera()
+        var canvas = EffectCanvas(eye: camera.eye, pitch: camera.pitch, calm: timeline.calm,
+                                  reduceMotion: timeline.reduceMotion, markers: host.effectMarkers())
+        if let frozen {
+            let stage = frozen.draw(on: &canvas, board: rested(live))
+            let mood = canvas.takeMood()
+            host.pose(stage.pieces, open: stage.openSquares)
+            host.show(canvas, mood: mood)
+            host.runClock(true)
+            return
+        }
+        // A picked card shows nothing before its own clip.
+        for cue in picks { live.facts.cards[cue.owner]?.remove(cue.card) }
+        // The sprout stays on the frame until the late clip takes it from there.
+        for cue in waiting + late where cue.moment == .extra("late") { live.facts.waiting[cue.owner, default: []].insert(cue.card) }
+        timeline.drawOwned(on: &canvas, live: live, clock: Float(clock.truncatingRemainder(dividingBy: 600)))
+        _ = canvas.takeMood()
+        let frame = timeline.draw(on: &canvas, at: clock)
+
+        var known: Set<PieceID> = []
+        var pieces = frame.pieces.reversed().filter { known.insert($0.id).inserted }
+        // New pieces stay unseen until their clip, also while a draft holds it back.
+        for cue in picks + late {
+            guard let i = live.index(cue.piece), known.insert(live.pieces[i].id).inserted else { continue }
+            var hidden = live.pieces[i]
+            hidden.show = false
+            pieces.append(hidden)
+        }
+        host.restore(posed.subtracting(known))
+        host.pose(pieces, open: frame.openSquares)
+        posed = known
+        host.show(canvas, mood: frame.mood)
+        host.runClock(moving || timeline.isRunning || timeline.isAnimated(live.facts))
+    }
+
+    /// The same pieces on the centres of their squares: a frozen moment is posed again every frame.
+    private func rested(_ stage: EffectStage) -> EffectStage {
+        guard let frozenRest else {
+            self.frozenRest = (frozen, stage)
+            return stage
+        }
+        if frozenRest.0 != frozen || Set(frozenRest.1.pieces.map(\.id)) != Set(stage.pieces.map(\.id)) {
+            self.frozenRest = (frozen, stage)
+            return stage
+        }
+        return frozenRest.1
+    }
+    private var frozenRest: (EffectFreeze?, EffectStage)?
+}

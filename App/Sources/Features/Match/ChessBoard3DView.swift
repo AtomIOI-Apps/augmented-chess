@@ -29,6 +29,13 @@ struct BoardSnapshot: Equatable, Sendable {
     var rejectSequence: Int = 0
     /// The losing king once the match ended by king capture: slow final move, dolly, topple.
     var finish: KingFall? = nil
+    /// The draft panel covers the board: effects of new cards wait.
+    var effectsHeld = false
+    var effectSetting = EffectSetting.full
+    /// The match across a rejoin, for "first use in full".
+    var lastingID: UUID? = nil
+    /// One frozen effect moment (gallery).
+    var moment: EffectFreeze? = nil
 
     /// The boards have no per-square elements, so this is what VoiceOver hears about marked squares.
     var spokenState: String {
@@ -60,9 +67,13 @@ struct ChessBoard3DView: View {
     var onSettled: (() -> Void)? = nil
     /// Step `i` of `batch` just landed (sounds and haptics fire here).
     var onLanded: ((MoveAnimationBatch, Int) -> Void)? = nil
+    var veil: EffectVeilState? = nil
+    /// Every tap on the board, also while input is locked.
+    var onAnyTap: (() -> Void)? = nil
 
     @Environment(\.hapticsOn) private var hapticsOn
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.scenePhase) private var scenePhase
     @State private var scene = BoardScene()
 
     var body: some View {
@@ -89,6 +100,7 @@ struct ChessBoard3DView: View {
             configureScene()
             await scene.loadTemplates()
             scene.finishInitialSync(snapshot)
+            scene.startEffects(reduceMotion: reduceMotion, veil: veil)
         }
         .onChange(of: revealed) { _, value in
             scene.reveal(value)
@@ -96,11 +108,16 @@ struct ChessBoard3DView: View {
         .onChange(of: size) { _, value in
             scene.fit(value)
         }
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .background { scene.effects?.director.suspend() }
+        }
         .background(.clear)
         .gesture(
             SpatialTapGesture()
                 .targetedToAnyEntity()
                 .onEnded { value in
+                    scene.effects?.director.skip()
+                    onAnyTap?()
                     guard !snapshot.inputLocked, !scene.isAnimating else { return }
                     if let square = scene.square(forEntity: value.entity) {
                         onTap(square)
@@ -149,7 +166,8 @@ final class BoardScene {
         static let overlayY: Float = 0.002
         static let markerY: Float = 0.0024
         static let haloY: Float = 0.0014
-        static let voidCapY: Float = -0.02
+        /// The floor of a missing square: flush with the undersides of the tiles beside it, so it leaves no gap.
+        static let voidCapY: Float = -tileHeight
         static let coordY: Float = -0.0032
         static let coordOffset: Float = 0.515
         static let coordSize: Float = 0.044
@@ -344,6 +362,8 @@ final class BoardScene {
     @ObservationIgnored private var kingRim: Entity?
 
     @ObservationIgnored private(set) var isAnimating = false
+    @ObservationIgnored private(set) var effects: EffectBoard?
+    @ObservationIgnored private var effectLights: [DirectionalLight] = []
 
     // MARK: - Build & Lifecycle
 
@@ -572,6 +592,7 @@ final class BoardScene {
         flashTasks.removeAll()
         flashingSquares.removeAll()
         clearMotionState()
+        effects?.director.clear()
         isAnimating = false
     }
 
@@ -614,11 +635,12 @@ final class BoardScene {
         rimLight.shadow = nil
         rimLight.look(at: [0, 0, 0], from: [0.35, 2.40, -2.30], relativeTo: nil)
         root.addChild(rimLight)
+        effectLights = [keyLight, fillLight, rimLight]
     }
 
     private func buildFrame(style: BoardThemeStyle) {
         let frameMat = Self.frameMaterial(style: style)
-        let frameMesh = MeshResource.generateBox(
+        let frameMesh = Self.frameMesh() ?? .generateBox(
             size: [Layout.frameSize, Layout.frameHeight, Layout.frameSize],
             cornerRadius: 0.004
         )
@@ -644,6 +666,49 @@ final class BoardScene {
             boardRoot.addChild(bar)
             return bar
         }
+    }
+
+    /// The frame as four strips around the squares, so that a missing square is a real hole. One mesh,
+    /// with the wood laid over the whole outer square, so the grain is not squeezed into a strip.
+    private static func frameMesh() -> MeshResource? {
+        let outer = Layout.frameSize / 2, inner = Layout.boardSize / 2
+        let up = SIMD3<Float>(0, Layout.frameHeight / 2, 0)
+        var positions: [SIMD3<Float>] = [], normals: [SIMD3<Float>] = []
+        var uvs: [SIMD2<Float>] = [], indices: [UInt32] = []
+        // Corners go counterclockwise as seen from the side the normal points to.
+        func quad(_ corners: [SIMD3<Float>], _ normal: SIMD3<Float>) {
+            let first = UInt32(positions.count)
+            for p in corners {
+                positions.append(p)
+                normals.append(normal)
+                uvs.append(SIMD2<Float>(0.5 + p.x / Layout.frameSize, 0.5 - p.z / Layout.frameSize))
+            }
+            indices += [first, first + 1, first + 2, first, first + 2, first + 3]
+        }
+        // Tops: the far and near strips run the full width, the side strips fill in between.
+        let strips: [(x0: Float, x1: Float, z0: Float, z1: Float)] = [
+            (-outer, outer, -outer, -inner), (-outer, outer, inner, outer),
+            (-outer, -inner, -inner, inner), (inner, outer, -inner, inner),
+        ]
+        for s in strips {
+            quad([[s.x0, up.y, s.z1], [s.x1, up.y, s.z1], [s.x1, up.y, s.z0], [s.x0, up.y, s.z0]], [0, 1, 0])
+        }
+        // Sides: the outer edge faces out, the inner edge faces into the holes.
+        let directions: [SIMD3<Float>] = [[0, 0, 1], [0, 0, -1], [1, 0, 0], [-1, 0, 0]]
+        for direction in directions {
+            for (distance, facing) in [(outer, direction), (inner, -direction)] {
+                let middle = direction * distance
+                let along = simd_cross(SIMD3<Float>(0, 1, 0), facing) * distance
+                let low: SIMD3<Float> = middle - up, high: SIMD3<Float> = middle + up
+                quad([low - along, low + along, high + along, high - along], facing)
+            }
+        }
+        var descriptor = MeshDescriptor(name: "frame")
+        descriptor.positions = MeshBuffers.Positions(positions)
+        descriptor.normals = MeshBuffers.Normals(normals)
+        descriptor.textureCoordinates = MeshBuffers.TextureCoordinates(uvs)
+        descriptor.primitives = .triangles(indices)
+        return try? MeshResource.generate(from: [descriptor])
     }
 
     private func buildSquaresAndOverlays(style: BoardThemeStyle) {
@@ -673,6 +738,7 @@ final class BoardScene {
         let contactShadowMat = Self.contactShadowMaterial()
 
         squares.reserveCapacity(64)
+        let voidCapMesh = MeshResource.generatePlane(width: Layout.squareSize, depth: Layout.squareSize)
         voidCaps.reserveCapacity(64)
         overlays.reserveCapacity(64)
         captureRings.reserveCapacity(64)
@@ -699,7 +765,7 @@ final class BoardScene {
             boardRoot.addChild(tile)
             squares.append(tile)
 
-            let voidCap = ModelEntity(mesh: overlayMesh, materials: [overlayMaterials.voidCap])
+            let voidCap = ModelEntity(mesh: voidCapMesh, materials: [overlayMaterials.voidCap])
             voidCap.position = [pos.x, Layout.voidCapY, pos.z]
             voidCap.isEnabled = false
             boardRoot.addChild(voidCap)
@@ -800,6 +866,8 @@ final class BoardScene {
         if lastSnapshot == snapshot { return }
         let previousSnapshot = lastSnapshot
         lastSnapshot = snapshot
+        effects?.update(snapshot)
+        defer { effects?.director.settled(moving: isAnimating) }
 
         applyTheme(board: snapshot.boardTheme, piece: snapshot.pieceTheme)
         applyViewer(snapshot.viewer, animated: true)
@@ -857,6 +925,7 @@ final class BoardScene {
         let boardChanged = lastThemeKey?.board != board
         let pieceChanged = lastThemeKey?.piece != piece
         lastThemeKey = key
+        effects?.director.skip()
 
         if boardChanged {
             let style = BoardThemeStyle.forTheme(board)
@@ -981,7 +1050,7 @@ final class BoardScene {
                 let isArrival = hadPieces && pieces[piece.id] == nil
                 pieces[piece.id]?.removeFromParent()
                 let spawned = spawnPiece(piece, at: sqView.square)
-                if isArrival, dealAllowed { drop(spawned) }
+                if isArrival, dealAllowed { if effects?.director.claims(piece.id) != true { drop(spawned) } }
                 pieces[piece.id] = spawned
                 pieceMeta[piece.id] = expectedMeta
             }
@@ -1021,6 +1090,7 @@ final class BoardScene {
     // MARK: - Overlays & Halos
 
     func applyOverlays(_ snapshot: BoardSnapshot) {
+        defer { if effects != nil { hideDrawnHalos(snapshot) } }
         var hintsByTo: [Square: [MoveHint]] = [:]
         if snapshot.showLegalMoves {
             for hint in snapshot.hints {
@@ -1159,6 +1229,7 @@ final class BoardScene {
     }
 
     private func flashShield(at index: Int) {
+        guard effects == nil else { return }
         guard index < overlays.count else { return }
         flashTasks[index]?.cancel()
         flashingSquares.insert(index)
@@ -1199,6 +1270,7 @@ final class BoardScene {
                 if let latest = latestSnapshot {
                     reconcile(latest.projection)
                     applyOverlays(latest)
+                    effects?.director.settled(moving: false)
                 }
             }
         }
@@ -1207,9 +1279,15 @@ final class BoardScene {
             if Task.isCancelled { break }
             guard let pieceEntity = pieces[event.pieceID] else {
                 onLanded?(batch, index)
+                effects?.director.landed(step: index)
                 continue
             }
-            if dealAllowed {
+            hideContactShadow(at: event.move.from)
+            if finishing == nil, let lands = effects?.director.carry(step: index) {
+                // The clip carries a castling Rook along with the King.
+                if let castling = castlingRook(event) { hideContactShadow(at: castling.from) }
+                await carriedStep(event, entity: pieceEntity, index: index, batch: batch, lands: lands)
+            } else if dealAllowed {
                 await juicyStep(event, entity: pieceEntity, index: index, batch: batch)
             } else {
                 await plainStep(event, entity: pieceEntity, index: index, batch: batch)
@@ -1222,6 +1300,23 @@ final class BoardScene {
         } else if batch.givesCheck {
             nudgeCamera()
         }
+    }
+
+    /// A step whose piece an effect clip carries: the board only waits for the landing and does the rest.
+    private func carriedStep(_ event: StepEvent, entity pieceEntity: Entity, index: Int, batch: MoveAnimationBatch, lands: Float) async {
+        let start = SIMD3<Float>(pieceEntity.position.x, 0, pieceEntity.position.z)
+        try? await Task.sleep(nanoseconds: UInt64(Double(lands) * 1_000_000_000))
+        if Task.isCancelled { return }
+        onLanded?(batch, index)
+        effects?.director.landed(step: index)
+        if !event.shieldAbsorbed, let id = event.captured?.id, let victim = pieces.removeValue(forKey: id) {
+            pieceMeta.removeValue(forKey: id)
+            knockBack(victim, awayFrom: start)
+            shakeCamera()
+        }
+        try? await Task.sleep(nanoseconds: UInt64(Anim.squashDuration * 1_000_000_000))
+        if Task.isCancelled || event.move.promotion == nil { return }
+        await spinPromotion(pieceEntity, at: Self.squarePosition(event.landedOn), square: event.landedOn)
     }
 
     /// Reduce Motion: the original lift → slide → settle, victim shrinks in place.
@@ -1258,6 +1353,7 @@ final class BoardScene {
         try? await Task.sleep(nanoseconds: UInt64(Anim.settleDuration * 1_000_000_000))
         if Task.isCancelled { return }
         onLanded?(batch, index)
+        effects?.director.landed(step: index)
     }
 
     /// Phase 7c: arc (knights hop high, sliders skim low and fast), land with squash + dust,
@@ -1276,6 +1372,7 @@ final class BoardScene {
 
         // Impact.
         onLanded?(batch, index)
+        effects?.director.landed(step: index)
         let victimID = event.shieldAbsorbed ? nil : event.captured?.id
         if let victimID, let victim = pieces.removeValue(forKey: victimID) {
             pieceMeta.removeValue(forKey: victimID)
@@ -1482,6 +1579,22 @@ final class BoardScene {
 
     /// The rook hops over the king instead of snapping at the end of the batch.
     private func hopCastlingRook(_ event: StepEvent) async {
+        guard let castling = castlingRook(event) else { return }
+        let rook = castling.rook
+        let end = Self.squarePosition(castling.to)
+        hideContactShadow(at: castling.from)
+        await arc(rook, from: Self.squarePosition(castling.from), to: end, apex: Anim.arcApex, duration: 0.24, tilt: 0)
+        if Task.isCancelled { return }
+        rook.name = "pc-\(castling.to.index)"
+        dust(at: end)
+    }
+
+    /// The Rook that goes with a castling King, and its way. Nil for every other move.
+    private func castlingRook(_ event: StepEvent) -> (rook: Entity, from: Square, to: Square)? {
+        switch event.move.flag {
+        case .castleKingside, .castleQueenside, .quickCastle: break
+        default: return nil
+        }
         let rank = event.move.from.rank
         // The King lands on the g-file (kingside) or c-file (queenside). A quick castle targets the
         // Rook's square, which can be any file.
@@ -1489,13 +1602,14 @@ final class BoardScene {
         let from = event.move.flag == .quickCastle ? event.move.to : Square(index: rank * 8 + (kingside ? 7 : 0))
         let to = Square(index: rank * 8 + (kingside ? 5 : 3))
         guard let entry = pieces.first(where: { $0.value.name == "pc-\(from.index)" }),
-              pieceMeta[entry.key]?.kind == .rook else { return }
-        let rook = entry.value
-        let end = Self.squarePosition(to)
-        await arc(rook, from: Self.squarePosition(from), to: end, apex: Anim.arcApex, duration: 0.24, tilt: 0)
-        if Task.isCancelled { return }
-        rook.name = "pc-\(to.index)"
-        dust(at: end)
+              pieceMeta[entry.key]?.kind == .rook else { return nil }
+        return (entry.value, from, to)
+    }
+
+    /// A piece leaving a square takes its shadow along; `reconcile` sets all shadows right again.
+    private func hideContactShadow(at square: Square) {
+        guard square.index < contactShadows.count else { return }
+        contactShadows[square.index].isEnabled = false
     }
 
     /// The pawn spins up a little, the square flashes, and the end-of-batch reconcile swaps the model.
@@ -1635,6 +1749,31 @@ final class BoardScene {
         for ring in dustPool { ring.isEnabled = false }
         for marker in moveDots { marker.scale = [1, 1, 1] }
         for marker in captureRings { marker.scale = [1, 1, 1] }
+    }
+
+    // MARK: - Card Effects
+
+    /// Once the board stands; nothing is built while effects are off.
+    func startEffects(reduceMotion: Bool, veil: EffectVeilState?) {
+        guard AppFeatures.showsBoardEffects, effects == nil, isReady else { return }
+        let board = EffectBoard(access: EffectBoardAccess(
+            boardRoot: boardRoot, cameraAnchor: cameraAnchor, lights: effectLights, veil: veil,
+            snapshot: { [unowned self] in self.latestSnapshot ?? self.lastSnapshot },
+            pieces: { [unowned self] in self.pieces },
+            tile: { [unowned self] square in self.squares.indices.contains(square.index) ? self.squares[square.index] : nil },
+            camera: { [unowned self] in self.restingCamera },
+            material: { [unowned self] color in color == .white ? self.whitePieceMaterial : self.blackPieceMaterial },
+            paint: { entity, material in Self.applyMaterial(material, to: entity) }
+        ), reduceMotion: reduceMotion)
+        effects = board
+        board.start()
+        if let snapshot = latestSnapshot ?? lastSnapshot { applyOverlays(snapshot) }
+    }
+
+    private func hideDrawnHalos(_ snapshot: BoardSnapshot) {
+        for view in snapshot.projection.squares where halos.indices.contains(view.square.index) && !EffectRegistry.keepsHalo(view) {
+            halos[view.square.index].isEnabled = false
+        }
     }
 
     // MARK: - Hit Testing & Helpers

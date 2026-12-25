@@ -120,8 +120,12 @@ public struct FinishSequence: Equatable, Sendable {
     public let flashes: Bool
     /// The result appears this long after the landing.
     public let resultDelay: Double
+    /// The board shows the winning flower first; a tap on it opens the result at once.
+    public let tapOpensResult: Bool
 
-    public init(reason: EndReason, steps: Int, reduceMotion: Bool) {
+    /// `fullEffects`: the 3D board is on screen and shows its effects at the full level.
+    public init(reason: EndReason, steps: Int, reduceMotion: Bool, fullEffects: Bool = false) {
+        tapOpensResult = reason == .sixfoldCheck && fullEffects && !reduceMotion
         kingFalls = reason == .kingCaptured
         flashes = kingFalls && !reduceMotion
         impactDelay = kingFalls ? 0.12 : 0
@@ -132,6 +136,9 @@ public struct FinishSequence: Equatable, Sendable {
         case .resignation, .drawAgreed:
             landingTimeout = 0
             resultDelay = 0.35
+        case .sixfoldCheck where tapOpensResult:
+            landingTimeout = 0.6 + Double(max(steps, 1)) * 0.6
+            resultDelay = 2
         case .timeout, .stalemate, .sixfoldCheck, .moveLimit:
             landingTimeout = 0
             resultDelay = 0.55

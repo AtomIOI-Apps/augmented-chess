@@ -40,6 +40,7 @@ struct AugmentedChessApp: App {
         WindowGroup {
             ZStack {
                 RootView()
+                if AppFeatures.showsEffectGallery { EffectGalleryView() }
                 if showingUITestMatch {
                     MatchView(setup: Self.uiTestSetup,
                               onExit: { showingUITestMatch = false })

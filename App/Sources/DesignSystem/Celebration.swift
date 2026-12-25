@@ -10,6 +10,8 @@ struct MatchMoments: Equatable {
     var flashes = 0
     /// The move that ended the match has landed on the board.
     var finalLanding = false
+    /// A tap on the board after the end: don't wait for the result any longer.
+    var resultRequested = false
 }
 
 // MARK: - Match screen
