@@ -410,7 +410,14 @@ struct MatchView: View {
                     Spacer(minLength: 0)
                 }
 
-                moveBar(controller: controller)
+                if controller.keepsCardStrip {
+                    // Always one height, so the flat board keeps its size and the table's rim stays clear.
+                    ZStack { moveBar(controller: controller) }
+                        .frame(minHeight: 44)
+                        .padding(.bottom, -4)
+                } else {
+                    moveBar(controller: controller)
+                }
 
                 ownBar(controller: controller)
                     .onChange(of: snapshot.spokenState) { _, text in
@@ -743,6 +750,8 @@ struct MatchView: View {
                         Text(isTurn ? "Your Turn" : (color == .white ? "White" : "Black"))
                             .font(.system(size: 12, weight: .semibold))
                             .foregroundStyle(isTurn ? Palette.sage700 : Palette.ink3)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.75)
                     }
                 }
             }
@@ -908,28 +917,34 @@ struct MatchView: View {
         let double = controller.twoStep
         if let double, double.first != nil {
             ViewThatFits(in: .horizontal) {
-                HStack(spacing: 8) { secondMoveRow(controller: controller) }
-                VStack(spacing: 6) { secondMoveRow(controller: controller) }
+                secondMoveRow("Now your second move", controller: controller)
+                secondMoveRow("Your second move", controller: controller)
+                secondMoveRow("Second move", controller: controller)
             }
             .padding(.horizontal, 12)
         } else if double != nil || controller.twinStepAvailable || controller.swapAvailable {
-            VStack(spacing: 6) {
-                if double != nil { cardPrompt("Double Time: move twice", id: "doubleTimePrompt") }
-                HStack(spacing: 8) {
-                    if controller.twinStepAvailable { TwinStepPill(controller: controller) }
-                    if controller.swapAvailable {
-                        CardPill(title: "Swap", systemImage: "arrow.left.arrow.right", identifier: "swapPill",
-                                 spoken: "Vanguard Swap, swap two neighbours") { controller.beginSwap() }
-                    }
-                }
+            ViewThatFits(in: .horizontal) {
+                turnStartRow(double == nil ? nil : "Double Time: move twice", controller: controller)
+                turnStartRow(double == nil ? nil : "Move twice", controller: controller)
+            }
+            .padding(.horizontal, 12)
+        }
+    }
+
+    private func turnStartRow(_ prompt: String?, controller: MatchController) -> some View {
+        HStack(spacing: 8) {
+            if let prompt { cardPrompt(prompt, id: "doubleTimePrompt") }
+            if controller.twinStepAvailable { TwinStepPill(controller: controller) }
+            if controller.swapAvailable {
+                CardPill(title: "Swap", systemImage: "arrow.left.arrow.right", identifier: "swapPill",
+                         spoken: "Vanguard Swap, swap two neighbours") { controller.beginSwap() }
             }
         }
     }
 
-    @ViewBuilder
-    private func secondMoveRow(controller: MatchController) -> some View {
-        cardPrompt("Now your second move", id: "doubleTimePrompt")
+    private func secondMoveRow(_ prompt: String, controller: MatchController) -> some View {
         HStack(spacing: 8) {
+            cardPrompt(prompt, id: "doubleTimePrompt")
             CardPill(title: "Just one move", systemImage: "checkmark", identifier: "justOneMove") {
                 controller.playJustOneMove()
             }
@@ -942,6 +957,7 @@ struct MatchView: View {
         Text(text)
             .font(.system(size: 14.5, weight: .semibold))
             .foregroundStyle(Palette.ink)
+            .lineLimit(1)
             .padding(.horizontal, 14)
             .padding(.vertical, 10)
             .background(hudGlassSurface)
@@ -950,13 +966,15 @@ struct MatchView: View {
     }
 
     private func confirmMoveBar(move: MoveHint, controller: MatchController) -> some View {
-        HStack(spacing: 10) {
+        HStack(spacing: 8) {
             Text(move.confirmTitle)
                 .font(.system(size: 14.5, weight: .semibold))
                 .foregroundStyle(Palette.ink)
                 .lineLimit(1)
+                .minimumScaleFactor(0.8)
+                .accessibilityIdentifier("confirmTitle")
 
-            Spacer(minLength: 6)
+            Spacer(minLength: 0)
 
             Button("Cancel") {
                 controller.cancelPendingMove()
@@ -980,7 +998,7 @@ struct MatchView: View {
             .accessibilityIdentifier("confirmMove")
         }
         .padding(.horizontal, 14)
-        .padding(.vertical, 10)
+        .padding(.vertical, controller.keepsCardStrip ? 5 : 10)
         .background(hudGlassSurface)
     }
 

@@ -84,6 +84,11 @@ public struct GardenSeat: Equatable, Sendable {
         }
     }
 
+    /// The table's front rim on screen, as a fraction of the view's height.
+    public static func rimY(size: CGSize) -> Double? {
+        screenPoint(boardX: 0, boardZ: GardenScene.tableHalfWidth / boardScale, size: size)?.y
+    }
+
     /// Where a point on the squares (in the 3D board's space) appears, as fractions of the view.
     public static func screenPoint(boardX: Double, boardZ: Double, size: CGSize) -> (x: Double, y: Double)? {
         let camera = GardenFlight.camera(at: GardenFlight.duration, idle: 0, size: size)
