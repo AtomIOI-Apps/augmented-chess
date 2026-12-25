@@ -59,6 +59,8 @@ public struct EffectFacts: Equatable, Sendable {
     public var cooldowns: [PlayerColor: [AugmentID: Int]] = [:]
     /// Cards whose work still waits for room (Reinforcements with a full row).
     public var waiting: [PlayerColor: Set<AugmentID>] = [:]
+    /// Glass Cannon's armoured pieces: how many sixths of the glass are there. 0 when just broken, 6 with a shield.
+    public var glass: [PieceID: Int] = [:]
     /// Pieces the Recombobulator changed, as far as this phone has seen it: the position does not tell.
     public var changed: Set<PieceID> = []
     /// Double Time's first move while it is only previewed.
@@ -73,6 +75,9 @@ public struct EffectFacts: Equatable, Sendable {
             guard let piece = view.piece else { continue }
             if view.isHeir { heirs.insert(piece.id) }
             if (view.status?.shield ?? 0) > 0 { shields.insert(piece.id) }
+            if let status = view.status, status.tags[GlassCannon.glassTag] != nil {
+                glass[piece.id] = status.shield > 0 ? 6 : max(0, 6 - (status.tags[GlassCannon.regrowTag] ?? 6))
+            }
             if piece.kind == .king { kings[piece.color] = piece.id }
         }
         for player in projection.players {

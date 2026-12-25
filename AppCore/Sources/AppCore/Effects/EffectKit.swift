@@ -132,7 +132,9 @@ public struct EffectStyle: Hashable, Sendable {
     public var rim: Float = 1
     public var hue: Float = 0
     public var sparkle = true
-    /// Glass that grows from its foot (the cocoon): the share that is there.
+    /// Glass whose colours are laid on instead of added. Added in linear light over a pale piece they end in plain white.
+    public var vivid = false
+    /// Glass that grows from its foot (the cocoon, the armour): the share that is there.
     public var grow: Float = 1
     /// Above 1 the skirt of coloured streaks is thinner.
     public var narrow: Float = 1

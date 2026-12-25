@@ -136,7 +136,7 @@ public struct EffectSurface: Sendable {
             case .crack: result += crack(batch, alpha, eye: canvas.eye)
             case .well: result += wells(batch, alpha, eye: canvas.eye)
             case .glass:
-                result += glass(s.grow < 1 && batch.mesh == .cocoon ? .cocoon(upTo: s.grow) : .of(batch.mesh), batch, alpha, eye: canvas.eye)
+                result += glass(s.grow >= 1 ? .of(batch.mesh) : batch.mesh == .cocoon ? .cocoon(upTo: s.grow) : .of(batch.mesh).cut(upTo: s.grow), batch, alpha, eye: canvas.eye)
             }
         }
         return result
@@ -152,10 +152,10 @@ public struct EffectSurface: Sendable {
     private static func glass(_ shape: EffectGeometry, _ batch: EffectBatch, _ alpha: Float, eye: SIMD3<Float>) -> [EffectSurface] {
         let s = batch.style, sheet = isSheet(batch.mesh)
         // Over the shining figure inside a cocoon, added colour ends in plain white: there it is laid on.
-        let cocoon = batch.mesh == .cocoon
+        let cocoon = batch.mesh == .cocoon, laid = cocoon || s.vivid
         var result: [EffectSurface] = []
         // Coloured petals keep little of the pale body: on the page their glass has no white in it.
-        var body = EffectSurface(look: .glass, tint: s.color, opacity: s.wheel == nil ? (cocoon ? alpha * 0.6 : alpha) : alpha * 0.1)
+        var body = EffectSurface(look: .glass, tint: s.color, opacity: s.wheel == nil ? (s.vivid ? alpha * 0.45 : cocoon ? alpha * 0.6 : alpha) : alpha * 0.1)
         body.build(shape, batch.copies, eye: eye, sheet: sheet) { p, n, _ in
             let g = Glass(p, n, eye: eye)
             return SIMD2(s.sparkle ? Fx.clamp(g.glint, 0.01, 0.99) : 0.01, ramp(g.edge))
@@ -171,12 +171,12 @@ public struct EffectSurface: Sendable {
             result.append(tinted)
         }
         guard s.rim > 0 else { return result }
-        var rim = EffectSurface(look: .rainbow, tint: .one, opacity: min(1, alpha * s.rim) * (s.wheel == nil ? 1 : 0.4), additive: !cocoon)
+        var rim = EffectSurface(look: .rainbow, tint: .one, opacity: min(1, alpha * s.rim) * (s.wheel == nil ? 1 : 0.4) * (s.vivid ? 0.9 : 1), additive: !laid)
         rim.build(shape, batch.copies, eye: eye, sheet: sheet) { p, n, _ in
             let g = Glass(p, n, eye: eye)
             // Eight turns fit the ramp; the middle keeps every place on the board inside it.
             let turns = g.edge * 0.85 + s.hue.truncatingRemainder(dividingBy: 1) + Fx.dot(p, [1.9, 2.3, 1.4])
-            return SIMD2(Fx.clamp((turns + 3.5) / 8), ramp(g.edge))
+            return SIMD2(Fx.clamp((turns + 3.5) / 8), ramp(s.vivid ? 0.42 + 0.56 * g.edge : g.edge))
         }
         result.append(rim)
         return result

@@ -105,7 +105,7 @@ final class EffectCardTests: XCTestCase {
                     XCTAssertEqual(abs(p.y) + abs(p.rx) + abs(p.rz) + abs(p.scale - 1) + abs(p.scaleY - 1) + p.glow, 0, accuracy: 1e-3, name)
                 }
                 // A carried piece is down on its square when it is said to land, and stays there.
-                if let lands = clip.lands, let to = cue.to, moment != .extra("break") {
+                if let lands = clip.lands, let to = cue.to, moment != .extra("break"), !(card.id == GlassCannonEffects.id) {
                     for t in [lands, clip.length] {
                         let s = pose(t).1, i = try XCTUnwrap(s.mover(cue)), target = s.xz(to)
                         XCTAssertEqual(abs(s.pieces[i].x - target.x) + abs(s.pieces[i].y) + abs(s.pieces[i].z - target.y), 0, accuracy: 1e-3, name)

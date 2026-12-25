@@ -333,6 +333,12 @@ public struct MatchSetup: Identifiable, Hashable, Sendable {
             // The draft offers the two cards that rebuild an army at the pick.
             setup.draftStyle = .prismaticChaos
             scenario.pool = [Recombobulator.id, GlassCannon.id]
+        case "glass":
+            // The same pick; then h6xg5 runs into the armoured Bishop, whose glass grows back. The next draft offers the other card.
+            setup.draftStyle = .prismaticChaos
+            scenario = MatchScenario(startFEN: scenario.startFEN,
+                                     replies: ["h7h6", "h6g5", "a7a6", "b7b6", "c7c6", "d7d6", "g7g6", "h6h5", "f7f6"])
+            scenario.pool = [Recombobulator.id, GlassCannon.id]
         case "badges":
             // Next to each other on the tallest pieces and the Knight.
             scenario.cards = [ScenarioCard(id: HeirApparent.id), ScenarioCard(id: GlassCannon.id)]

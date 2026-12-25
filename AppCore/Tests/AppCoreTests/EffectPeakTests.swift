@@ -9,7 +9,7 @@ final class EffectPeakTests: XCTestCase {
         "phantomCavalry:pick": 14, "heirApparent:use": 13, "necromancersToll:pick": 17, "necromancersToll:use": 14, "vanguardSwap:use": 13,
         "sixfoldCheck:pick": 26, "sixfoldCheck:use": 20, "sixfoldCheck:sixth": 20,
         // Drawn glass pieces (EffectFigure) come on top: two draws each, at most four in the pick, one on a double turn.
-        "recombobulator:pick": 21, "doubleTime:pick": 21, "doubleTime:use": 14, "doubleTime:second": 16,
+        "glassCannon:pick": 13, "recombobulator:pick": 21, "doubleTime:pick": 21, "doubleTime:use": 14, "doubleTime:second": 16,
     ]
 
     /// Limits of one clip: triangles, loose pieces by tier, one light, looks and draws.

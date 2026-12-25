@@ -1,6 +1,6 @@
 import XCTest
 
-/// One picture per frozen effect moment, in four launches of about 20 to 35 each. Not part of the default run:
+/// One picture per frozen effect moment, in five launches of about 20 to 35 each. Not part of the default run:
 /// -only-testing:AugmentedChessUITests/EffectGalleryUITests.
 final class EffectGalleryUITests: XCTestCase {
     @MainActor

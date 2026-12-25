@@ -65,15 +65,22 @@ final class EffectFigures {
         return Square(file: line(x), rank: 7 - line(z)) ?? .named("a1")
     }
 
+    /// The leaning is meant from the viewer's seat, so for Black its axes turn round.
+    private static func turn(_ figure: EffectFigure, _ sign: Float) -> simd_quatf {
+        var turn = simd_quatf(angle: figure.turn, axis: [0, 1, 0])
+        let lean = figure.lean * [sign, 1, sign], angle = simd_length(lean)
+        if angle > 1e-4 { turn = simd_quatf(angle: angle, axis: lean / angle) * turn }
+        guard figure.tilt != .zero else { return turn }
+        let tilt = EffectBasis(rx: figure.tilt.x * sign, ry: 0, rz: figure.tilt.y * sign)
+        return simd_quatf(simd_float3x3(tilt.x, tilt.y, tilt.z)) * turn
+    }
+
     private func stand(_ figure: EffectFigure, _ key: Key, on square: Square, sign: Float) {
         var copy = copies[key] ?? Copy(entity: make(figure.kind, figure.color, square))
         if copy.entity.parent == nil { stone.addChild(copy.entity) }
         let at = figure.at * [sign, 1, sign], entity = copy.entity
         entity.isEnabled = true
-        // The leaning is meant from the viewer's seat, so for Black both axes turn round.
-        let lean = EffectBasis(rx: figure.tilt.x * sign, ry: 0, rz: figure.tilt.y * sign)
-        let rotation = simd_quatf(simd_float3x3(lean.x, lean.y, lean.z)) * simd_quatf(angle: figure.turn, axis: [0, 1, 0])
-        entity.transform = Transform(scale: SIMD3(repeating: figure.scale), rotation: rotation, translation: at)
+        entity.transform = Transform(scale: SIMD3(repeating: figure.scale), rotation: Self.turn(figure, sign), translation: at)
         if figure.alpha < 0.999 {
             entity.components.set(OpacityComponent(opacity: figure.alpha))
         } else {
@@ -109,7 +116,7 @@ final class EffectFigures {
             var surface = sheet.surface
             surface.opacity = min(1, surface.opacity * figure.alpha * style.alpha)
             sheet.entity.transform = Transform(scale: SIMD3(repeating: figure.scale),
-                                               rotation: simd_quatf(angle: figure.turn, axis: [0, 1, 0]) * half, translation: figure.at)
+                                               rotation: Self.turn(figure, 1) * half, translation: figure.at)
             sheet.entity.model?.materials = [layer.material(for: surface)]
         }
     }

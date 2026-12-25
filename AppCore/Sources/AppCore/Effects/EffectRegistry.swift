@@ -39,6 +39,7 @@ public enum EffectRegistry {
         RecombobulatorEffects.card,
         DoubleTimeEffects.card,
         ShatteredBoardEffects.card,
+        GlassCannonEffects.card,
     ]
 
     /// False when the layer draws its own sign for everything this square's plain halo stands for.
@@ -50,8 +51,12 @@ public enum EffectRegistry {
     public static func gallery(part: String?) -> [EffectFreeze] {
         let numbers = (part ?? "").split(separator: "/").compactMap { Int($0) }
         guard numbers.count == 2, numbers[1] > 0, (1...numbers[1]).contains(numbers[0]) else { return gallery }
-        let ids = Set(list.indices.filter { $0 * numbers[1] / list.count == numbers[0] - 1 }.map { list[$0].id })
-        return gallery.filter { ids.contains($0.card) }
+        // Whole cards, in order; a card belongs to the part its middle picture falls into.
+        let all = gallery
+        return list.flatMap { card -> [EffectFreeze] in
+            let own = all.filter { $0.card == card.id }, first = all.firstIndex { $0.card == card.id } ?? 0
+            return (2 * first + own.count) * numbers[1] / (2 * all.count) == numbers[0] - 1 ? own : []
+        }
     }
 
     /// Every gallery picture, in order.
@@ -82,6 +87,11 @@ public struct EffectFreeze: Hashable, Sendable {
         var stage = board
         stage.owner = cue.owner
         card.demo.facts(moment, &stage.facts)
+        if card.id == GlassCannonEffects.id {
+            // The rings and the rest of the armour, which the timeline draws in a match.
+            let carried = moment == .owned ? [] : GlassCannonEffects.carried(cue, stage)
+            GlassCannonEffects.lasting(&canvas, stage, except: carried, armour: moment != .owned)
+        }
         if let clip = card.clips[moment] {
             clip.pose(&canvas, &stage, cue, min(seconds, clip.length))
         } else {
