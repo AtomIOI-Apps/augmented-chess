@@ -214,7 +214,7 @@ final class BoardScene {
         static let badgeOffset: Float = 0.046
         /// The turns until a shield is back stand on the foot of their piece, in the near outer corner of its square.
         static let countSize: Float = 0.058
-        static let countOffset: SIMD3<Float> = [0.022, -0.026, 0.05]
+        static let countOffset: SIMD3<Float> = [0.022, -0.028, 0.10]
         static let countY: Float = 0.03
 
         static func badgeY(above kind: PieceKind) -> Float {

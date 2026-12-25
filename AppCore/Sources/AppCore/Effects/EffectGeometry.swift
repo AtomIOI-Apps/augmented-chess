@@ -158,13 +158,12 @@ public struct EffectSurface: Sendable {
             result.append(tinted)
         }
         guard s.rim > 0 else { return result }
-        var rim = EffectSurface(look: .rainbow, tint: s.vivid ? SIMD3(repeating: 0.9) : .one,
-                                opacity: min(1, alpha * s.rim) * (s.wheel == nil ? 1 : 0.4) * (s.vivid ? 0.8 : 1), additive: !laid)
+        var rim = EffectSurface(look: .rainbow, tint: .one, opacity: min(1, alpha * s.rim) * (s.wheel == nil ? 1 : 0.4) * (s.vivid ? 0.9 : 1), additive: !laid)
         rim.build(shape, batch.copies, eye: eye, sheet: sheet) { p, n, _ in
             let g = Glass(p, n, eye: eye)
             // Eight turns fit the ramp; the middle keeps every place on the board inside it.
             let turns = g.edge * 0.85 + s.hue.truncatingRemainder(dividingBy: 1) + Fx.dot(p, [1.9, 2.3, 1.4])
-            return SIMD2(Fx.clamp((turns + 3.5) / 8), ramp(s.vivid ? 0.25 + 0.7 * g.edge : g.edge))
+            return SIMD2(Fx.clamp((turns + 3.5) / 8), ramp(s.vivid ? 0.42 + 0.56 * g.edge : g.edge))
         }
         result.append(rim)
         return result
