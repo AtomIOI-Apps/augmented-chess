@@ -27,7 +27,7 @@ struct PrimaryButtonStyle: ButtonStyle {
             .scaleEffect(configuration.isPressed ? 0.97 : 1)
             .animation(.spring(response: 0.26, dampingFraction: 0.7), value: configuration.isPressed)
             .onChange(of: configuration.isPressed) { _, pressed in
-                if pressed { sound?.play(.tap, gain: 0.9) }
+                if pressed { sound?.play(.tap) }
             }
             .sensoryFeedback(.impact(flexibility: .soft, intensity: 0.75), trigger: configuration.isPressed) { _, pressed in
                 pressed && hapticsOn
@@ -56,7 +56,7 @@ struct SecondaryButtonStyle: ButtonStyle {
             .scaleEffect(configuration.isPressed ? 0.97 : 1)
             .animation(.spring(response: 0.26, dampingFraction: 0.7), value: configuration.isPressed)
             .onChange(of: configuration.isPressed) { _, pressed in
-                if pressed { sound?.play(.tap, gain: 0.7) }
+                if pressed { sound?.play(.tap, gain: 0.95) }
             }
             .sensoryFeedback(.impact(flexibility: .soft, intensity: 0.5), trigger: configuration.isPressed) { _, pressed in
                 pressed && hapticsOn
@@ -79,7 +79,7 @@ struct QuietButtonStyle: ButtonStyle {
             .scaleEffect(configuration.isPressed ? 0.96 : 1)
             .animation(.spring(response: 0.26, dampingFraction: 0.7), value: configuration.isPressed)
             .onChange(of: configuration.isPressed) { _, pressed in
-                if pressed { sound?.play(.tap, gain: 0.6) }
+                if pressed { sound?.play(.tap, gain: 0.9) }
             }
     }
 }
@@ -98,7 +98,7 @@ struct PressableStyle: ButtonStyle {
             .brightness(configuration.isPressed ? -0.015 : 0)
             .animation(.spring(response: 0.28, dampingFraction: 0.72), value: configuration.isPressed)
             .onChange(of: configuration.isPressed) { _, pressed in
-                if pressed { sound?.play(.tap, gain: 0.55) }
+                if pressed { sound?.play(.tap, gain: 0.85) }
             }
             .sensoryFeedback(.impact(flexibility: .soft, intensity: 0.45), trigger: configuration.isPressed) { _, pressed in
                 pressed && hapticsOn

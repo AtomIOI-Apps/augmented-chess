@@ -225,7 +225,7 @@ struct RatingCountRow: View {
             try? await Task.sleep(for: .seconds(pause))
             guard !Task.isCancelled else { return }
             shown = value
-            sound?.play(.clockTick, pitch: 1 + Float(index) * (delta > 0 ? 0.03 : -0.02), gain: 0.5)
+            sound?.play(.clockTick, pitch: 1 + Float(index) * (delta > 0 ? 0.03 : -0.02), gain: 0.85)
         }
         haptics?.play(.snap)
         guard !reduceMotion else { return }

@@ -38,7 +38,7 @@ struct RootView: View {
             }
         }
         .sensoryFeedback(.selection, trigger: tab) { _, _ in hapticsOn }
-        .onChange(of: tab) { _, _ in sound?.play(.tabSwitch, gain: 0.7) }
+        .onChange(of: tab) { _, _ in sound?.play(.tabSwitch) }
         // Warm the 3D piece cache at launch so the first match board is ready on tap.
         .task { await BoardScene.preloadTemplates() }
     }

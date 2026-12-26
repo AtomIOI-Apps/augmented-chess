@@ -19,7 +19,7 @@ App/Sources/            SwiftUI app (iOS 26)
                         2D top-down vector board (ChessBoard2DView), toggled in MatchView;
                         Match/Effects draws the augment animations on the 3D board
                         Online: create, join and rejoin a match
-App/Resources/          Fonts (OFL) and the 3D chess pieces (USDZ, CC0)
+App/Resources/          Fonts (OFL), the 3D chess pieces (USDZ, CC0) and the generated sounds
 App/Assets.xcassets     Augment illustrations, rank badges, icons, app icon
 App/UITests/            AugmentedChessUITests: screenshot tour of every screen (sample data via -demo);
                         LiveMatchUITests: live 3D match tour; plus lobby, flow, draft,
@@ -28,7 +28,8 @@ App/UITests/            AugmentedChessUITests: screenshot tour of every screen (
 project.yml             XcodeGen spec (the .xcodeproj is generated, not committed)
 ci/                     Export options, App Store Connect setup, simulator picker,
                         preflight.sh (local preflight), api-map.py (public API signature map),
-                        make-sounds.py (all sounds) and shader-check/ (garden shader on Linux)
+                        make-sounds.py and sounds/ (the sound engine), test-sounds.py (checks
+                        the WAVs) and shader-check/ (garden shader on Linux)
 .github/workflows/      CI: tests → build → TestFlight; UI tests + screenshots
 ```
 
