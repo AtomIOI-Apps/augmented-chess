@@ -172,7 +172,7 @@ extension Bundle {
 
 struct LicensesView: View {
     private let items: [(String, String)] = [
-        ("Chess pieces", "\u{201C}Chess Set\u{201D} 3D model by Riley Queen, Poly Haven. CC0 1.0."),
+        ("Chess pieces", "Original 3D models, generated for Augmented Chess by its own scripts. No third-party models."),
         ("Playfair Display", "Copyright 2017 The Playfair Display Project Authors. SIL Open Font License 1.1."),
         ("Cinzel", "Copyright 2020 The Cinzel Project Authors. SIL Open Font License 1.1."),
         ("Sound effects", "Original, generated for Augmented Chess by its own synthesizer script. No third-party audio."),

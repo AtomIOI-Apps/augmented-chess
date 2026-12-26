@@ -315,6 +315,23 @@ final class EffectNewGoldTests: XCTestCase {
         return t
     }
 
+    /// Half a turn does not bring five battlements back onto themselves: a Rook that turned would jump on landing.
+    func testOnlyPiecesThatLookTheSameAfterHalfATurnGoRoundWithTheTurntable() throws {
+        try everySeat { viewer, sq, fen, side in
+            let t = swapped(sq, fen("4k3/p7/8/8/8/2P5/2R5/1NB1K3"), viewer: viewer, "c2", "c3")
+            let rook = try XCTUnwrap(t.id(sq("c3")), side), pawn = try XCTUnwrap(t.id(sq("c2")), side)
+            t.update()
+            t.place()
+            t.director.settled(moving: false)
+            var turned: [PieceID: Float] = [:]
+            t.run(0.8) {
+                for id in [rook, pawn] { turned[id] = max(turned[id] ?? 0, abs(t.posed[id]?.ry ?? 0)) }
+            }
+            XCTAssertEqual(turned[rook], 0, side)
+            XCTAssertGreaterThan(turned[pawn] ?? 0, 2, side)
+        }
+    }
+
     func testTheTurntableBringsBothPiecesOver() throws {
         for (a, b) in [("b1", "c1"), ("c2", "c3")] {
             try everySeat { viewer, sq, fen, side in
