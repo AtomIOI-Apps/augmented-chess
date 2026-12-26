@@ -43,7 +43,7 @@ public struct GardenCamera: Equatable, Sendable {
 
 /// The path from the closed gate to the player's seat at the chess table.
 public enum GardenFlight {
-    public static let duration: TimeInterval = 1.35
+    public static let duration: TimeInterval = 0.95
 
     /// Behind the second arch the camera starts to rise over the table.
     private static let riseZ: Double = 16.4

@@ -78,7 +78,7 @@ public enum MatchIntroTiming {
     /// Building the board blocks the main thread, so it waits until the card stands still.
     public static let boardDelay: TimeInterval = 0.4
     /// How long the card stays up at least.
-    public static let readableFloor: TimeInterval = 1.8
+    public static let readableFloor: TimeInterval = 1.0
 
     /// The cover fades to the board in this time.
     public static let coverLift: TimeInterval = 0.35

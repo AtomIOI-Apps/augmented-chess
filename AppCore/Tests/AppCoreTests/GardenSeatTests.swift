@@ -9,6 +9,8 @@ final class GardenSeatTests: XCTestCase {
 
     /// Printed by the approved web mock-up (design-refs/match-sim): time, x, y, z, centre, pitch,
     /// focal, roll, gate, then where the point (1, 1.3, 25) lands on a 393 x 852 screen.
+    /// The mock-up flies for 1.35 s; the app takes the same path in `GardenFlight.duration`.
+    private let mockUpLength = 1.35
     private let mockUp: [[Double]] = [
         [0, 0, 1.75, -1.6, 0.335, 0, 560, 0, 0, 217.552632, 294.893684],
         [0.3, 0.245108, 1.974976, 1.586671, 0.373403, 0.008695, 560, 0.034468, 0.693323, 214.551672, 329.411556],
@@ -21,7 +23,7 @@ final class GardenSeatTests: XCTestCase {
 
     func testFlightMatchesTheApprovedMockUp() throws {
         for row in mockUp {
-            let camera = GardenFlight.camera(at: row[0], idle: 0, size: phone)
+            let camera = GardenFlight.camera(at: row[0] / mockUpLength * GardenFlight.duration, idle: 0, size: phone)
             let p = try XCTUnwrap(GardenScene.project(x: 1, y: 1.3, z: 25, camera: camera, size: phone))
             let values = [camera.x, camera.y, camera.z, camera.centre, camera.pitch, camera.focal,
                           camera.roll, camera.gate, p.x, p.y]
@@ -120,7 +122,7 @@ final class GardenSeatTests: XCTestCase {
 
     func testPedestalAreaStartsAtTheNearTableEdge() throws {
         let size = CGSize(width: 393, height: 852)
-        for time in [0.9, 1.1, GardenFlight.duration] {
+        for time in [0.63, 0.77, GardenFlight.duration] {
             let camera = GardenFlight.camera(at: time, idle: 0, size: size)
             let edge = try XCTUnwrap(GardenScene.project(x: 0, y: GardenScene.tableTop, z: GardenScene.tableFront,
                                                          camera: camera, size: size))

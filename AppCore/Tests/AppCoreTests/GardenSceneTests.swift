@@ -5,7 +5,7 @@ final class GardenSceneTests: XCTestCase {
     private let phones = [CGSize(width: 393, height: 852), CGSize(width: 440, height: 956)]
 
     private var flightTimes: [TimeInterval] {
-        (0...135).map { Double($0) / 100 }
+        (0...135).map { GardenFlight.duration * Double($0) / 135 }
     }
 
     func testRestCameraStandsBeforeTheClosedGate() {
@@ -150,7 +150,7 @@ final class GardenSceneTests: XCTestCase {
     }
 
     func testSurfacePointInvertsTheProjection() throws {
-        for t in [0, 1.0, GardenFlight.duration] {
+        for t in [0, 0.7, GardenFlight.duration] {
             let camera = GardenFlight.camera(at: t, idle: 0, size: phones[0])
             for y in [0, GardenScene.tableTop] {
                 let z = camera.z + 4

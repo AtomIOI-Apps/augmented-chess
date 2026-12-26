@@ -296,7 +296,7 @@ struct MatchView: View {
     private func introCard(setup: MatchSetup) -> some View {
         let profile = store.profile
         let duel = setup.mode == .duel
-        // Avatars slide in from the sides, VS stamps in, ranked opponent flips over (all within the 0.6 s floor).
+        // Avatars slide in from the sides, VS stamps in, ranked opponent flips over (all within the readable floor).
         let still = introShown || reduceMotion
         let caption: String = switch setup.mode {
         case .ranked: "Ranked · Matched near \(Format.grouped(profile.rating))"
@@ -1352,7 +1352,7 @@ struct MatchView: View {
     }
 
     /// Waits for the flight, brings the card in and lets the board load under it, then lifts the
-    /// cover once the board is ready and a short readable floor has passed (0.6 s, none in UI tests).
+    /// cover once the board is ready and a short readable floor has passed (1 s, none in UI tests).
     /// `MatchIntroTiming` holds the rules, with a backstop for a board that never reports.
     @MainActor
     private func runIntro() async {

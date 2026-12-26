@@ -94,7 +94,7 @@ final class GardenFlightUITests: XCTestCase {
 
     func testFlightLandsOnTheCardThenTheMatch() {
         let start = tapPlay()
-        for (index, moment) in [0.4, 0.8, 1.2].enumerated() {
+        for (index, moment) in [0.3, 0.6, 0.9].enumerated() {
             let wait = moment - Date().timeIntervalSince(start)
             if wait > 0 { Thread.sleep(forTimeInterval: wait) }
             let ms = Int(Date().timeIntervalSince(start) * 1000)
@@ -149,9 +149,9 @@ final class GardenFlightUITests: XCTestCase {
         let report = flowReport()
         shotTiming("56-skip-tapped-at-\(Int(tapped * 1000))ms", report)
         // On a slow runner the tap can come after the landing; then there was nothing to skip.
-        if tapped < 0.9 {
+        if tapped < 0.6 {
             let card = value("card", in: report) ?? Int.max
-            XCTAssertLessThan(card, 1_350, "the tap brings the card in early: \(report)")
+            XCTAssertLessThan(card, 950, "the tap brings the card in early: \(report)")
         }
     }
 
