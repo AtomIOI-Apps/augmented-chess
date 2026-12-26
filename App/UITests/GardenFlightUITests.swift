@@ -155,10 +155,12 @@ final class GardenFlightUITests: XCTestCase {
         }
     }
 
-    /// Seconds between two taps of a burst. A burst is one event, but the call also waits for the app to
-    /// rest, so this compares a long burst with a short one. Rather too small than too large.
+    /// Taps in one burst: the most XCUITest allows. They come about 0.06 s apart.
+    private static let burstTaps = 10
+
+    /// Seconds from the first to the last tap of a burst: what a burst takes longer than one tap.
     /// The taps go to the selected mode, where they change nothing.
-    private func burstTapSpacing() -> TimeInterval {
+    private func measureBurst() -> TimeInterval {
         let casual = app.buttons["seg-Casual"]
         XCTAssertTrue(casual.waitForExistence(timeout: 15), "app opens on the Play hub")
         casual.tap()
@@ -167,65 +169,110 @@ final class GardenFlightUITests: XCTestCase {
             casual.tap(withNumberOfTaps: taps, numberOfTouches: 1)
             return Date().timeIntervalSince(start)
         }
-        let short = max(seconds(taps: 5), seconds(taps: 5))
-        return (seconds(taps: 45) - short) / 40
+        var one = TimeInterval.infinity, all = TimeInterval.infinity
+        for _ in 0..<3 {
+            one = min(one, seconds(taps: 1))
+            all = min(all, seconds(taps: Self.burstTaps))
+        }
+        return all - one
     }
 
     /// Tapping on through the "You vs" card must not choose a card nobody has looked at.
-    /// Single taps come too slowly for this (0.6 s apart), so the taps are one burst on the middle card.
+    ///
+    /// The app lets a tap pick once the draft has been up for 0.6 s and the last tap is 0.4 s ago. Single
+    /// taps come too slowly to test that, and so do bursts in a row. So one burst goes across the 0.6 s
+    /// mark: its first taps come too early, its last ones too soon after another tap. Each try is judged by
+    /// its own times, and a try that shows nothing is repeated in a new match.
+    ///
+    /// The taps are sent through SpringBoard, which lands them at the same place on the screen: a tap sent
+    /// through the app waits until the app is at rest, and it never is while the match opens.
     func testTappingThroughTheCardPicksNothing() {
-        let spacing = burstTapSpacing()
-        let spacingMs = Int(spacing * 1000)
-        // The app takes a tap after 0.4 s of rest as meant, so a slower burst cannot test it.
-        guard spacing > 0.001, spacing < 0.3 else {
-            return XCTFail("proves nothing: the taps of a burst come \(spacingMs) ms apart, 1 to 300 ms needed")
+        let visibleFor = 0.6, quietFor = 0.4, tries = 5
+        let screen = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+        let span = measureBurst()
+        guard span > 0.3, span / Double(Self.burstTaps - 1) < quietFor / 2 else {
+            return XCTFail("proves nothing: a burst of \(Self.burstTaps) taps lasts \(Int(span * 1000)) ms")
         }
-        let taps = Int((7 / spacing).rounded(.up)) + 1
+        func ms(_ seconds: TimeInterval) -> Int { Int((seconds * 1000).rounded()) }
 
-        _ = tapPlay()
-        let played = Date()   // the app got the tap on Play before this
-        app.tap(withNumberOfTaps: taps, numberOfTouches: 1)
-        let returned = Date().timeIntervalSince(played)
+        var seen: [String] = []
+        for attempt in 1...tries {
+            if attempt > 1 {
+                app.terminate()
+                app.launch()
+            }
+            let play = app.buttons["playButton"]
+            XCTAssertTrue(play.waitForExistence(timeout: 15), "app opens on the Play hub")
+            app.buttons["seg-Casual"].tap()
+            Thread.sleep(forTimeInterval: 1.5)   // warm: piece templates preload at launch
+            let target = screen.coordinate(withNormalizedOffset: .zero)
+                .withOffset(CGVector(dx: play.frame.midX, dy: play.frame.midY))
+            // The app reports its time from Play to the draft at the moment the "You vs" card goes. The cards
+            // themselves say nothing: they may exist under it.
+            let reported = app.staticTexts.matching(
+                NSPredicate(format: "identifier == 'flowTapToPlayableMs' AND label MATCHES '[0-9]+ .*'")).firstMatch
 
-        // Long enough for a pick by the last tap to show, well inside the draft's 25 s limit.
-        Thread.sleep(forTimeInterval: 1.2)
-        let draft = app.descendants(matching: .any)["draftOverlay"].firstMatch
-        let open = (0..<3).filter {
-            let card = app.buttons["draftCard-\($0)"].firstMatch
-            return card.exists && card.isEnabled
+            // All times are in seconds after this moment.
+            let start = Date()
+            func now() -> TimeInterval { Date().timeIntervalSince(start) }
+            target.tap()
+            while !reported.exists, now() < 15 {}
+            let seenUp = now()
+            Thread.sleep(forTimeInterval: 0.08)
+            let burst = now()
+            screen.tap(withNumberOfTaps: Self.burstTaps, numberOfTouches: 1)
+            Thread.sleep(forTimeInterval: 1.2)   // a pick by the last tap shows by now
+
+            let draft = app.descendants(matching: .any)["draftOverlay"].firstMatch
+            let open = (0..<3).filter {
+                let card = app.buttons["draftCard-\($0)"].firstMatch
+                return card.exists && card.isEnabled
+            }
+            let untouched = draft.exists && open.count == 3
+
+            // The app counts from the tap on Play, which came after `start`: the draft was not up before this.
+            guard let playable = flowReport().first.flatMap({ Int($0) }) else {
+                seen.append("try \(attempt): the app did not report when the draft came up")
+                continue
+            }
+            let up = Double(playable) / 1000
+            // What is left is the most a tap can take from the call to the app.
+            let delay = seenUp - up
+            // How long the draft had been up: at most at the first tap, at least at the last one.
+            let first = burst + delay - up
+            let last = burst + span - seenUp
+            let times = "first-tap=\(ms(first))ms-at-most_last-tap=\(ms(last))ms-at-least_draft=\(playable)ms"
+            seen.append("try \(attempt): \(untouched ? "untouched" : "picked") \(times)")
+            shot("58-burst-\(attempt)-\(untouched ? "untouched" : "picked")-\(times)")
+
+            guard delay >= 0 else { continue }
+            if !untouched {
+                // A first tap after the mark is a fair pick.
+                guard first < visibleFor else { continue }
+                return XCTFail("a card was picked by tapping through; cards still open: \(open); \(seen)")
+            }
+            guard last > visibleFor else { continue }
+            print("GUARD burst=\(ms(span))ms \(seen)")
+            oneTapPicks(screen, draft: draft)
+            return
         }
-        let untouched = draft.exists && open.count == 3
+        XCTFail("proves nothing: no burst went across the \(visibleFor) s mark in \(tries) tries; \(seen)")
+    }
 
-        // The last tap came at least this long after Play: the call can only start the burst later.
-        let lastTap = Double(taps - 1) * spacing
-        let report = flowReport()
-        guard let playable = report.first.flatMap({ Int($0) }) else {
-            shot("58-burst-no-draft-time")
-            return XCTFail("proves nothing: the app did not report when the draft came up")
-        }
-        let overlap = Int(lastTap * 1000) - playable
-        let times = "taps=\(taps)_every=\(spacingMs)ms_draft=\(playable)ms_last-tap=\(overlap)ms-after"
-        shot("58-burst-\(untouched ? "untouched" : "picked")-\(times)")
-        shot("58-burst-returned-\(Int(returned * 1000))ms-after-play")
-        // The draft must be up for 0.6 s before it takes any tap; the rest is margin for the measuring.
-        XCTAssertGreaterThan(overlap, 1000, "proves nothing: the burst ended too early; \(times)")
-        XCTAssertTrue(draft.exists, "the draft is still there; \(times)")
-        XCTAssertEqual(open, [0, 1, 2], "all three cards can still be picked; \(times)")
-        guard untouched else { return }
-
-        // The burst was on the middle card: below its info button, above its Reroll.
-        let middle = CGPoint(x: app.frame.midX, y: app.frame.midY)
+    /// The burst was on the middle card, and the same touch, once and after a rest, picks it.
+    private func oneTapPicks(_ screen: XCUIApplication, draft: XCUIElement) {
+        let touch = CGPoint(x: screen.frame.midX, y: screen.frame.midY)
         let info = app.buttons["draftInfo-1"].firstMatch.frame
         let reroll = app.buttons["draftReroll-1"].firstMatch
-        XCTAssertGreaterThan(middle.x, app.buttons["draftInfo-0"].firstMatch.frame.maxX + 24, "right of the left card")
-        XCTAssertLessThan(middle.x, info.maxX, "on the middle card")
-        XCTAssertGreaterThan(middle.y, info.maxY + 4, "below the info button")
+        XCTAssertGreaterThan(touch.x, app.buttons["draftInfo-0"].firstMatch.frame.maxX + 24, "right of the left card")
+        XCTAssertLessThan(touch.x, info.maxX, "on the middle card")
+        XCTAssertGreaterThan(touch.y, info.maxY + 4, "below the info button")
         XCTAssertTrue(reroll.exists, "the middle card has its Reroll button")
-        XCTAssertLessThan(middle.y, reroll.frame.minY - 4, "above the Reroll button")
+        XCTAssertLessThan(touch.y, reroll.frame.minY - 4, "above the Reroll button")
+        XCTAssertTrue(draft.exists, "the draft is still there")
 
-        // The same touch, once and after a rest, picks: so the burst did reach a card that works.
         Thread.sleep(forTimeInterval: 1.2)
-        app.tap(withNumberOfTaps: 1, numberOfTouches: 1)
+        screen.tap(withNumberOfTaps: 1, numberOfTouches: 1)
         let gone = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == false"), object: draft)
         XCTAssertEqual(XCTWaiter().wait(for: [gone], timeout: 5), .completed, "one tap after a pause picks")
         shot("59-burst-then-one-tap-picked")
