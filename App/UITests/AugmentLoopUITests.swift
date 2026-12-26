@@ -61,7 +61,8 @@ final class AugmentLoopUITests: XCTestCase {
     func testPlayerLoopsHoldsAndCloses() {
         openCatalog()
         open("sanctuaryTiles")
-        XCTAssertLessThan(player.frame.maxY, app.frame.maxY, "the player is visible without scrolling")
+        XCTAssertLessThanOrEqual(player.frame.maxY, app.frame.maxY - 8, "the player is visible without scrolling")
+        XCTAssertLessThanOrEqual(app.buttons["loop.all"].frame.maxY, app.frame.maxY - 8, "the chips are visible without scrolling")
         XCTAssertEqual(title.label, "Selected")
         XCTAssertTrue(wait(40) { title.label != "Selected" }, "the title changes by itself")
         shot("loop-all")

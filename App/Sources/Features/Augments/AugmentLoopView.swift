@@ -6,28 +6,31 @@ import SwiftUI
 /// Never on top of a match: a second 3D board would run beside the first.
 struct AugmentLoopView: View {
     private let loop: EffectLoop
+    private let height: CGFloat
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.scenePhase) private var scenePhase
     /// Built once the sheet is up.
     @State private var controller: MatchController?
     @State private var boardReady = false
+    /// The board has faded in. The loop waits for it, or its first moments would pass unseen.
+    @State private var boardShown = false
     @State private var veil = EffectVeilState()
     @State private var held: EffectMoment?
     /// The player asked for it. With Reduce Motion nothing starts by itself.
     @State private var started = false
 
-    private static let height: CGFloat = 300
     /// The camera is made for a whole match screen. The board is drawn on one of this height, and the
     /// player shows the middle of it, where the table just fits.
-    private static let screenHeight: CGFloat = height / 0.45
+    private var screenHeight: CGFloat { height / 0.45 }
     /// The table's middle lies a little above the middle of that screen.
-    private static let shift: CGFloat = screenHeight * 0.013
+    private var shift: CGFloat { screenHeight * 0.013 }
 
     /// Nil when this card has nothing to show.
-    init?(card: String) {
+    init?(card: String, height: CGFloat) {
         guard AppFeatures.showsBoardEffects, let loop = EffectLoop(AugmentID(card)) else { return nil }
         self.loop = loop
+        self.height = height
     }
 
     private var plays: Bool { started || !reduceMotion }
@@ -63,11 +66,17 @@ struct AugmentLoopView: View {
             controller = MatchController(setup: .effectGallery(EffectFreeze(card: loop.card, moment: .pick, seconds: 0)),
                                          settings: GameSettings())
         }
+        // The board reports ready whether or not the loop runs.
+        .task(id: boardReady) {
+            guard boardReady, !boardShown else { return }
+            try? await Task.sleep(for: .milliseconds(300))
+            if !Task.isCancelled { boardShown = true }
+        }
     }
 
     private var player: some View {
         Color.clear
-            .frame(height: Self.height)
+            .frame(height: height)
             .overlay {
                 ZStack {
                     GardenStill(forMatch: true)
@@ -79,8 +88,8 @@ struct AugmentLoopView: View {
                             .animation(.easeOut(duration: 0.25), value: boardReady)
                     }
                 }
-                .frame(height: Self.screenHeight)
-                .offset(y: Self.shift)
+                .frame(height: screenHeight)
+                .offset(y: shift)
                 // Swipes over the board scroll the sheet.
                 .allowsHitTesting(false)
                 .accessibilityHidden(true)
@@ -125,7 +134,7 @@ struct AugmentLoopView: View {
             showLegalMoves: false,
             inputLocked: true,
             // Already when the app turns inactive: in the background no view update would tell the board.
-            loop: EffectLoopState(card: loop.card, held: held, isRunning: plays && scenePhase == .active)
+            loop: EffectLoopState(card: loop.card, held: held, isRunning: plays && boardShown && scenePhase == .active)
         )
     }
 }

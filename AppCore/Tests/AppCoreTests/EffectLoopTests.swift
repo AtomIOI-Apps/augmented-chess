@@ -160,6 +160,30 @@ final class EffectLoopTests: XCTestCase {
         XCTAssertFalse(host.clockRuns)
     }
 
+    /// The app starts the clock when the board has faded in.
+    func testWaitsOnTheFirstPictureAndMissesNothing() {
+        for loop in loops {
+            let (late, _) = board(loop.card), (now, _) = board(loop.card), name = loop.card.rawValue
+            let waiting = EffectDirector(host: late), running = EffectDirector(host: now)
+            var parts: [EffectMoment] = []
+            waiting.loopWatcher = { parts.append($0) }
+            waiting.loop = EffectLoopState(card: loop.card, isRunning: false)
+            running.loop = EffectLoopState(card: loop.card)
+            for director in [waiting, running] { director.settled(moving: false) }
+            XCTAssertEqual(parts, [loop.parts[0].moment], "\(name): the first picture is drawn while the loop waits")
+            for _ in 0..<50 { waiting.tick(0.05) }
+            XCTAssertEqual(late.stage.pieces, now.stage.pieces, name)
+            XCTAssertFalse(late.clockRuns, name)
+
+            waiting.loop?.isRunning = true
+            XCTAssertTrue(late.clockRuns, name)
+            for _ in 0..<20 {
+                for director in [waiting, running] { director.tick(0.04) }
+                XCTAssertEqual(late.stage.pieces, now.stage.pieces, "\(name) starts at its first second")
+            }
+        }
+    }
+
     func testLeavesTheMatchMemoryAlone() {
         let memory = EffectMemory(), match = UUID(), use = EffectMemory.Use(card: "doubleTime", owner: .white)
         memory.enter(match)
