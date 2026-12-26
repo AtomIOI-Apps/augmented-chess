@@ -7,6 +7,8 @@ import AppCore
 /// Plays the generated sound effects (`App/Resources/Sounds/sfx-*.wav`, made by `ci/make-sounds.py`).
 ///
 /// - `.ambient` session: mixes with the user's music and stays quiet with the silent switch on.
+/// - The files are 44.1 kHz stereo and already hold the mix (a tap is about 9 dB below a win), so most
+///   calls leave `gain` at 1. Lowering it turns a quiet cue down twice.
 /// - Calls are cheap: loading, starting and playing all happen on `SoundEngine`'s queue. Cues are
 ///   dropped while the Sound slider is at 0 or audio isn't running.
 @MainActor

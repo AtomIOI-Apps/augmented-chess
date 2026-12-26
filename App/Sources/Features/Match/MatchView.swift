@@ -1422,14 +1422,14 @@ struct MatchView: View {
                 guard controller.setup.timeControl.minutes != nil else { continue }
                 let second = Int((Double(controller.liveDraftRemainingMs) / 1000).rounded(.up))
                 if second != lastDraftSecond, let cue = DraftCountdown.cue(second: second) {
-                    sound?.play(cue.cue, pitch: cue.pitch, gain: 0.8)
+                    sound?.play(cue.cue, pitch: cue.pitch)
                 }
                 lastDraftSecond = second
             } else if controller.isHumanTurn,
                       let ms = controller.liveClockMs(for: controller.activeHumanColor), ms > 0, ms < 10_000 {
                 let second = Int((Double(ms) / 1000).rounded(.up))
                 if second != lastClockSecond {
-                    sound?.play(.clockTick, gain: 0.7)
+                    sound?.play(.clockTick)
                     haptics?.play(.heartbeat)
                 }
                 lastClockSecond = second
@@ -1663,12 +1663,12 @@ private struct MatchFeedback: ViewModifier {
             }
             .onChange(of: controller?.selectedSquare) { _, square in
                 guard square != nil else { return }
-                sound?.play(.select, gain: 0.8)
+                sound?.play(.select)
                 haptics?.play(.pickup)
             }
             .onChange(of: controller?.rejectedTaps) { old, new in
                 guard let old, let new, new > old else { return }
-                sound?.play(.illegal, gain: 0.6)
+                sound?.play(.illegal)
                 haptics?.play(.illegal)
             }
     }
