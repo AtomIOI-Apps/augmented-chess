@@ -149,16 +149,16 @@ final class QuickStartTests: XCTestCase {
         let p = profile()
         var prefs = QuickStartPrefs()
         var casual = QuickStart.setup(for: .casual, prefs: prefs, profile: p, augments: true)
-        casual.opponent = BotRoster.all[0]
+        casual.opponent = testBot
         casual.timeControl = .bullet1
         prefs = QuickStart.remembering(casual, in: prefs)
         XCTAssertEqual(prefs.lastMode, .casual)
-        XCTAssertEqual(prefs.casual.botID, BotRoster.all[0].id)
+        XCTAssertEqual(prefs.casual.botID, testBot.id)
         XCTAssertEqual(prefs.casual.timeControl, .bullet1)
         let ranked = QuickStart.setup(for: .ranked, prefs: prefs, profile: p, augments: true)
         prefs = QuickStart.remembering(ranked, in: prefs)
         XCTAssertEqual(prefs.lastMode, .ranked)
-        XCTAssertEqual(prefs.casual.botID, BotRoster.all[0].id, "ranked leaves casual prefs alone")
+        XCTAssertEqual(prefs.casual.botID, testBot.id, "ranked leaves casual prefs alone")
     }
 
     func testOldProfileJSONWithoutQuickStartDecodes() throws {
