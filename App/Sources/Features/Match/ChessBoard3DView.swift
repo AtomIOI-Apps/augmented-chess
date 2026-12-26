@@ -38,6 +38,8 @@ struct BoardSnapshot: Equatable, Sendable {
     var effectAudience = EffectAudience()
     /// One frozen effect moment (gallery).
     var moment: EffectFreeze? = nil
+    /// No match at all: the board plays one card's moments in a loop (the card's page).
+    var loop: EffectLoopState? = nil
     /// The first Double Time step, drawn but not played. `projection` stays the real position.
     var preview: StepEvent? = nil
     var previewSquares: [SquareView]? = nil
@@ -942,6 +944,11 @@ final class BoardScene {
         if lastSnapshot == snapshot { return }
         let previousSnapshot = lastSnapshot
         lastSnapshot = snapshot
+        // Another part of the loop, or a pause: the pieces are the effects' own, so the board keeps its hands off.
+        if snapshot.loop != nil, previousSnapshot?.loop != nil, previousSnapshot?.matchID == snapshot.matchID {
+            effects?.update(snapshot)
+            return
+        }
         effects?.update(snapshot)
         defer { effects?.director.settled(moving: isAnimating) }
 

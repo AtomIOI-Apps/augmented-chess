@@ -91,7 +91,7 @@ struct AugmentsView: View {
         .scrollDismissesKeyboard(.immediately)
         .entrance(0)
         .rootScreen()
-        .sheet(item: $detail) { AugmentDetailSheet(info: $0) }
+        .sheet(item: $detail) { AugmentDetailSheet(info: $0, showsLoop: true) }
     }
 }
 

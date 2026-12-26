@@ -63,7 +63,10 @@ final class EffectBoard: EffectHost {
     /// How the key light stands when no effect turns the sun.
     private let noon: Transform?
     private let reduceMotion: Bool
-    private(set) lazy var director = EffectDirector(host: self, reduceMotion: reduceMotion, memory: .shared)
+    private(set) lazy var director = EffectDirector(host: self, reduceMotion: reduceMotion,
+                                                             memory: isLoop ? EffectMemory() : .shared)
+    /// A card's page: `EffectMemory.shared` belongs to matches.
+    private var isLoop: Bool { access.snapshot()?.loop != nil }
     private var known: [PieceID: Piece] = [:]
     private var glowing: Set<PieceID> = []
     private var touched: Set<PieceID> = []
@@ -94,8 +97,13 @@ final class EffectBoard: EffectHost {
         access.boardRoot.addChild(layer.root)
         access.boardRoot.addChild(figures.stone)
         #if targetEnvironment(simulator)
-        EffectMemory.shared.countsFrames = false
+        if !isLoop { EffectMemory.shared.countsFrames = false }
         #endif
+        director.loopWatcher = { [weak veil = access.veil] moment in
+            // Not in the middle of a view update.
+            let veil = veil
+            Task { @MainActor in veil?.loopMoment = moment }
+        }
         access.veil?.isBusy = { [weak director] in director?.isBusy ?? false }
         if let snapshot = access.snapshot() { update(snapshot) }
         readLevel()
@@ -117,6 +125,7 @@ final class EffectBoard: EffectHost {
             if let piece = view.piece { known[piece.id] = piece }
         }
         director.frozen = snapshot.moment
+        director.loop = snapshot.loop
         readLevel()
         director.update(match: snapshot.matchID, lasting: snapshot.lastingID, batch: snapshot.batch,
                         projection: snapshot.projection, held: snapshot.effectsHeld, preview: snapshot.preview,

@@ -1,3 +1,4 @@
+import AppCore
 import Observation
 import SwiftUI
 
@@ -8,6 +9,8 @@ import SwiftUI
 final class EffectVeilState {
     var dusk: Double = 0
     var warm: Double = 0
+    /// The part a card's loop shows now.
+    var loopMoment: EffectMoment?
     @ObservationIgnored var isBusy: () -> Bool = { false }
 }
 
