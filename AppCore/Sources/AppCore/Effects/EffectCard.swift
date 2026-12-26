@@ -72,6 +72,9 @@ public struct EffectCue: Equatable, Sendable {
     /// A pick whose look is one for both players (Shattered Board): the other's look waits for this clip too.
     public var isForBoth = false
 
+    /// A Flank Guard jump that a shield throws back: its clip flies over the friend instead of straight on.
+    public var isJump = false
+
     /// The opening clip of a card, or what stands in for it.
     public var isPick: Bool { step == nil && (moment == .pick || moment == .extra("waiting")) }
 
@@ -131,19 +134,25 @@ public struct CardEffects: Sendable {
     public let id: AugmentID
     public let owned: EffectOwnedLook?
     public let clips: [EffectMoment: EffectClip]
+    /// A broken shield whose attacker jumped (`EffectCue.isJump`); always full.
+    public let jumped: EffectClip?
     /// Reduce Motion: a still picture over the finished move, at the given strength 0...1.
     public let still: Still?
     /// The projection is always ahead of the board. Puts back what the looks still show until the clip of this cue starts.
     public let before: (@Sendable (inout EffectFacts, EffectCue) -> Void)?
     public let demo: EffectDemo
 
-    public init(id: AugmentID, owned: EffectOwnedLook? = nil, clips: [EffectMoment: EffectClip], still: Still? = nil,
+    public init(id: AugmentID, owned: EffectOwnedLook? = nil, clips: [EffectMoment: EffectClip], jumped: EffectClip? = nil, still: Still? = nil,
                 before: (@Sendable (inout EffectFacts, EffectCue) -> Void)? = nil, demo: EffectDemo) {
-        (self.id, self.owned, self.clips, self.still, self.before, self.demo) = (id, owned, clips, still, before, demo)
+        (self.id, self.owned, self.clips, self.jumped, self.still, self.before, self.demo) = (id, owned, clips, jumped, still, before, demo)
     }
 
     /// The clip for a moment; Calm prefers the short form of `use`.
     public func clip(_ moment: EffectMoment, calm: Bool = false) -> EffectClip? {
         calm ? clips[moment.short] ?? clips[moment] : clips[moment]
+    }
+    public func clip(for cue: EffectCue, calm: Bool = false) -> EffectClip? {
+        if cue.isJump, let jumped { return jumped }
+        return clip(cue.moment, calm: calm)
     }
 }

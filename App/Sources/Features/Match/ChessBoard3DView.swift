@@ -1667,8 +1667,12 @@ final class BoardScene {
         let flight = Self.flight(kind: kind, squares: distance)
 
         let pace = finishing == nil ? 1 : FinishSequence.slowMotion
-        await arc(pieceEntity, from: start, to: end, apex: flight.apex, duration: flight.duration * pace,
-                  tilt: kind == .knight ? Anim.knightTilt : 0)
+        if let jump = flankJump(event, from: start, to: end) {
+            await fly(jump, pieceEntity, pace: pace)
+        } else {
+            await arc(pieceEntity, from: start, to: end, apex: flight.apex, duration: flight.duration * pace,
+                      tilt: kind == .knight ? Anim.knightTilt : 0)
+        }
         if Task.isCancelled { return }
 
         // Impact.
@@ -1705,6 +1709,39 @@ final class BoardScene {
         if event.move.promotion != nil {
             await spinPromotion(pieceEntity, at: end, square: event.landedOn)
         }
+    }
+
+    /// Flank Guard: the way over the friend, for a step that no effect clip carries (the last move of a match).
+    private func flankJump(_ event: StepEvent, from start: SIMD3<Float>, to end: SIMD3<Float>) -> FlankJump? {
+        guard event.move.origin.augmentID == FlankGuard.id else { return nil }
+        let standing = pieces.compactMap { id, entity -> EffectPiece? in
+            guard id != event.pieceID, let meta = pieceMeta[id] else { return nil }
+            return EffectPiece(id: id, kind: meta.kind, color: meta.color, x: entity.position.x, z: entity.position.z)
+        }
+        return FlankJump(from: [start.x, start.z], to: [end.x, end.z], owner: event.mover, pieces: standing)
+    }
+
+    /// Moves the Rook along the jump in straight pieces, while the friend under it ducks.
+    private func fly(_ jump: FlankJump, _ rook: Entity, pace: Double) async {
+        let friend = jump.friend.flatMap { pieces[$0] }
+        let segment = Double(FlankJump.lands) * pace / Double(FlankJump.steps)
+        for step in 1...FlankJump.steps {
+            let t = FlankJump.lands * Float(step) / Float(FlankJump.steps), now = jump.rook(t)
+            let rotation = simd_quatf(angle: now.tilt.x, axis: [1, 0, 0]) * simd_quatf(angle: now.tilt.y, axis: [0, 0, 1])
+            rook.move(to: Transform(scale: [1, 1, 1], rotation: rotation, translation: now.at), relativeTo: boardRoot,
+                      duration: segment, timingFunction: .linear)
+            if let friend { duck(friend, jump.duck(t), segment) }
+            try? await Task.sleep(nanoseconds: UInt64(segment * 1_000_000_000))
+            if Task.isCancelled { return }
+        }
+        if let friend { duck(friend, 0, segment) }
+    }
+
+    private func duck(_ friend: Entity, _ amount: Float, _ seconds: TimeInterval) {
+        var pose = friend.transform
+        let wide = FlankJump.wide(amount)
+        pose.scale = [wide, wide * FlankJump.low(amount), wide]
+        friend.move(to: pose, relativeTo: boardRoot, duration: seconds, timingFunction: .linear)
     }
 
     /// Apex height and travel time for one step.

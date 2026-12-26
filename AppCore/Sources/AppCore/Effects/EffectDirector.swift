@@ -99,7 +99,7 @@ public final class EffectDirector {
         return cues.compactMap { cue in
             var short = cue
             short.moment = cue.moment.short
-            if short.moment != cue.moment, repeats.contains(EffectMemory.Use(card: cue.card, owner: cue.owner)),
+            if !cue.isJump, short.moment != cue.moment, repeats.contains(EffectMemory.Use(card: cue.card, owner: cue.owner)),
                timeline.clip(for: short) != nil { return short }
             return timeline.clip(for: cue) == nil ? nil : cue
         }

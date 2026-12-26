@@ -76,6 +76,7 @@ enum GlassCannonEffects {
             for i in armoured(stage) { armour(&k, stage.pieces[i], Float(stage.facts.glass[stage.pieces[i].id] ?? 0) / 6) }
         },
         clips: [.pick: pick, .use: use, .echo: echo, .extra("growing"): growing, .extra("regrown"): regrown],
+        jumped: shatter(jump: true),
         still: { k, stage, cue, a in
             switch cue.moment {
             case .pick:
@@ -221,13 +222,14 @@ enum GlassCannonEffects {
 
     /// The attacker runs into the glass, a little short of the piece, and is thrown to where the engine put it.
     private struct Clash {
-        let attacker: Int, target: Int, hit: SIMD2<Float>, land: SIMD2<Float>, way: SIMD2<Float>
+        let attacker: Int, target: Int, centre: SIMD2<Float>, hit: SIMD2<Float>, land: SIMD2<Float>, way: SIMD2<Float>
 
         init?(_ cue: EffectCue, _ stage: EffectStage) {
             guard let square = cue.squares.first, let to = cue.to, let attacker = stage.mover(cue),
                   let target = stage.index(cue.other) ?? stage.index(at: cue.otherAt) else { return nil }
             (self.attacker, self.target) = (attacker, target)
-            let centre = stage.xz(square), a = stage.pieces[attacker]
+            centre = stage.xz(square)
+            let a = stage.pieces[attacker]
             let d = Fx.normal([centre.x - a.x0, 0, centre.y - a.z0])
             way = [d.x, d.z]
             hit = centre - way * 0.10
@@ -247,42 +249,55 @@ enum GlassCannonEffects {
         if stage.facts.shields.contains(p.id) { k.shieldRing(p) }
     }
 
-    private static let use = EffectClip(length: 0.7, lands: 0.2) { k, stage, cue, t in
-        guard let c = Clash(cue, stage) else { return }
-        let h: Float = 0.2, n = Fx.seg(t, h, 0.7), a = stage.pieces[c.attacker], from = SIMD2<Float>(a.x0, a.z0)
-        k.dusk = 0.55 * Fx.bell(t / 0.7)
-        if t < h {
-            let now = from + (c.hit - from) * (Fx.inn(t / h) * 0.5 + 0.5 * t / h)
-            c.move(&stage, now)
-            armour(&k, stage.pieces[c.target])
-            k.shieldRing(stage.pieces[c.target])
-            k.ribbon(.picture(.streak, [0.55, 0.4, 0.7], 0.6, add: 0.1), from: 0.3, to: 1, steps: 10, width: { 0.08 * ($0 - 0.3) / 0.7 }, path: { v in
-                let p = from + (now - from) * v
-                return [p.x, 0.05, p.y]
-            })
-        } else {
-            let u = Fx.seg(t, h, 0.55), b = Fx.bell(u)
-            c.move(&stage, c.hit + (c.land - c.hit) * Fx.out(u) - c.way * (0.05 * b), y: 0.045 * b, lean: 0.45 * b)
-            stage.pieces[c.target].x += c.way.x * 0.012 * b
-            stage.pieces[c.target].z += c.way.y * 0.012 * b
-            stage.pieces[c.target].glow = 0.5 * (1 - u)
-            stage.pieces[c.target].glowColor = [0.9, 0.95, 1]
-            remains(&k, stage, stage.pieces[c.target])
-        }
-        let r = stage.pieces[c.target], shape = GlassArmour(r.kind)
-        if n > 0, n < 1 {
-            let v = Fx.out(n), size = 1 - Fx.inn(n)
-            for i in 0..<58 {
-                let q = Float(i) * 2.399, o = shape.point(Fx.rnd(i, 1), q), far = 1 + (3.2 + 2.6 * Fx.rnd(i, 2)) * v
-                k.add(.shard, splinter, r.x + o.x * far, max(0.004, o.y + 0.13 * Fx.rnd(i, 3) * v - 0.22 * n * n * n), r.z + o.z * far,
-                      (0.013 + 0.012 * Fx.rnd(i, 4)) * size, rx: Float(i) + n * 9, ry: q, rz: n * 7)
+    private static let use = shatter(jump: false)
+
+    /// A Flank Guard Rook comes down on the glass from above and is thrown back over its friend; the hit then comes later.
+    private static func shatter(jump jumps: Bool) -> EffectClip {
+        let h: Float = jumps ? FlankJump.hits : 0.2
+        return EffectClip(length: h + 0.5, lands: h) { k, stage, cue, t in
+            guard let c = Clash(cue, stage) else { return }
+            let n = Fx.seg(t, h, h + 0.5), a = stage.pieces[c.attacker], from = SIMD2<Float>(a.x0, a.z0)
+            let jump = jumps ? stage.flankJump(c.attacker, to: c.centre) : nil
+            k.dusk = 0.55 * Fx.bell((t - h + 0.2) / 0.7)
+            if let jump {
+                stage.pose(jump, rook: c.attacker, t, thrown: true)
+                stage.pieces[c.attacker].squash(Fx.seg(t, FlankJump.home, FlankJump.home + FlankJump.rise), 0.2)
             }
-            k.flat(.picture(.ripple, FxLook.dew, step(1 - n), add: 0.3), r.x, r.z, 0.1 + 0.3 * Fx.out(n), y: 0.0017)
+            if t < h {
+                let now = from + (c.hit - from) * (Fx.inn(t / h) * 0.5 + 0.5 * t / h), u = FlankJump.flown(t)
+                if jump == nil { c.move(&stage, now) }
+                armour(&k, stage.pieces[c.target])
+                k.shieldRing(stage.pieces[c.target])
+                k.ribbon(.picture(.streak, [0.55, 0.4, 0.7], 0.6, add: 0.1), from: 0.3, to: 1, steps: 10, width: { 0.08 * ($0 - 0.3) / 0.7 }, path: { v in
+                    if let jump { return jump.place(u * v) + [0, 0.05, 0] }
+                    let p = from + (now - from) * v
+                    return [p.x, 0.05, p.y]
+                })
+            } else {
+                let u = Fx.seg(t, h, h + 0.35), b = Fx.bell(u)
+                if jump == nil { c.move(&stage, c.hit + (c.land - c.hit) * Fx.out(u) - c.way * (0.05 * b), y: 0.045 * b, lean: 0.45 * b) }
+                stage.pieces[c.target].x += c.way.x * 0.012 * b
+                stage.pieces[c.target].z += c.way.y * 0.012 * b
+                stage.pieces[c.target].glow = 0.5 * (1 - u)
+                stage.pieces[c.target].glowColor = [0.9, 0.95, 1]
+                remains(&k, stage, stage.pieces[c.target])
+            }
+            let r = stage.pieces[c.target], shape = GlassArmour(r.kind)
+            if n > 0, n < 1 {
+                let v = Fx.out(n), size = 1 - Fx.inn(n)
+                for i in 0..<58 {
+                    let q = Float(i) * 2.399, o = shape.point(Fx.rnd(i, 1), q), far = 1 + (3.2 + 2.6 * Fx.rnd(i, 2)) * v
+                    k.add(.shard, splinter, r.x + o.x * far, max(0.004, o.y + 0.13 * Fx.rnd(i, 3) * v - 0.22 * n * n * n), r.z + o.z * far,
+                          (0.013 + 0.012 * Fx.rnd(i, 4)) * size, rx: Float(i) + n * 9, ry: q, rz: n * 7)
+                }
+                k.flat(.picture(.ripple, FxLook.dew, step(1 - n), add: 0.3), r.x, r.z, 0.1 + 0.3 * Fx.out(n), y: 0.0017)
+            }
+            k.rainbowRing(r.x, r.z, n, 0.62)
+            // The flash sits where they touch.
+            let touch = jump?.thrown(h).at ?? [c.hit.x, 0.14, c.hit.y]
+            k.twinkle(touch.x, touch.y, touch.z + 0.03, Fx.seg(t, h - 0.02, h + 0.3), 0.48)
+            k.light([0.85, 0.9, 1], 0.10 * Fx.bell(Fx.seg(t, h - 0.05, h + 0.4)), r.x, 0.2, r.z - 0.05)
         }
-        k.rainbowRing(r.x, r.z, n, 0.62)
-        // The flash sits where they touch.
-        k.twinkle(c.hit.x, 0.14, c.hit.y + 0.03, Fx.seg(t, h - 0.02, 0.5), 0.48)
-        k.light([0.85, 0.9, 1], 0.10 * Fx.bell(Fx.seg(t, h - 0.05, 0.6)), r.x, 0.2, r.z - 0.05)
     }
 
     private static let echo = EffectClip(length: 0.35, lands: 0.12) { k, stage, cue, t in

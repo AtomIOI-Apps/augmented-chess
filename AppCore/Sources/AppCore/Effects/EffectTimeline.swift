@@ -35,7 +35,7 @@ public struct EffectTimeline: Sendable {
     /// When the last running clip is over.
     public var end: Double { runs.map { $0.start + $0.length }.max() ?? 0 }
 
-    public func clip(for cue: EffectCue) -> EffectClip? { cards[cue.card]?.clip(cue.moment, calm: calm) }
+    public func clip(for cue: EffectCue) -> EffectClip? { cards[cue.card]?.clip(for: cue, calm: calm) }
 
     func before(_ cue: EffectCue) -> (@Sendable (inout EffectFacts, EffectCue) -> Void)? { cards[cue.card]?.before }
 

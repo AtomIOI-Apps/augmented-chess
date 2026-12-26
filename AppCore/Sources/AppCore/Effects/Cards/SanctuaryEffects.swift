@@ -44,6 +44,39 @@ enum SanctuaryEffects {
         }
     }
 
+    /// The attacker runs into the shield half a square early, and lands where the engine put it.
+    /// A Flank Guard Rook comes down on the shield instead, and is thrown back over its friend.
+    private static func shatter(jump jumps: Bool, bloom: Float) -> EffectClip {
+        let h: Float = jumps ? FlankJump.hits : 0.15
+        return EffectClip(length: jumps ? FlankJump.home + FlankJump.rise : 0.5, lands: h) { k, stage, cue, t in
+            guard let hit = cue.squares.first, let to = cue.to, let q = stage.mover(cue) else { return }
+            let c = stage.xz(hit), e = stage.xz(to), middle = (c + e) / 2
+            others(&k, stage, except: nil, bloom: bloom)
+            let a = stage.pieces[q]
+            if jumps {
+                if let jump = stage.flankJump(q, to: c) { stage.pose(jump, rook: q, t, thrown: true) }
+                stage.pieces[q].squash(Fx.seg(t, FlankJump.home, FlankJump.home + FlankJump.rise), 0.2)
+            } else if t < h {
+                let u = Fx.inn(t / h) * 0.4 + t / h * 0.6
+                stage.pieces[q].at = [Fx.lerp(a.x0, middle.x, u), 0.02, Fx.lerp(a.z0, middle.y, u)]
+            } else {
+                let u = Fx.seg(t, h, 0.4)
+                stage.pieces[q].at = [Fx.lerp(middle.x, e.x, Fx.out(u)), 0.035 * Fx.bell(u), Fx.lerp(middle.y, e.y, Fx.out(u))]
+                stage.pieces[q].rx = -0.42 * Fx.bell(u)
+                stage.pieces[q].rz = 0.35 * Fx.bell(u)
+            }
+            if let p = stage.index(cue.other) ?? stage.index(at: cue.otherAt) {
+                stage.go(p, to: c, 1, height: 0)
+                k.shieldRing(stage.pieces[p], 1 - Fx.seg(t, h - 0.02, h + 0.03))
+            }
+            let f = Fx.win(t, h - 0.05, h + 0.13, 0.05, 0.1), grow = Fx.seg(t, h, h + 0.13), life = Fx.seg(t, h, h + 0.35)
+            dome(&k, c, 0.06 * (1 + 0.25 * grow), 0.2 * (1 + 0.12 * grow), f, t)
+            k.halo(FxLook.dew, 0.7 * f, c.x, 0.1, c.y, 0.26, add: 0.4)
+            k.burst(.picture(.drop, flying: true), 24, c.x, 0.09, c.y, life, radius: 0.17, up: 0.12, fall: 0.11, size: 0.019, seed: 5)
+            if t >= h { k.flat(.picture(.ripple, FxLook.dew, 0.8 * (1 - life), add: 0.2), c.x, c.y, 0.08 + 0.22 * Fx.out(life), y: 0.0015) }
+        }
+    }
+
     static func make(bloom: Float) -> CardEffects {
         let pick = EffectClip(length: 1) { k, stage, cue, t in
             for tile in stage.facts.sanctuaries where tile.owner == stage.owner && !cue.squares.contains(tile.square) {
@@ -95,31 +128,6 @@ enum SanctuaryEffects {
             dome(&k, c, 0.058, 0.19 * Fx.out(Fx.seg(t, 0.1, 0.2)), 0.8 * Fx.win(t, 0.1, 0.3, 0.08, 0.1), 0)
             k.shieldRing(stage.pieces[i], Fx.seg(t, 0.18, 0.3))
         }
-        // The attacker runs into the shield half a square early, and lands where the engine put it.
-        let shatter = EffectClip(length: 0.5, lands: 0.15) { k, stage, cue, t in
-            guard let hit = cue.squares.first, let to = cue.to, let q = stage.mover(cue) else { return }
-            let c = stage.xz(hit), e = stage.xz(to), h: Float = 0.15, middle = (c + e) / 2
-            others(&k, stage, except: nil, bloom: bloom)
-            let a = stage.pieces[q]
-            if t < h {
-                let u = Fx.inn(t / h) * 0.4 + t / h * 0.6
-                stage.pieces[q].at = [Fx.lerp(a.x0, middle.x, u), 0.02, Fx.lerp(a.z0, middle.y, u)]
-            } else {
-                let u = Fx.seg(t, h, 0.4)
-                stage.pieces[q].at = [Fx.lerp(middle.x, e.x, Fx.out(u)), 0.035 * Fx.bell(u), Fx.lerp(middle.y, e.y, Fx.out(u))]
-                stage.pieces[q].rx = -0.42 * Fx.bell(u)
-                stage.pieces[q].rz = 0.35 * Fx.bell(u)
-            }
-            if let p = stage.index(cue.other) ?? stage.index(at: cue.otherAt) {
-                stage.go(p, to: c, 1, height: 0)
-                k.shieldRing(stage.pieces[p], 1 - Fx.seg(t, h - 0.02, h + 0.03))
-            }
-            let f = Fx.win(t, h - 0.05, h + 0.13, 0.05, 0.1), grow = Fx.seg(t, h, h + 0.13), life = Fx.seg(t, h, 0.5)
-            dome(&k, c, 0.06 * (1 + 0.25 * grow), 0.2 * (1 + 0.12 * grow), f, t)
-            k.halo(FxLook.dew, 0.7 * f, c.x, 0.1, c.y, 0.26, add: 0.4)
-            k.burst(.picture(.drop, flying: true), 24, c.x, 0.09, c.y, life, radius: 0.17, up: 0.12, fall: 0.11, size: 0.019, seed: 5)
-            if t >= h { k.flat(.picture(.ripple, FxLook.dew, 0.8 * (1 - life), add: 0.2), c.x, c.y, 0.08 + 0.22 * Fx.out(life), y: 0.0015) }
-        }
         let f5 = Square.named("f5"), c4 = Square.named("c4"), g3 = Square.named("g3")
         let demo = EffectDemo(
             fen: "r1bqk2r/ppp2ppp/2np1n2/2b1p3/4P3/1B1P2N1/PPP2PPP/RNBQ1RK1 w kq - 0 1",
@@ -136,6 +144,6 @@ enum SanctuaryEffects {
                 facts.sanctuaries = left.map { .init(square: $0, owner: .white) }
             })
         let owned = EffectOwnedLook { k, stage, _ in others(&k, stage, except: nil, bloom: bloom) }
-        return CardEffects(id: id, owned: owned, clips: [.pick: pick, .use: use, .echo: echo, .extra("break"): shatter], demo: demo)
+        return CardEffects(id: id, owned: owned, clips: [.pick: pick, .use: use, .echo: echo, .extra("break"): shatter(jump: false, bloom: bloom)], jumped: shatter(jump: true, bloom: bloom), demo: demo)
     }
 }
