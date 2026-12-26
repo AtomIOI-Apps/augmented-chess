@@ -1,5 +1,25 @@
 import Foundation
 
+/// What a beginner bot gets wrong on top of the lowest strength. The defaults change nothing, so a
+/// bot without its own settings plays exactly as its strength says.
+public struct BotSkill: Hashable, Sendable {
+    /// Centipawns of misjudgement either way. Nil keeps the strength's own.
+    public let noise: Int?
+    /// Chance in 100, for each enemy piece and turn, of not seeing that the piece can be taken.
+    public let overlooksCapture: Int
+    /// Chance in 100, each turn, of not seeing a move that wins the game at once.
+    public let overlooksWin: Int
+    /// Chance in 100, each turn, of a move without any thought. It never gives the King away.
+    public let aimlessMove: Int
+
+    public init(noise: Int? = nil, overlooksCapture: Int = 0, overlooksWin: Int = 0, aimlessMove: Int = 0) {
+        self.noise = noise
+        self.overlooksCapture = overlooksCapture
+        self.overlooksWin = overlooksWin
+        self.aimlessMove = aimlessMove
+    }
+}
+
 /// A named opponent on the local ladder.
 public struct BotProfile: Identifiable, Hashable, Sendable {
     public let id: String
@@ -13,6 +33,8 @@ public struct BotProfile: Identifiable, Hashable, Sendable {
     public let portrait: String?
     /// Hue (0...1) for the monogram fallback.
     public let hue: Double
+    /// Only the bots below strength 1 have their own.
+    public var skill = BotSkill()
 
     public var initial: String { String(name.prefix(1)) }
     public var rank: Rank { Rank(rating: rating) }
@@ -20,7 +42,16 @@ public struct BotProfile: Identifiable, Hashable, Sendable {
 
 public enum BotRoster {
     public static let all: [BotProfile] = [
-        BotProfile(id: "theo", name: "Theo", rating: 900, level: 3, strength: 1,
+        BotProfile(id: "pip", name: "Pip", rating: 300, level: 1, strength: 1,
+                   persona: "First lessons · moves before looking", portrait: nil, hue: 0.16,
+                   skill: BotSkill(noise: 560, overlooksCapture: 88, overlooksWin: 65, aimlessMove: 15)),
+        BotProfile(id: "nell", name: "Nell", rating: 450, level: 2, strength: 1,
+                   persona: "Daydreamer · forgets what is attacked", portrait: nil, hue: 0.78,
+                   skill: BotSkill(noise: 420, overlooksCapture: 75, overlooksWin: 50, aimlessMove: 12)),
+        BotProfile(id: "otto", name: "Otto", rating: 600, level: 3, strength: 1,
+                   persona: "Cheerful · grabs whatever he spots", portrait: nil, hue: 0.53,
+                   skill: BotSkill(noise: 300, overlooksCapture: 45, overlooksWin: 30, aimlessMove: 6)),
+        BotProfile(id: "theo", name: "Theo", rating: 900, level: 4, strength: 1,
                    persona: "Eager apprentice · still learning", portrait: nil, hue: 0.33),
         BotProfile(id: "isla", name: "Isla", rating: 1180, level: 7, strength: 2,
                    persona: "Curious · tries every augment", portrait: nil, hue: 0.08),
@@ -37,6 +68,9 @@ public enum BotRoster {
         BotProfile(id: "warden", name: "The Warden", rating: 2000, level: 30, strength: 5,
                    persona: "Guardian of the crown", portrait: nil, hue: 0.12),
     ]
+
+    /// The lowest-rated bot: a new player's first opponent.
+    public static let lowest = all.min { $0.rating < $1.rating }!
 
     public static func bot(id: String) -> BotProfile? { all.first { $0.id == id } }
 

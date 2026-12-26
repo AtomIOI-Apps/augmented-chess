@@ -23,6 +23,9 @@ func richEngine() -> ChessEngine {
     return ChessEngine(catalog: AugmentCatalog.standard.adding(extra))
 }
 
+/// The weakest bot that never misses a win.
+let testBot = BotRoster.bot(id: "theo")!
+
 let kingCaptureFEN = "4k3/8/8/8/8/8/4R3/4K3 w - - 0 1"
 let promotionFEN = "4k3/P7/8/8/8/8/8/4K3 w - - 0 1"
 let captureFEN = "4k3/8/8/3p4/4P3/8/8/4K3 w - - 0 1"
@@ -36,7 +39,7 @@ func settings(turn: Bool = true, confirm: Bool = false,
     return s
 }
 
-func makeSetup(mode: GameMode = .casual, bot: BotProfile? = BotRoster.all[0],
+func makeSetup(mode: GameMode = .casual, bot: BotProfile? = testBot,
                        style: DraftStyle = .classic, time: TimeControl = .untimed,
                        white: Bool = true, seed: UInt64 = 42) -> MatchSetup {
     MatchSetup(mode: mode, opponent: mode == .duel ? nil : bot,
@@ -62,7 +65,7 @@ func duel(fen: String? = nil, time: TimeControl = .untimed, settings s: GameSett
 }
 
 @MainActor
-func vsBot(mode: GameMode = .casual, bot: BotProfile = BotRoster.all[0], fen: String? = nil,
+func vsBot(mode: GameMode = .casual, bot: BotProfile = testBot, fen: String? = nil,
                    drafts: Bool = false, style: DraftStyle = .classic, time: TimeControl = .untimed,
                    white: Bool = true, settings s: GameSettings = settings(), maxPlies: Int? = nil,
                    engine: ChessEngine = ChessEngine()) -> MatchController {

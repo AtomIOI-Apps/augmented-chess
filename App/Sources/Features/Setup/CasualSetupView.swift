@@ -13,9 +13,6 @@ struct CasualSetupView: View {
     private var bot: BotProfile { prefs.bot }
     private var timeControl: TimeControl { prefs.timeControl }
     private var draftStyle: DraftStyle { prefs.draftStyle }
-    private var botIDBinding: Binding<String?> {
-        Binding(get: { prefs.botID }, set: { id in if let id { store.updatePrefs { $0.casual.botID = id } } })
-    }
     private var sideBinding: Binding<SidePreference> {
         Binding(get: { prefs.side }, set: { side in store.updatePrefs { $0.casual.side = side } })
     }
@@ -24,6 +21,7 @@ struct CasualSetupView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
                 label("Opponent", trailing: "\(BotRoster.all.count) bots")
+                // Only a tap chooses a bot. Scrolling must not: the end cards can never be in the centre.
                 ScrollViewReader { proxy in
                     ScrollView(.horizontal) {
                         HStack(spacing: 12) {
@@ -47,7 +45,6 @@ struct CasualSetupView: View {
                     .scrollIndicators(.hidden)
                     .scrollTargetBehavior(.viewAligned)
                     .contentMargins(.horizontal, 18, for: .scrollContent)
-                    .scrollPosition(id: botIDBinding, anchor: .center)
                     .sensoryFeedback(.selection, trigger: prefs.botID)
                     .onAppear { proxy.scrollTo(prefs.botID, anchor: .center) }
                     .task { proxy.scrollTo(prefs.botID, anchor: .center) }

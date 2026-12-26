@@ -609,7 +609,7 @@ extension XCTestCase {
 
         app.buttons["seg-Casual"].tap()
         settle(0.8)
-        XCTAssertTrue(app.buttons["playButton"].label.contains("Elena"), "Play button follows the mode")
+        XCTAssertTrue(app.buttons["playButton"].label.contains("Pip"), "A new player starts against the lowest bot")
         shot("11-hub-casual")
         let card = app.buttons["modeCard"]
         XCTAssertTrue(card.waitForExistence(timeout: 3), "Casual mode card")
@@ -617,8 +617,22 @@ extension XCTestCase {
         XCTAssertTrue(app.buttons["sheetPlay"].waitForExistence(timeout: 5), "Setup sheet opens")
         settle(1.0)
         shot("13-setup-sheet")
+        // Pip is the first card, so the row cannot centre it: neither a tap nor a scroll may land on Nell.
+        app.buttons["bot-nell"].tap()
+        settle(0.8)
+        app.buttons["bot-pip"].tap()
+        settle(0.8)
+        let nell = app.buttons["bot-nell"].frame
+        let origin = app.coordinate(withNormalizedOffset: .zero)
+        let right = origin.withOffset(CGVector(dx: nell.midX, dy: nell.midY))
+        let left = origin.withOffset(CGVector(dx: nell.midX - 110, dy: nell.midY))
+        right.press(forDuration: 0.05, thenDragTo: left)
+        settle(0.8)
+        left.press(forDuration: 0.05, thenDragTo: right)
+        settle(0.8)
         app.buttons["closeSheet"].tap()
         settle(0.8)
+        XCTAssertTrue(app.buttons["playButton"].label.contains("Pip"), "The picked bot stays picked after a scroll")
 
         app.buttons["seg-Friend Duel"].tap()
         settle(0.8)

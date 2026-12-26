@@ -52,6 +52,7 @@ public struct BotSearchRequest: Sendable {
     public let state: MatchState
     public let color: PlayerColor
     public let strength: Int
+    public let skill: BotSkill
     public let engine: ChessEngine
     /// UI tests only: replies that win over the search.
     var scenario: MatchScenario?
@@ -485,8 +486,9 @@ public final class MatchController {
     /// A value snapshot the bot can search on any thread; nil when the bot has nothing to do.
     public func botSearchRequest() -> BotSearchRequest? {
         guard needsBotAction else { return nil }
+        let bot = setup.opponent ?? BotRoster.lowest
         return BotSearchRequest(state: state, color: setup.opponentColor,
-                                strength: (setup.opponent ?? BotRoster.all[0]).strength, engine: engine,
+                                strength: bot.strength, skill: bot.skill, engine: engine,
                                 scenario: setup.scenario)
     }
 
@@ -497,7 +499,7 @@ public final class MatchController {
                request.state, for: request.color, includingOptionalMultiMoves: false)) {
             return reply
         }
-        return BotPlayer(strength: request.strength, engine: request.engine)
+        return BotPlayer(strength: request.strength, skill: request.skill, engine: request.engine)
             .chooseAction(in: request.state, for: request.color)
     }
 

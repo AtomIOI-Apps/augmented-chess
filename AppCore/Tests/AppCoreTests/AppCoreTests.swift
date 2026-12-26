@@ -91,12 +91,24 @@ final class BotTests: XCTestCase {
         let ratings = BotRoster.all.map(\.rating)
         XCTAssertEqual(ratings, ratings.sorted())
         XCTAssertEqual(Set(BotRoster.all.map(\.id)).count, BotRoster.all.count)
-        XCTAssertEqual(BotRoster.all.count, 8)
+        XCTAssertEqual(BotRoster.lowest, BotRoster.all.first)
+        let levels = BotRoster.all.map(\.level)
+        XCTAssertEqual(levels, Set(levels).sorted(), "levels rise with rating")
+        XCTAssertEqual(Set(BotRoster.all.map(\.initial)).count, BotRoster.all.count - 1, "monograms: only Theo and The Warden share one")
+    }
+
+    /// Saved matches and choices store these ids.
+    func testRosterKeepsItsBots() {
+        let expected = ["pip": 300, "nell": 450, "otto": 600, "theo": 900, "isla": 1180, "bram": 1320, "elena": 1442,
+                        "marcus": 1560, "sora": 1680, "vivienne": 1820, "warden": 2000]
+        XCTAssertEqual(Dictionary(uniqueKeysWithValues: BotRoster.all.map { ($0.id, $0.rating) }), expected)
     }
 
     func testMatchmaking() {
         XCTAssertEqual(BotRoster.closest(to: 1438).id, "elena")
-        XCTAssertEqual(BotRoster.closest(to: 100).id, "theo")
+        XCTAssertEqual(BotRoster.closest(to: 100).id, "pip")
+        XCTAssertEqual(BotRoster.closest(to: 800).id, "theo")
+        XCTAssertEqual(BotRoster.closest(to: 750).id, "theo")   // 600 vs 900: 150 vs 150 → stronger
         XCTAssertEqual(BotRoster.closest(to: 3000).id, "warden")
         XCTAssertEqual(BotRoster.closest(to: 1501).id, "marcus")   // 1442 vs 1560: 59 vs 59 → stronger
     }
