@@ -1,8 +1,8 @@
 # Augmented Chess
 
-Native iOS chess with roguelike augment drafts. You play 8×8 chess and win by capturing the King. At set points both players draft an augment (Silver, Gold or Prismatic) that bends the rules for the rest of the game. 13 of the 21 augments are playable so far; the rest show a "Coming soon" tag. On the 3D board each playable augment has its own animation; the 2D board stays plain. The app opens on a painted garden, and Play flies the camera to the table where the match is played. Casual games against named bots and Friend Duel on the same phone run entirely on the device. Friend Duel can also be played online by two phones through a small referee server. The Ranked ladder is switched off for now.
+Native iOS chess with roguelike augment drafts. You play 8×8 chess and win by capturing the King. At set points both players draft an augment (Silver, Gold or Prismatic) that bends the rules for the rest of the game. All 21 augments are playable. On the 3D board each has its own animations, and its page in the Augments tab plays them in a loop; the 2D board stays plain. The app opens on a painted garden, and Play flies the camera to the table where the match is played. Casual games against named bots and Friend Duel on the same phone run entirely on the device. Friend Duel can also be played online by two phones through a small referee server. The Ranked ladder is switched off for now.
 
-It's built without a Mac. The rule engine and app logic are pure Swift and tested on Linux; GitHub Actions compiles the app, runs the UI tests and ships to TestFlight.
+The rule engine and app logic are pure Swift and tested on Linux. Compiling the app, UI tests and TestFlight uploads need a Mac: our own build machine, or GitHub Actions as the fallback.
 
 ## Layout
 ```
@@ -23,7 +23,8 @@ App/Resources/          Fonts (OFL) and the 3D chess pieces (USDZ, CC0)
 App/Assets.xcassets     Augment illustrations, rank badges, icons, app icon
 App/UITests/            AugmentedChessUITests: screenshot tour of every screen (sample data via -demo);
                         LiveMatchUITests: live 3D match tour; plus lobby, flow, draft,
-                        big-moment, garden-flight, online and effect-gallery tests
+                        big-moment, garden-flight, online, card-board, effect and
+                        animation-player tests
 project.yml             XcodeGen spec (the .xcodeproj is generated, not committed)
 ci/                     Export options, App Store Connect setup, simulator picker,
                         preflight.sh (local preflight), api-map.py (public API signature map),
@@ -44,10 +45,10 @@ swift test --package-path AppCore       # match controller, bots, ratings, store
 - **Toolchain:** Swift 6.4 is tested, on Linux or macOS. Older 6.x releases may crash on `@MainActor` XCTest cases in AppCore.
 - **Shader check:** `python3 ci/shader-check/run.py out.jpg` draws the garden table with the app's own shader and camera. It is not the Metal compiler.
 - **Match camera:** `AppCore/Sources/AppCore/GardenSeat.swift` is the one place for the camera angle. The drawn garden, the 3D board and the UI tests all use it. The UI test target compiles it and `GardenScene.swift` directly, so those two files must not depend on the rest of AppCore.
-- **App target:** compiles only in CI, or on a Mac after `xcodegen generate`.
+- **App target:** compiles only on a Mac (or in CI) after `xcodegen generate`.
 - **Launch arguments:** `-demo` loads sample profile and history data; `-startTab <play|augments|history|profile>` opens a tab. For UI tests: `-uiTestMatch`, `-uiTestDraft`, `-uiTestMate`, `-uiTestFlight` (plays the flight, which automated launches skip) and `-flowTiming` (timing report). `-fxGallery` steps through pictures of every augment animation (`-fxGallery 2/3` shows one share) and `-fxFreeze <card>:<moment>:<seconds>` shows one; `EffectGalleryUITests` photographs them all.
 - **Feature switches:** unfinished features hide behind `App/Sources/AppFeatures.swift`. `augmentDrafts`, `onlineDuel` and `boardEffects` are on.
-- **Workflow:** develop on a feature branch. Logic goes into ChessCore/AppCore with tests (they run on Linux); views stay thin, because only CI compiles the app. Run the UI-test job on the branch by manual dispatch, review the screenshots, then merge to `main`. A merge ships nothing by itself; start the TestFlight build by hand.
+- **Workflow:** develop on a feature branch. Logic goes into ChessCore/AppCore with tests (they run on Linux); views stay thin, because only a Mac can compile the app. Run the UI tests on the branch (on a Mac, or by manual dispatch), review the screenshots, then merge to `main`. A merge ships nothing by itself; start the TestFlight build by hand.
 
 ## CI → TestFlight
 | Trigger | What runs |
@@ -59,7 +60,7 @@ swift test --package-path AppCore       # match controller, bots, ratings, store
 
 - TestFlight builds normally come from our own Mac; the workflow is the fallback. Dispatch it on a branch (or open a pull request) to get builds and screenshots.
 - Screenshots: the `screenshots` artifact holds the xcresult images plus `manifest.json`, which maps file names to screenshot names.
-- Runner: `macos-15` by default; a manual dispatch can pick another. The default UI run leaves out the online and effect-gallery tests; name them in `only_testing`.
+- Runner: `macos-15` by default; a manual dispatch can pick another. The default UI run leaves out the online, card-board, effect and animation-player tests; name them in `only_testing`.
 - **Signing:** the App Store Connect API key comes from secrets (`ASC_KEY_ID`, `ASC_ISSUER_ID`, and `ASC_KEY_P8` or `ASC_KEY_P8_BASE64`). CI registers the bundle ID and reads the Team ID from Apple. `APPLE_TEAM_ID` is optional. Without credentials, CI runs an unsigned compile check instead of uploading.
 - **Build number:** `run_number * 10 + run_attempt`.
 - **Bundle ID:** `com.juanbenavides.augmentedchess`.

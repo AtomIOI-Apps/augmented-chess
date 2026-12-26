@@ -25,7 +25,7 @@ swift test --package-path AppCore      # Swift 6.4 tested
 | `GardenScene.swift`, `GardenAtlas.swift` | Garden layout, flight camera path, table size, and how the floor textures are packed. |
 | `GardenArrival.swift` | Whether Play flies or cuts, skipping, and how long the "You vs" card stays. |
 | `BigMoments.swift`, `SoundCues.swift` | Check, checkmate and result sequences; which sound plays when. |
-| `Effects/` | The augment animations of the 3D board, without drawing: `EffectDirector` (what plays when, which pieces it moves or hides), `EffectRegistry` and `Cards/` (one file per card or group), `EffectPolicy` (full, calm, still; first use and echo). The app only renders the result. |
+| `Effects/` | The augment animations of the 3D board, without drawing: `EffectDirector` (what plays when, which pieces it moves or hides), `EffectRegistry` and `Cards/` (one file per card or group), `EffectPolicy` (full, calm, still; first use and echo), `EffectLoop` (order and timing when a card's page loops its animations). The app only renders the result. |
 | `OnlineSession.swift`, `OnlineLink.swift`, `WebSocketLink.swift`, `SavedSeat.swift`, `MatchController+Remote.swift` | Online duels: the connection, rejoining, and a remote player in the live match. |
 | `PhaseTimeline.swift` | Timing report behind `-flowTiming`. |
 | `DemoData.swift` | Sample profile and history for `-demo` and UI tests. |
