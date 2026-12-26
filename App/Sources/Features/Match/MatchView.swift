@@ -232,6 +232,12 @@ struct MatchView: View {
     /// "You vs opponent" card over it.
     private func introCover(setup: MatchSetup, style: BoardThemeStyle) -> some View {
         ZStack {
+            // The backdrop lets taps through: nothing under the cover may get them.
+            Color.clear
+                .ignoresSafeArea()
+                .contentShape(Rectangle())
+                .onTapGesture {}
+                .accessibilityHidden(true)
             introBackdrop(style: style)
             if showsCard {
                 if let online {
@@ -446,9 +452,12 @@ struct MatchView: View {
             // Online the draft waits for the joined card to go: a card under it must not be pickable.
             if controller.setup.augmentsEnabled, online == nil || introLifted,
                lingeringDraft != nil || controller.draftOnScreen != nil {
-                DraftOverlayView(controller: controller, linger: lingeringDraft) { view, pick in
+                DraftOverlayView(controller: controller, visible: introLifted, linger: lingeringDraft) { view, pick in
                     beginDraftLinger(view, pick: pick)
                 }
+                // Offline it is already there under the "You vs" card, out of reach.
+                .allowsHitTesting(introLifted)
+                .accessibilityHidden(!introLifted)
                 .transition(.opacity)
             }
 

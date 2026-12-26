@@ -155,6 +155,35 @@ final class GardenFlightUITests: XCTestCase {
         }
     }
 
+    /// Tapping on through the "You vs" card must not choose a card nobody has looked at.
+    func testTappingThroughTheCardPicksNothing() throws {
+        _ = tapPlay()
+        let draft = app.descendants(matching: .any)["draftOverlay"].firstMatch
+        let card = app.buttons["draftCard-0"].firstMatch
+        // Where the left card lies, below its info button.
+        let strip = app.coordinate(withNormalizedOffset: CGVector(dx: 0.2, dy: 0.55))
+        let giveUp = Date().addingTimeInterval(25)
+        var shownAt: Date?, last = Date(), longest = 0.0
+        while Date() < giveUp, shownAt.map({ Date().timeIntervalSince($0) < 1 }) ?? true {
+            strip.tap()
+            let now = Date()
+            if shownAt != nil { longest = max(longest, now.timeIntervalSince(last)) }
+            last = now
+            if shownAt == nil, draft.exists { shownAt = Date() }
+        }
+        XCTAssertNotNil(shownAt, "the draft opens")
+        Thread.sleep(forTimeInterval: 1.2)
+        shot("58-tapped-through-longest-gap-\(Int(longest * 1000))ms")
+        let untouched = draft.exists && card.exists && card.isEnabled
+        // A runner that taps slower than the guard's pause is not tapping on: such a tap may pick.
+        try XCTSkipIf(!untouched && longest > 0.35, "taps came \(longest) s apart")
+        XCTAssertTrue(untouched, "no card was picked; longest gap \(longest) s")
+
+        card.tap()
+        let gone = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == false"), object: draft)
+        XCTAssertEqual(XCTWaiter().wait(for: [gone], timeout: 10), .completed, "one tap after a pause picks")
+    }
+
     func testLeavingTheMatchRestoresTheHub() {
         _ = tapPlay()
         skipFlight()

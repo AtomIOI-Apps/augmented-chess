@@ -41,9 +41,17 @@ final class OnlineMatchUITests: XCTestCase {
 
     private var status: XCUIElement { app.staticTexts["ownStatus"] }
 
+    /// Cards that have just come up ignore taps for a moment.
+    private func pickFirstCard() {
+        let card = app.buttons["draftCard-0"]
+        appears(card)
+        Thread.sleep(forTimeInterval: 0.8)
+        card.tap()
+    }
+
     /// Locks the first card and waits for Alex to do the same.
     private func draft() {
-        tap(app.buttons["draftCard-0"])
+        pickFirstCard()
         wait(for: status, "label == 'Your Turn'")
         draftGone()
     }
@@ -81,7 +89,7 @@ final class OnlineMatchUITests: XCTestCase {
     func testStartDraftAndFirstMoveWithAnAnswer() {
         startMatch()
         shot("110-online-joined")
-        tap(app.buttons["draftCard-0"])
+        pickFirstCard()
         appears(app.descendants(matching: .any)["draftWaiting"].firstMatch)
         shot("111-online-draft-locked")
         wait(for: status, "label == 'Your Turn'")

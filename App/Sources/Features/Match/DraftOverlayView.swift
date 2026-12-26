@@ -15,6 +15,8 @@ struct DraftLinger: Equatable {
 
 struct DraftOverlayView: View {
     let controller: MatchController
+    /// False while the "You vs" card still covers the draft.
+    var visible = true
     /// Set while the picked card lingers and flies to the HUD slots.
     var linger: DraftLinger? = nil
     /// Called before the pick reaches the controller, with the draft as the overlay should keep showing it.
@@ -24,20 +26,16 @@ struct DraftOverlayView: View {
     @State private var pickTick = 0
     @State private var flips: [Int: Double] = [:]
     @State private var detail: AugmentInfo?
-    /// Whose cards have been dealt in, and whose may be tapped (Same phone).
+    /// Whose cards have been dealt in (Same phone).
     @State private var dealtFor: PlayerColor?
-    @State private var armedFor: PlayerColor?
+    @State private var tapGuard = DraftTapGuard()
     @Environment(\.sound) private var sound
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-
-    /// Same phone: how long freshly dealt cards ignore taps, so a tap meant for the last
-    /// player's move or pick can't choose for the next one.
-    private static let armDelay = Duration.milliseconds(400)
 
     /// Whose cards are on screen. In Same phone this changes while the overlay stays up.
     private var picker: PlayerColor { linger?.picker ?? controller.activeHumanColor }
     private var cardsIn: Bool { dealtFor == picker }
-    private var armed: Bool { !controller.isPassAndPlay || armedFor == picker }
+    private static var now: TimeInterval { ProcessInfo.processInfo.systemUptime }
 
     var body: some View {
         ZStack {
@@ -45,20 +43,24 @@ struct DraftOverlayView: View {
                 .background(.ultraThinMaterial)
                 .ignoresSafeArea()
                 .contentShape(Rectangle())
-                .onTapGesture {}   // swallow board taps while drafting
+                .onTapGesture { tapGuard.tap(at: Self.now) }   // swallow board taps while drafting
 
             if let draft = linger?.view ?? controller.draftOnScreen {
                 content(draft)
+                    // Beside the buttons: these taps count too, but choose nothing.
+                    .contentShape(Rectangle())
+                    .onTapGesture { tapGuard.tap(at: Self.now) }
                     .padding(.horizontal, 18)
-                    .onAppear { deal() }
-                    .task {
-                        try? await Task.sleep(for: Self.armDelay)
-                        guard !Task.isCancelled else { return }
-                        armedFor = picker
+                    .onAppear {
+                        deal()
+                        if visible { tapGuard.show(at: Self.now) }
                     }
                     // A new picker gets a new set of cards, dealt in like the first.
                     .id(picker)
             }
+        }
+        .onChange(of: visible) { _, visible in
+            if visible { tapGuard.show(at: Self.now) }
         }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("draftOverlay")
@@ -105,7 +107,6 @@ struct DraftOverlayView: View {
                     .frame(maxWidth: draft.offers.count == 1 ? 220 : .infinity)
                 }
             }
-            .allowsHitTesting(armed)
             footer(draft)
         }
         .padding(18)
@@ -197,7 +198,7 @@ struct DraftOverlayView: View {
         let entered = cardsIn || reduceMotion
 
         return Button {
-            guard !locked else { return }
+            guard !locked, tapGuard.tap(at: Self.now) else { return }
             pickTick += 1
             sound?.play(.draftPick)
             var shown = draft
@@ -257,7 +258,10 @@ struct DraftOverlayView: View {
         .accessibilityIdentifier("draftCard-\(offer.slot)")
         .overlay(alignment: .topTrailing) {
             if let info {
-                Button { detail = info } label: {
+                Button {
+                    tapGuard.tap(at: Self.now)
+                    detail = info
+                } label: {
                     Image(systemName: "info.circle")
                         .font(.system(size: 17, weight: .semibold))
                         .foregroundStyle(Palette.ink2)
@@ -294,6 +298,7 @@ struct DraftOverlayView: View {
 
     private func rerollButton(slot: Int) -> some View {
         Button {
+            guard tapGuard.tap(at: Self.now) else { return }
             pickTick += 1
             withAnimation(.easeInOut(duration: 0.45)) {
                 flips[slot, default: 0] += 360
