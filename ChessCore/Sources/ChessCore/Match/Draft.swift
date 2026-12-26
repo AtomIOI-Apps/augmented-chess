@@ -125,8 +125,13 @@ extension ChessEngine {
             for i in first..<s.lastEffects.count { s.effects?[i].step = 0 }
             if s.isOver { return }
         }
+        if s.rules.isStandard {
+            s.positionHistory = nil
+            s.position.halfmoveClock = 0
+        }
         // Ruling with standard endings, kept in this one place: the new cards can give mate or
         // stalemate to the side to move.
         checkStuck(&s)
+        if s.rules.isStandard { resumeAfterDraft(&s) }
     }
 }

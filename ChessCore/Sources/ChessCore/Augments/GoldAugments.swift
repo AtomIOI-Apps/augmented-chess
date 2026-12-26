@@ -108,7 +108,7 @@ public struct NecromancersToll: AugmentBehavior {
     /// Captures not yet paid for.
     public static let soulsKey = "souls"
     /// The turn a piece last returned on, plus one.
-    private static let paidKey = "paidTurn"
+    static let paidKey = "paidTurn"
     /// What can return, most valuable first.
     public static let returnable: [PieceKind] = [.rook, .bishop, .knight]
     public var definition = AugmentDefinition(

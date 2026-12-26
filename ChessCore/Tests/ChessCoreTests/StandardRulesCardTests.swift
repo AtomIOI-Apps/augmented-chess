@@ -395,9 +395,29 @@ final class StandardRulesCardTests: XCTestCase {
                 }
             }
             if seed.isMultiple(of: 2) { try assertListAndTestAgree(s, seed: seed) }
+            try assertReplaysAndSurvivesJSON(s, seed: seed)
         }
         print("rules 3 random: \(games) games, \(endedByDraft) ended by a draft, \(reasons.sorted { $0.key < $1.key })")
         XCTAssertEqual(owned, Set(e.catalog.ids))
+    }
+
+    /// The log gives the same match again, and every tenth state is the same after a trip through JSON.
+    private func assertReplaysAndSurvivesJSON(_ played: MatchState, seed: Int) throws {
+        XCTAssertEqual(try e.replay(config: played.config, log: played.log), played, "seed \(seed)")
+        var s = try e.newMatch(played.config)
+        for (i, entry) in played.log.enumerated() {
+            switch entry {
+            case .action(let c, let action, let ms): try e.apply(action, by: c, elapsedMs: ms, to: &s)
+            case .timeout(let c): e.timeout(c, state: &s)
+            }
+            if s.phase == .play {
+                XCTAssertEqual(s.positionHistory?.last, e.positionKey(s), "seed \(seed) entry \(i)")
+                XCTAssertLessThan(s.position.halfmoveClock, 100, "seed \(seed) entry \(i)")
+            }
+            guard i.isMultiple(of: 10) else { continue }
+            let back = try JSONDecoder().decode(MatchState.self, from: JSONEncoder().encode(s))
+            XCTAssertEqual(back, s, "seed \(seed) entry \(i)")
+        }
     }
 
     /// Replays a match. On every eighth turn `isLegalPlayAction` must agree with the full list: for

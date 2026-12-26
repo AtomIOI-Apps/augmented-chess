@@ -359,9 +359,10 @@ public struct Room: Codable, Sendable {
     // MARK: Changes
 
     private func newMatch(seed: UInt64) -> MatchState? {
+        guard let rules = RuleConfig.forRules(self.rules) else { return nil }
         var draft = DraftConfig()
         draft.tierPatterns = [TierPattern([.silver, .gold, .prismatic], weight: 1)]
-        return try? engine?.newMatch(MatchConfig(seed: MatchSeed(seed), clock: clock, draft: draft))
+        return try? engine?.newMatch(MatchConfig(seed: MatchSeed(seed), rules: rules, clock: clock, draft: draft))
     }
 
     private mutating func start(at time: Int) -> [Delivery] {

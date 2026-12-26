@@ -73,7 +73,7 @@ public enum RandomGame {
                     break
                 }
                 // A flag fall ends the match before the move, leaving the old `lastEvents`.
-                moved = !action.isDraftAction && s.outcome?.reason != .timeout
+                moved = !action.isDraftAction && s.outcome?.reason.isFlagFall != true
                 if !action.isDraftAction { shieldBlocks += s.lastEvents.filter(\.shieldAbsorbed).count }
             }
             if checkInvariants {

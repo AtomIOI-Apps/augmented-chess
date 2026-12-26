@@ -279,8 +279,8 @@ public final class MatchController {
         switch reason {
         case .kingCaptured, .checkmate: .kingCaptured
         case .stalemate, .noLegalAction: .stalemate
-        case .timeout: .timeout
-        case .maxPlies: .moveLimit
+        case .timeout, .timeoutInsufficientMaterial: .timeout
+        case .maxPlies, .threefoldRepetition, .fiftyMoveRule, .insufficientMaterial: .moveLimit
         case .augmentWin: .sixfoldCheck
         }
     }

@@ -52,6 +52,8 @@ public struct ChessEngine: Sendable {
             log: []
         )
         if !openDraftIfDue(&s) { checkStuck(&s) }
+        // A first draft with nothing to offer has already added the position.
+        if s.rules.isStandard, s.phase == .play, s.positionHistory == nil { _ = countPosition(&s) }
         return s
     }
 
@@ -276,8 +278,7 @@ public struct ChessEngine: Sendable {
             guard color == s.sideToMove, s[player: color].clockMs != nil else { return false }
             s.log.append(.timeout(color))
             s.effects = nil
-            s[player: color].clockMs = 0
-            s.finish(winner: color.opponent, reason: .timeout)
+            loseOnTime(color, state: &s)
             return true
         }
     }
@@ -298,33 +299,40 @@ public struct ChessEngine: Sendable {
         if s.config.clock != nil, var remaining = s[player: mover].clockMs {
             remaining -= elapsedMs
             if remaining <= 0 {
-                s[player: mover].clockMs = 0
-                s.finish(winner: mover.opponent, reason: .timeout)
+                loseOnTime(mover, state: &s)
                 return
             }
             s[player: mover].clockMs = remaining
         }
 
-        let endsTurn = resolveAction(action, mover: mover, state: &s)
+        let endsTurn = resolveTurn(action, mover: mover, incrementMs: s.config.clock?.incrementMs, state: &s)
         if s.isOver { return }
         if endsTurn {
-            if let inc = s.config.clock?.incrementMs, let r = s[player: mover].clockMs {
-                s[player: mover].clockMs = r + inc
-            }
-            resolveTurnEnd(mover: mover, state: &s)
-            if s.isOver { return }
             settle(mover: mover, state: &s)
         } else {
             checkStuck(&s)
         }
     }
 
-    /// Everything a turn does to the position, up to the change of sides. No clock, no log, no test
-    /// for the end of the match and no draft, so it can also be used to try an action out.
-    func resolveTurn(_ action: Action, mover: PlayerColor, state s: inout MatchState) {
+    /// Everything a turn does to the position, up to the change of sides. No log, no test for the end
+    /// of the match and no draft, and the clock only gets an increment that is passed in, so it can
+    /// also be used to try an action out. Returns false if the turn goes on.
+    @discardableResult
+    func resolveTurn(
+        _ action: Action, mover: PlayerColor, incrementMs: Int? = nil, state s: inout MatchState
+    ) -> Bool {
+        let before = s.rules.isStandard ? (position: s.position, tiles: s.tiles) : nil
         s.effects = nil
         let endsTurn = resolveAction(action, mover: mover, state: &s)
-        if endsTurn, !s.isOver { resolveTurnEnd(mover: mover, state: &s) }
+        if s.isOver { return endsTurn }
+        if endsTurn {
+            if let incrementMs, let r = s[player: mover].clockMs { s[player: mover].clockMs = r + incrementMs }
+            resolveTurnEnd(mover: mover, state: &s)
+        }
+        if let before {
+            countProgress(since: before.position, tiles: before.tiles, endsTurn: endsTurn, state: &s)
+        }
+        return endsTurn
     }
 
     /// The steps or the ability, and what cards add to them. Returns false if the turn goes on.

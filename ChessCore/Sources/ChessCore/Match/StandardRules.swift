@@ -1,5 +1,5 @@
 // Standard endings (rules 3): a turn may not leave the own King attacked, and the match ends by
-// checkmate or stalemate. Everything here is used only when `RuleConfig.isStandard`.
+// checkmate, stalemate or an automatic draw. Everything here is used only when `RuleConfig.isStandard`.
 
 extension ChessEngine {
     // MARK: Legality
@@ -70,7 +70,54 @@ extension ChessEngine {
 
     // MARK: End of the turn
 
-    /// What a finished turn means for the match: mate, stalemate, counted checks, then the draft.
+    /// The fifty-move counter, once per turn whatever `resolveStep` counted, and the end of the
+    /// position history when pieces or the board changed for good. A Pawn move keeps the history,
+    /// because Vanguard Swap can put the Pawn back.
+    func countProgress(since old: Position, tiles: [TileState], endsTurn: Bool, state s: inout MatchState) {
+        var left: [Piece] = []
+        var arrived: [Piece] = []
+        var ranks: [PieceID: Int] = [:]
+        var changed = false
+        var pawnMoved = false
+        for i in 0..<64 {
+            if s.tiles[i].kind == .void, tiles[i].kind != .void { changed = true }
+            guard old.board[i] != s.position.board[i] else { continue }
+            if let piece = old.board[i] {
+                left.append(piece)
+                if piece.kind == .pawn { ranks[piece.id] = i / 8 }
+            }
+            if let piece = s.position.board[i] { arrived.append(piece) }
+        }
+        // Ids are unique, so pieces that only moved are the same list in another order.
+        if left.count != arrived.count || !left.allSatisfy(arrived.contains) { changed = true }
+        if !changed, !ranks.isEmpty {
+            for i in 0..<64 {
+                if let piece = s.position.board[i], let rank = ranks[piece.id], rank != i / 8 { pawnMoved = true }
+            }
+        }
+        if changed { s.positionHistory = nil }
+        s.position.halfmoveClock = changed || pawnMoved ? 0 : old.halfmoveClock + (endsTurn ? 1 : 0)
+    }
+
+    /// Adds the present position and returns how often it has occurred.
+    func countPosition(_ s: inout MatchState) -> Int {
+        let key = positionKey(s)
+        s.positionHistory = (s.positionHistory ?? []) + [key]
+        return s.positionHistory!.count { $0 == key }
+    }
+
+    /// A draft is resolved and mate and stalemate are tested: the new position is the first one.
+    func resumeAfterDraft(_ s: inout MatchState) {
+        guard !s.isOver else { return }
+        if isInsufficientMaterial(s) {
+            s.finish(winner: nil, reason: .insufficientMaterial)
+        } else {
+            _ = countPosition(&s)
+        }
+    }
+
+    /// What a finished turn means for the match, in this order: mate and stalemate, counted checks,
+    /// the automatic draws, then the draft.
     func settleStandard(mover: PlayerColor, state s: inout MatchState) {
         checkStuck(&s)
         if s.isOver { return }
@@ -80,10 +127,18 @@ extension ChessEngine {
                 if s.isOver { return }
             }
         }
-        if let maxPlies = s.rules.maxPlies, s.turnsTaken >= maxPlies {
+        // The position is added after the checks are counted, because the count is part of it.
+        let occurrences = countPosition(&s)
+        if isInsufficientMaterial(s) {
+            s.finish(winner: nil, reason: .insufficientMaterial)
+        } else if occurrences >= 3 {
+            s.finish(winner: nil, reason: .threefoldRepetition)
+        } else if s.position.halfmoveClock >= 100 {
+            s.finish(winner: nil, reason: .fiftyMoveRule)
+        } else if let maxPlies = s.rules.maxPlies, s.turnsTaken >= maxPlies {
             s.finish(winner: nil, reason: .maxPlies)
-            return
+        } else {
+            _ = openDraftIfDue(&s)
         }
-        _ = openDraftIfDue(&s)
     }
 }

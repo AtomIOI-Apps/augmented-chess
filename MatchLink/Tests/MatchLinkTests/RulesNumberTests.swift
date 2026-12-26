@@ -118,9 +118,45 @@ final class RulesNumberRoomTests: XCTestCase {
         }
     }
 
+    func testEachRoomPlaysByTheRulesOfItsNumber() throws {
+        try servingBoth {
+            for (number, isNew) in [(1, false), (2, false), (3, true)] {
+                var table = Table(rules: number)
+                for game in 1...2 {
+                    XCTAssertEqual(table.state.config.rules, RuleConfig.forRules(number))
+                    XCTAssertEqual(table.state.config.rules.isStandard, isNew)
+                    for seat in Seat.allCases {
+                        let snapshots = table.phones[seat]!.inbox.filter { if case .snapshot = $0 { true } else { false } }
+                        let sent = String(decoding: try JSONEncoder().encode(try XCTUnwrap(snapshots.last)), as: UTF8.self)
+                        XCTAssertEqual(sent.contains("standardEndings"), isNew)
+                    }
+                    table.pickBoth()
+                    // The shuffle that is a draw under rules 3 only.
+                    for uci in ["g1f3", "g8f6", "f3g1", "f6g8", "g1f3", "g8f6", "f3g1", "f6g8"] {
+                        let from = Square.named(String(uci.prefix(2)))
+                        let to = Square.named(String(uci.suffix(2)))
+                        let move = try XCTUnwrap(table.engine.resolveMove(table.state, from: from, to: to), uci)
+                        XCTAssertNil(refusal(table.act(move, by: table.state.sideToMove)))
+                    }
+                    table.assertReplicasMatch()
+                    XCTAssertEqual(
+                        table.state.outcome, isNew ? MatchOutcome(winner: nil, reason: .threefoldRepetition) : nil)
+                    XCTAssertEqual(table.room.isOver, isNew)
+                    if game == 2 { break }
+                    if !isNew { table.send(.resign(game: 1), from: .host) }
+                    table.send(.offerRematch(game: 1), from: .host)
+                    table.send(.offerRematch(game: 1), from: .guest)
+                    XCTAssertEqual(table.room.game, 2)
+                    table.send(.ready(game: 2), from: .host)
+                    table.send(.ready(game: 2), from: .guest)
+                }
+            }
+        }
+    }
+
     func testJoiningNeedsTheRoomsNumber() throws {
         try servingBoth {
-            for (own, other) in [(first, second), (second, first)] {
+            for (own, other) in [(first, second), (second, first), (2, 3), (3, 2)] {
                 var room = try open(own)
                 XCTAssertEqual(join(&room, other), .wrongVersion)
                 XCTAssertNil(room.state)
