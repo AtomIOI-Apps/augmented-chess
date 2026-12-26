@@ -126,8 +126,9 @@ enum VanguardSwapEffects {
             guard let i = side.piece else { continue }
             let at = pair.turned(side.off, angle)
             (stage.pieces[i].x, stage.pieces[i].z, stage.pieces[i].y) = (at.x, at.y, h)
-            // Pieces that look somewhere keep looking there; for round ones the half turn cannot be seen.
-            if u < 1, ![.knight, .bishop].contains(stage.pieces[i].kind) { stage.pieces[i].ry = -angle }
+            // Pieces that look somewhere keep looking there, and so does the Rook with its five battlements;
+            // for the others the half turn cannot be seen.
+            if u < 1, ![.knight, .bishop, .rook].contains(stage.pieces[i].kind) { stage.pieces[i].ry = -angle }
             stage.pieces[i].squash(land, 0.07)
         }
         let turn = angle + pair.base
