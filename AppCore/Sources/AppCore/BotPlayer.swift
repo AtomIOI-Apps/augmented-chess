@@ -5,15 +5,17 @@ import ChessCore
 /// Runs synchronously in milliseconds; callers add a natural UI delay before applying.
 public struct BotPlayer: Sendable {
     public let strength: Int
+    public let skill: BotSkill
     public let engine: ChessEngine
 
-    public init(strength: Int, engine: ChessEngine = ChessEngine()) {
+    public init(strength: Int, skill: BotSkill = BotSkill(), engine: ChessEngine = ChessEngine()) {
         self.strength = min(5, max(1, strength))
+        self.skill = skill
         self.engine = engine
     }
 
     public init(profile: BotProfile, engine: ChessEngine = ChessEngine()) {
-        self.init(strength: profile.strength, engine: engine)
+        self.init(strength: profile.strength, skill: profile.skill, engine: engine)
     }
 
     /// Picks a legal action for `color` in either `.draft` or `.play`, or nil if none exist.
@@ -138,16 +140,50 @@ public struct BotPlayer: Sendable {
         return others.isEmpty ? actions : others
     }
 
+    /// The squares of the enemy pieces the bot fails to see it can take this turn. In check it looks at
+    /// everything, so a check is never missed this way.
+    private func overlookedSquares(in state: MatchState, color: PlayerColor, rng: inout SplitMix64) -> Set<Square> {
+        guard skill.overlooksCapture > 0, !engine.isInCheck(state, color) else { return [] }
+        return Set(Square.all.filter { square in
+            guard let piece = state.position[square], piece.color != color, piece.kind != .king else { return false }
+            return rng.nextInt(bound: 100) < skill.overlooksCapture
+        })
+    }
+
+    private static func captures(_ action: Action, on squares: Set<Square>) -> Bool {
+        let steps: [Move] = switch action {
+        case .move(let move): [move]
+        case .multiMove(let turn): turn.steps
+        case .ability, .draftPick, .draftReroll: []
+        }
+        return steps.contains { step in
+            // En passant takes the pawn beside the start square.
+            guard step.flag == .enPassant else { return squares.contains(step.to) }
+            return squares.contains { $0.file == step.to.file && $0.rank == step.from.rank }
+        }
+    }
+
     private func choosePlayAction(
-        actions: [Action],
-        extras: [MultiMove],
+        actions allActions: [Action],
+        extras allExtras: [MultiMove],
         state: MatchState,
         color: PlayerColor,
         rng: inout SplitMix64
     ) -> Action {
+        var actions = allActions
+        var extras = allExtras
+        // What a beginner does not see is taken out first, unless there is nothing else to play.
+        let overlooked = overlookedSquares(in: state, color: color, rng: &rng)
+        if !overlooked.isEmpty {
+            let seen = actions.filter { !Self.captures($0, on: overlooked) }
+            if !seen.isEmpty { actions = seen }
+            extras.removeAll { Self.captures(.multiMove($0), on: overlooked) }
+        }
+        let overlooksWin = skill.overlooksWin > 0 && rng.nextInt(bound: 100) < skill.overlooksWin
+
         // A few optional multi-step turns join the search on top of the ordinary candidates.
         // There can be hundreds, so each is rated once rather than inside a sort's comparisons.
-        let multiCandidates = extras.enumerated()
+        var multiCandidates = extras.enumerated()
             .map { (index: $0.offset, priority: quickPriority(.multiMove($0.element), in: state)) }
             .sorted { ($0.priority, $1.index) > ($1.priority, $0.index) }
             .prefix(Self.multiMoveCandidates)
@@ -156,13 +192,30 @@ public struct BotPlayer: Sendable {
         let winners = state.owned(SixfoldCheck.id, by: color) == nil ? [] : extras.map { Action.multiMove($0) }
 
         // Immediate winning action (King capture or Sixfold Check win).
+        var missedWins = Set<Action>()
         for action in actions + winners {
             if let next = try? engine.applying(action, by: color, elapsedMs: 0, to: state),
                let outcome = next.outcome, outcome.winner == color {
-                if strength > 1 || rng.nextInt(bound: 100) < 88 {
+                if overlooksWin {
+                    missedWins.insert(action)
+                } else if strength > 1 || rng.nextInt(bound: 100) < 88 {
                     return action
                 }
             }
+        }
+        if !missedWins.isEmpty {
+            // The search below would find the win again.
+            let others = actions.filter { !missedWins.contains($0) }
+            if !others.isEmpty { actions = others }
+            multiCandidates.removeAll { missedWins.contains($0) }
+        }
+
+        if skill.aimlessMove > 0, rng.nextInt(bound: 100) < skill.aimlessMove {
+            let safe = Self.withoutSwaps(actions).filter { action in
+                (try? engine.applying(action, by: color, elapsedMs: 0, to: state))
+                    .map { !engine.isInCheck($0, color) } ?? false
+            }
+            if !safe.isEmpty { return safe[rng.nextInt(bound: safe.count)] }
         }
 
         let ordinary = Self.withoutSwaps(actions)
@@ -189,13 +242,14 @@ public struct BotPlayer: Sendable {
                 .map { swaps[$0.index] }
         }
 
-        let noiseRadius: Int = switch strength {
+        let strengthNoise: Int = switch strength {
         case 1: 240
         case 2: 95
         case 3: 32
         case 4: 10
         default: 0
         }
+        let noiseRadius = skill.noise ?? strengthNoise
 
         /// Search value of `action`, before noise.
         func search(_ action: Action) -> Int? {

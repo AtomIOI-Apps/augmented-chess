@@ -249,7 +249,8 @@ public struct MatchSetup: Identifiable, Hashable, Sendable {
 
     /// Fixed casual match for UI tests: same seed every run, untimed, plain chess, human plays White.
     public static var uiTest: MatchSetup {
-        let bot = BotRoster.bot(id: "elena") ?? BotRoster.all[0]
+        // A fixture, not the default opponent: the UI tests rely on this bot's replies and portrait.
+        let bot = BotRoster.bot(id: "elena") ?? BotRoster.lowest
         return MatchSetup(mode: .casual, opponent: bot, opponentName: bot.name, playerName: "Player",
                           timeControl: .untimed, draftStyle: .classic, playedWhite: true, seed: 20261220,
                           augmentsEnabled: false)

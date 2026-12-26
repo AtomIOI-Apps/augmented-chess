@@ -36,7 +36,8 @@ func settings(turn: Bool = true, confirm: Bool = false,
     return s
 }
 
-func makeSetup(mode: GameMode = .casual, bot: BotProfile? = BotRoster.all[0],
+/// Theo by default: the weakest bot that never misses a win.
+func makeSetup(mode: GameMode = .casual, bot: BotProfile? = BotRoster.bot(id: "theo"),
                        style: DraftStyle = .classic, time: TimeControl = .untimed,
                        white: Bool = true, seed: UInt64 = 42) -> MatchSetup {
     MatchSetup(mode: mode, opponent: mode == .duel ? nil : bot,

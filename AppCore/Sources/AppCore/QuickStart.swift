@@ -8,7 +8,7 @@ public enum SidePreference: String, Codable, CaseIterable, Sendable {
 
 /// Remembered casual setup: the last bot, clock, draft style and side.
 public struct CasualPrefs: Codable, Equatable, Sendable {
-    public var botID: String = "elena"
+    public var botID: String = BotRoster.lowest.id
     public var timeControl: TimeControl = .blitz5
     public var draftStyle: DraftStyle = .silverRush
     public var side: SidePreference = .random
@@ -33,8 +33,8 @@ public struct CasualPrefs: Codable, Equatable, Sendable {
 
     private static let blank = CasualPrefs()
 
-    /// The remembered bot, or the default roster bot if the id no longer exists.
-    public var bot: BotProfile { BotRoster.bot(id: botID) ?? BotRoster.bot(id: "elena") ?? BotRoster.all[0] }
+    /// The remembered bot, or the lowest roster bot if the id no longer exists.
+    public var bot: BotProfile { BotRoster.bot(id: botID) ?? BotRoster.lowest }
 }
 
 /// Remembered pass-and-play setup. Blank names fall back at match start.
