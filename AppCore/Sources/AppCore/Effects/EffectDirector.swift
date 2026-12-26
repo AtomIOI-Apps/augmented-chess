@@ -61,6 +61,17 @@ public final class EffectDirector {
     }
     /// Shows one exact moment instead of the match.
     public var frozen: EffectFreeze?
+    /// Plays all of one card's moments in a loop instead of a match, always in full. The match's memory is left alone.
+    public var loop: EffectLoopState? {
+        didSet { if loop != oldValue { loopChanged(from: oldValue) } }
+    }
+    /// The loop went on to another part.
+    public var loopWatcher: ((EffectMoment) -> Void)?
+    private var loopParts: EffectLoop?
+    private var loopClock: Double = 0
+    private var loopMoment: EffectMoment?
+    /// Every piece on its square, taken once per card: every frame starts from here, so nothing can drift.
+    private var loopRest: EffectStage?
     /// For UI tests: the lasting looks and the clips that each frame draws.
     public var watcher: ((_ looks: [String], _ clips: [String]) -> Void)?
 
@@ -105,7 +116,7 @@ public final class EffectDirector {
 
     public var isRunning: Bool { timeline.isRunning }
     /// A clip runs or is about to. The next move would end it, so the bot waits (see MatchView).
-    public var isBusy: Bool { frozen == nil && (timeline.isRunning || !waiting.isEmpty || !picks.isEmpty) }
+    public var isBusy: Bool { frozen == nil && loop == nil && (timeline.isRunning || !waiting.isEmpty || !picks.isEmpty) }
 
     // MARK: The board's calls, in the order of a move
 
@@ -113,6 +124,7 @@ public final class EffectDirector {
     /// `audience`: whose picks play here. `lasting` names the match across a rejoin. `preview` is Double Time's first move while it is only drawn.
     public func update(match: UUID, lasting: UUID? = nil, batch: MoveAnimationBatch, projection: MatchProjection, held: Bool,
                        preview: StepEvent? = nil, audience: EffectAudience = EffectAudience()) {
+        guard loop == nil else { return }
         self.audience = audience
         // An open draft holds everything back, whatever the panel does.
         self.held = held || projection.draft != nil
@@ -190,6 +202,7 @@ public final class EffectDirector {
 
     /// After every snapshot, and once more when a move has finished.
     public func settled(moving: Bool) {
+        guard loop == nil else { return drawFrame() }
         self.moving = moving
         if !moving {
             waiting.removeAll()
@@ -225,6 +238,7 @@ public final class EffectDirector {
 
     /// The board stops: nothing is drawn, every piece is given back.
     public func clear() {
+        giveLoopBack()
         end()
         moving = false
         host?.show(EffectCanvas(), mood: EffectMood())
@@ -233,6 +247,8 @@ public final class EffectDirector {
 
     /// The app leaves the screen. What happens meanwhile is shown, not replayed.
     public func suspend() {
+        // Whoever shows a loop pauses it.
+        guard loop == nil else { return }
         tracker = EffectTracker()
         end()
         drawFrame()
@@ -294,6 +310,10 @@ public final class EffectDirector {
     // MARK: Frames
 
     public func tick(_ seconds: Double) {
+        if let loop {
+            if loop.isRunning { loopClock += min(max(seconds, 0), 0.1) }
+            return drawFrame()
+        }
         clock += min(max(seconds, 0), 0.1)
         if level == .full { memory.frame(seconds, running: timeline.isRunning) }
         _ = timeline.prune(clock)
@@ -304,6 +324,7 @@ public final class EffectDirector {
     /// Draws the current moment once.
     public func drawFrame() {
         guard let host, var live = host.effectStage() else { return }
+        if let loop { return draw(loop, on: host, live: live) }
         live.facts.changed = memory.changed
         // After the second tap the after-image waits for the clip that lets it go.
         live.facts.firstStep = preview.map { EffectFirstStep($0) } ?? waiting.first { $0.moment == .extra("second") }?.first
@@ -353,6 +374,46 @@ public final class EffectDirector {
         host.show(canvas, mood: frame.mood)
         watcher?(timeline.lookNames(live), timeline.clipNames(at: clock))
         host.runClock(moving || ((!live.facts.heirs.isEmpty || !live.facts.glass.isEmpty) && host.effectPiecesMove()) || timeline.isRunning || timeline.isAnimated(live.facts))
+    }
+
+    // MARK: The loop
+
+    private func loopChanged(from old: EffectLoopState?) {
+        if loop?.card != old?.card {
+            giveLoopBack()
+            loopParts = loop.flatMap { EffectLoop($0.card) }
+            loopMoment = nil
+        }
+        if loop?.card != old?.card || loop?.held != old?.held { loopClock = 0 }
+        // Before the first picture the board is not ready; `settled` draws that one and starts the clock.
+        if let loop, loopRest != nil { host?.runClock(loop.isRunning) }
+    }
+
+    private func draw(_ loop: EffectLoopState, on host: any EffectHost, live: EffectStage) {
+        guard let now = loopParts?.position(at: loopClock, holding: loop.held), !live.pieces.isEmpty else { return }
+        let rest = loopRest ?? live
+        loopRest = rest
+        let camera = host.effectCamera()
+        var canvas = EffectCanvas(eye: camera.eye, pitch: camera.pitch, calm: false, reduceMotion: false, markers: [])
+        let stage = EffectFreeze(card: loop.card, moment: now.part.moment, seconds: now.second).draw(on: &canvas, board: rest)
+        let mood = canvas.takeMood()
+        host.pose(stage.pieces, open: stage.openSquares)
+        host.raise(stage.tileHeights)
+        host.show(canvas, mood: mood)
+        host.runClock(loop.isRunning)
+        if loopMoment != now.part.moment {
+            loopMoment = now.part.moment
+            loopWatcher?(now.part.moment)
+        }
+    }
+
+    private func giveLoopBack() {
+        guard let rest = loopRest else { return }
+        loopRest = nil
+        host?.pose(rest.pieces, open: [])
+        host?.raise([:])
+        host?.show(EffectCanvas(), mood: EffectMood())
+        host?.restore(Set(rest.pieces.map(\.id)))
     }
 
     /// The same pieces on the centres of their squares: a frozen moment is posed again every frame.

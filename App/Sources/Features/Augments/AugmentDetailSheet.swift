@@ -5,11 +5,16 @@ import ChessCore
 /// S10: augment detail as a native sheet.
 struct AugmentDetailSheet: View {
     let info: AugmentInfo
+    /// Only where no match lies underneath: the player has a 3D board of its own.
+    var showsLoop = false
     @Environment(AppStore.self) private var store
     @Environment(\.dismiss) private var dismiss
     @State private var glow = false
 
     var body: some View {
+        let player = showsLoop ? AugmentLoopView(card: info.id) : nil
+        // Smaller art keeps the whole player on the first screen.
+        let artScale: CGFloat = player == nil ? 1 : 0.5
         ScrollView {
             VStack(spacing: 10) {
                 ZStack {
@@ -22,7 +27,8 @@ struct AugmentDetailSheet: View {
                         .frame(width: 156, height: 146)
                         .offset(y: glow ? -3 : 3)
                 }
-                .frame(height: 180)
+                .scaleEffect(artScale)
+                .frame(height: 180 * artScale)
                 .padding(.top, 14)
 
                 TierBadge(tier: info.tier)
@@ -38,6 +44,7 @@ struct AugmentDetailSheet: View {
                 }
                 .font(.subheadline)
                 .foregroundStyle(Palette.ink2)
+                if let player { player.padding(.top, 4) }
                 Text(info.rules)
                     .font(.system(size: 17))
                     .foregroundStyle(Color(hex: 0x3D392F))
