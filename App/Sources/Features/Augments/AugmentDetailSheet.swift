@@ -12,47 +12,26 @@ struct AugmentDetailSheet: View {
     @State private var glow = false
 
     var body: some View {
-        GeometryReader { sheet in
-            page(height: sheet.size.height)
-        }
-        .presentationDetents([.large])
-        .presentationDragIndicator(.visible)
-        .presentationBackground(Palette.parchment)
-        .presentationCornerRadius(34)
-        .onAppear {
-            withAnimation(.easeInOut(duration: 2.4).repeatForever(autoreverses: true)) { glow = true }
-        }
-    }
-
-    /// `height`: what the sheet shows without scrolling. The whole player has to fit in it.
-    private func page(height: CGFloat) -> some View {
-        // A short phone (iPhone SE) has no room for the art above the player.
-        let showsArt = !showsLoop || height >= 680
-        // Badge, name and archetype above the board, title and chips below it, and a margin.
-        let around: CGFloat = showsArt ? 310 : 214
-        let player = showsLoop ? AugmentLoopView(card: info.id, height: min(300, max(220, height - around))) : nil
+        let player = showsLoop ? AugmentLoopView(card: info.id) : nil
         // Smaller art keeps the whole player on the first screen.
         let artScale: CGFloat = player == nil ? 1 : 0.5
-        return ScrollView {
+        ScrollView {
             VStack(spacing: 10) {
-                if showsArt {
-                    ZStack {
-                        Circle()
-                            .fill(RadialGradient(colors: [glowColor.opacity(0.75), glowColor.opacity(0)], center: .center,
-                                                 startRadius: 10, endRadius: 110))
-                            .frame(width: 220, height: 220)
-                            .scaleEffect(glow ? 1.06 : 0.94)
-                        AugmentArt(info: info)
-                            .frame(width: 156, height: 146)
-                            .offset(y: glow ? -3 : 3)
-                    }
-                    .scaleEffect(artScale)
-                    .frame(height: 180 * artScale)
-                    .padding(.top, 14)
+                ZStack {
+                    Circle()
+                        .fill(RadialGradient(colors: [glowColor.opacity(0.75), glowColor.opacity(0)], center: .center,
+                                             startRadius: 10, endRadius: 110))
+                        .frame(width: 220, height: 220)
+                        .scaleEffect(glow ? 1.06 : 0.94)
+                    AugmentArt(info: info)
+                        .frame(width: 156, height: 146)
+                        .offset(y: glow ? -3 : 3)
                 }
+                .scaleEffect(artScale)
+                .frame(height: 180 * artScale)
+                .padding(.top, 14)
 
                 TierBadge(tier: info.tier)
-                    .padding(.top, showsArt ? 0 : 18)
                 Text(info.name)
                     .font(Typo.title(31))
                     .foregroundStyle(Palette.titleInk)
@@ -101,6 +80,13 @@ struct AugmentDetailSheet: View {
                 .padding(16)
                 .accessibilityLabel("Close")
                 .accessibilityIdentifier("closeSheet")
+        }
+        .presentationDetents([.large])
+        .presentationDragIndicator(.visible)
+        .presentationBackground(Palette.parchment)
+        .presentationCornerRadius(34)
+        .onAppear {
+            withAnimation(.easeInOut(duration: 2.4).repeatForever(autoreverses: true)) { glow = true }
         }
     }
 

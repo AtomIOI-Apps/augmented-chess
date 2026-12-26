@@ -6,7 +6,6 @@ import SwiftUI
 /// Never on top of a match: a second 3D board would run beside the first.
 struct AugmentLoopView: View {
     private let loop: EffectLoop
-    private let height: CGFloat
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.scenePhase) private var scenePhase
@@ -20,17 +19,17 @@ struct AugmentLoopView: View {
     /// The player asked for it. With Reduce Motion nothing starts by itself.
     @State private var started = false
 
+    private static let height: CGFloat = 300
     /// The camera is made for a whole match screen. The board is drawn on one of this height, and the
     /// player shows the middle of it, where the table just fits.
-    private var screenHeight: CGFloat { height / 0.45 }
+    private static let screenHeight: CGFloat = height / 0.45
     /// The table's middle lies a little above the middle of that screen.
-    private var shift: CGFloat { screenHeight * 0.013 }
+    private static let shift: CGFloat = screenHeight * 0.013
 
     /// Nil when this card has nothing to show.
-    init?(card: String, height: CGFloat) {
+    init?(card: String) {
         guard AppFeatures.showsBoardEffects, let loop = EffectLoop(AugmentID(card)) else { return nil }
         self.loop = loop
-        self.height = height
     }
 
     private var plays: Bool { started || !reduceMotion }
@@ -76,7 +75,7 @@ struct AugmentLoopView: View {
 
     private var player: some View {
         Color.clear
-            .frame(height: height)
+            .frame(height: Self.height)
             .overlay {
                 ZStack {
                     GardenStill(forMatch: true)
@@ -88,8 +87,8 @@ struct AugmentLoopView: View {
                             .animation(.easeOut(duration: 0.25), value: boardReady)
                     }
                 }
-                .frame(height: screenHeight)
-                .offset(y: shift)
+                .frame(height: Self.screenHeight)
+                .offset(y: Self.shift)
                 // Swipes over the board scroll the sheet.
                 .allowsHitTesting(false)
                 .accessibilityHidden(true)
