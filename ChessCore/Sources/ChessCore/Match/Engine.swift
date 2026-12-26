@@ -132,16 +132,22 @@ public struct ChessEngine: Sendable {
     func abilityActions(_ s: MatchState, _ c: PlayerColor) -> [AbilityActivation] {
         s[player: c].augments.flatMap { owned -> [AbilityActivation] in
             guard let b = catalog.behavior(owned.id) else { return [] }
-            return b.abilities(owner: c, state: s, engine: self).filter { $0.source == owned.id }
+            return b.abilities(owner: c, state: s, engine: self).filter {
+                $0.source == owned.id
+                    && (!s.rules.isStandard || resultIfLegal(.ability($0), by: c, in: s) != nil)
+            }
         }
     }
 
-    /// The moves (with the moving piece) allowed as step number `step` of a grant's turn.
+    /// The moves (with the moving piece) allowed as step number `step` of a grant's turn. With
+    /// standard endings these are candidates: `isLegalStep` has the last word.
     private func stepMoves(
         _ g: MultiMoveGrant, _ s: MatchState, step: Int, used: [PieceID], color: PlayerColor
     ) -> [(move: Move, piece: PieceID)] {
         let allowKC = g.kingCaptureAllowed[min(step, g.kingCaptureAllowed.count - 1)] && s.kingCaptureBanTurns == 0
-        return legalMoves(s, for: color, kingCaptureAllowed: allowKC).compactMap { m in
+        let moves = s.rules.isStandard
+            ? candidateMoves(s, for: color) : legalMoves(s, for: color, kingCaptureAllowed: allowKC)
+        return moves.compactMap { m in
             guard let p = s.position[m.from] else { return nil }
             if let kinds = g.pieceKinds, !kinds.contains(p.kind) { return nil }
             if g.distinctPieces, used.contains(p.id) { return nil }
@@ -158,6 +164,7 @@ public struct ChessEngine: Sendable {
             }
             for (m, id) in stepMoves(g, s, step: step, used: used, color: color) {
                 if out.count >= limit { return }
+                if state.rules.isStandard, !isLegalStep(m, after: prefix, of: g, from: state, color: color) { continue }
                 // Nothing follows the last step, so there is no position to work out.
                 if step == g.steps - 1 {
                     out.append(prefix + [m])
@@ -184,6 +191,9 @@ public struct ChessEngine: Sendable {
             guard i < g.steps,
                 let id = stepMoves(g, s, step: i, used: used, color: color).first(where: { $0.move == m })?.piece
             else { return false }
+            if state.rules.isStandard,
+                !isLegalStep(m, after: Array(steps[..<i]), of: g, from: state, color: color)
+            { return false }
             resolveStep(m, mover: color, state: &s, runTriggers: true)
             // A step that ends the match ends the sequence too.
             if s.isOver { return i == steps.count - 1 }
@@ -194,13 +204,17 @@ public struct ChessEngine: Sendable {
 
     /// Same verdict as `legalActions(s, for: color).contains(action)` in the play phase, without
     /// listing every multi-step turn. Any change to `legalActions` must be mirrored here.
-    private func isLegalPlayAction(_ action: Action, by color: PlayerColor, in s: MatchState) -> Bool {
+    func isLegalPlayAction(_ action: Action, by color: PlayerColor, in s: MatchState) -> Bool {
         switch action {
         case .move(let m):
             let blocked = multiMoveGrants(s, color).contains {
                 $0.mandatory && !enumerateMultiMoves($0, state: s, color: color, limit: 1).isEmpty
             }
-            return !blocked && legalMoves(s, for: color).contains(m)
+            if blocked { return false }
+            if s.rules.isStandard {
+                return candidateMoves(s, for: color).contains(m) && resultIfLegal(action, by: color, in: s) != nil
+            }
+            return legalMoves(s, for: color).contains(m)
         case .multiMove(let mm):
             let grants = multiMoveGrants(s, color)
             let mandatory = grants.filter(\.mandatory)
@@ -291,6 +305,30 @@ public struct ChessEngine: Sendable {
             s[player: mover].clockMs = remaining
         }
 
+        let endsTurn = resolveAction(action, mover: mover, state: &s)
+        if s.isOver { return }
+        if endsTurn {
+            if let inc = s.config.clock?.incrementMs, let r = s[player: mover].clockMs {
+                s[player: mover].clockMs = r + inc
+            }
+            resolveTurnEnd(mover: mover, state: &s)
+            if s.isOver { return }
+            settle(mover: mover, state: &s)
+        } else {
+            checkStuck(&s)
+        }
+    }
+
+    /// Everything a turn does to the position, up to the change of sides. No clock, no log, no test
+    /// for the end of the match and no draft, so it can also be used to try an action out.
+    func resolveTurn(_ action: Action, mover: PlayerColor, state s: inout MatchState) {
+        s.effects = nil
+        let endsTurn = resolveAction(action, mover: mover, state: &s)
+        if endsTurn, !s.isOver { resolveTurnEnd(mover: mover, state: &s) }
+    }
+
+    /// The steps or the ability, and what cards add to them. Returns false if the turn goes on.
+    private func resolveAction(_ action: Action, mover: PlayerColor, state s: inout MatchState) -> Bool {
         s.lastEvents = []
         var endsTurn = true
         switch action {
@@ -311,23 +349,15 @@ public struct ChessEngine: Sendable {
         case .draftPick, .draftReroll:
             preconditionFailure("draft action in play phase")
         }
-        if s.isOver { return }
+        if s.isOver { return endsTurn }
 
         for owner in [mover, mover.opponent] {
             for owned in s[player: owner].augments {
                 catalog.behavior(owned.id)?.afterAction(action, mover: mover, owner: owner, state: &s)
-                if s.isOver { return }
+                if s.isOver { return endsTurn }
             }
         }
-
-        if endsTurn {
-            if let inc = s.config.clock?.incrementMs, let r = s[player: mover].clockMs {
-                s[player: mover].clockMs = r + inc
-            }
-            endTurn(mover: mover, state: &s)
-        } else {
-            checkStuck(&s)
-        }
+        return endsTurn
     }
 
     /// Resolves one step (spec §4 stage 4 for a single movement). Priority: King Capture ends the
@@ -433,9 +463,9 @@ public struct ChessEngine: Sendable {
         return ev
     }
 
-    /// End-of-turn (tier 4): active player's hooks → defender's hooks → environment, then
-    /// bookkeeping, draw bound, draft schedule and the stuck-player check.
-    func endTurn(mover: PlayerColor, state s: inout MatchState) {
+    /// End-of-turn (tier 4): active player's hooks → defender's hooks → environment, then the
+    /// change of sides.
+    private func resolveTurnEnd(mover: PlayerColor, state s: inout MatchState) {
         for i in s[player: mover].augments.indices {
             if s[player: mover].augments[i].cooldown > 0 { s.players[mover.rawValue].augments[i].cooldown -= 1 }
         }
@@ -452,6 +482,11 @@ public struct ChessEngine: Sendable {
             }
         }
 
+        passTurn(from: mover, state: &s)
+    }
+
+    /// Counts the turn, clears expired tiles and changes the side to move.
+    func passTurn(from mover: PlayerColor, state s: inout MatchState) {
         s.turnsTaken += 1
         for i in 0..<64 {
             guard let e = s.tiles[i].expiresAtTurn, s.turnsTaken >= e else { continue }
@@ -460,7 +495,15 @@ public struct ChessEngine: Sendable {
         if s.kingCaptureBanTurns > 0 { s.kingCaptureBanTurns -= 1 }
         s.position.sideToMove = mover.opponent
         if mover == .black { s.position.fullmoveNumber += 1 }
+    }
 
+    /// What a finished turn means for the match: draw bound, draft schedule and the stuck-player
+    /// check. Standard endings have their own order.
+    private func settle(mover: PlayerColor, state s: inout MatchState) {
+        if s.rules.isStandard {
+            settleStandard(mover: mover, state: &s)
+            return
+        }
         if let maxPlies = s.rules.maxPlies, s.turnsTaken >= maxPlies {
             s.finish(winner: nil, reason: .maxPlies)
             return

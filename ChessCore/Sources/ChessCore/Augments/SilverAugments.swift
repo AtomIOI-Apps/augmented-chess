@@ -117,7 +117,9 @@ public struct SanctuaryTiles: AugmentBehavior {
             let tile = state.tiles[i]
             guard tile.kind == .sanctuary, tile.owner == owner, tile.source == Self.id,
                 let piece = state.position.board[i], piece.color == owner,
-                state.status(of: piece.id).shield == 0
+                state.status(of: piece.id).shield == 0,
+                // With standard endings the square waits for another piece.
+                piece.kind != .king || !state.rules.isStandard
             else { continue }
             state.grantShield(Square(index: i), owner: owner, source: Self.id)
             state.placeTile(.normal, at: Square(index: i), owner: owner)

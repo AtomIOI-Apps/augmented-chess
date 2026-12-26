@@ -213,7 +213,8 @@ public struct VanguardSwap: AugmentBehavior {
                     second.color == owner, second.kind != first.kind,
                     mayStand(first, on: other), mayStand(second, on: square)
                 else { continue }
-                if state.rules.enforceCheckLegality {
+                // With standard endings the engine judges the whole turn of every ability.
+                if state.rules.enforceCheckLegality, !state.rules.isStandard {
                     var after = state
                     after.swapPieces(square, other, owner: owner, source: Self.id)
                     if engine.isInCheck(after, owner) { continue }

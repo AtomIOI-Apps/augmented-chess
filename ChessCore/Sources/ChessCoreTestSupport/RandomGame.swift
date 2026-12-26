@@ -14,7 +14,10 @@ public enum RandomGame {
     /// Plays one game choosing uniformly among legal actions (including draft picks/rerolls,
     /// abilities and multi-step turns), with occasional host timeouts. Config is varied from the
     /// seed. Invariants are checked after every action when `checkInvariants`.
-    public static func play(engine: ChessEngine, seed: UInt64, maxPlies: Int, checkInvariants: Bool = true) -> RandomGameReport {
+    /// - rules: play exactly these (with `maxPlies`) instead of varying them.
+    public static func play(
+        engine: ChessEngine, seed: UInt64, maxPlies: Int, checkInvariants: Bool = true, rules fixed: RuleConfig? = nil
+    ) -> RandomGameReport {
         var rules = RuleConfig()
         rules.maxPlies = maxPlies
         var picker = DeterministicRNG(seed: MatchSeed(seed), purpose: .simulation)
@@ -23,6 +26,10 @@ public enum RandomGame {
         if picker.nextInt(below: 4) == 0 { rules.shieldBounce = .alwaysOrigin }
         if picker.nextInt(below: 4) == 0 { rules.shieldsProtectKing = false }
         if picker.nextInt(below: 4) == 0 { rules.castlingIgnoresAttackedSquares = false }
+        if let fixed {
+            rules = fixed
+            rules.maxPlies = maxPlies
+        }
         let timed = picker.nextInt(below: 3) == 0
         let config = MatchConfig(
             seed: MatchSeed(seed), rules: rules, clock: timed ? ClockConfig(initialMs: 60_000, incrementMs: 1_000) : nil)

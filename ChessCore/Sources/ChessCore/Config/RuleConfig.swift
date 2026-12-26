@@ -97,7 +97,44 @@ public struct RuleConfig: Hashable, Sendable, Codable {
     /// false = each checking piece counts (double check = 2). "Threats" never count.
     public var sixfoldDoubleCheckCountsOnce: Bool = true
 
+    // MARK: Standard endings (rules 3)
+
+    /// true = no turn may leave the own King attacked, and the match ends by checkmate or stalemate;
+    /// no King is ever captured. nil or absent = rules 1 and 2. Optional, so older matches decode
+    /// and are written byte for byte as before. Read it through `isStandard`.
+    public var standardEndings: Bool? = nil
+
+    /// The one switch between rules 1/2 and standard endings.
+    public var isStandard: Bool { standardEndings == true }
+
+    /// Ruling with standard endings, kept in this one place: Quick Castling may start in check and
+    /// cross attacked squares (it must land safe). false = the same limits as ordinary castling.
+    var quickCastlingIgnoresCheck: Bool { true }
+
     public init() {}
+
+    /// The rules that matches under rules number `number` are played with; nil if this build cannot
+    /// play that number.
+    public static func forRules(_ number: Int) -> RuleConfig? {
+        switch number {
+        case 1, 2:
+            return RuleConfig()
+        case 3:
+            var r = RuleConfig()
+            r.standardEndings = true
+            r.enforceCheckLegality = true
+            r.stuckPlayerLoses = false
+            r.castlingIgnoresAttackedSquares = false
+            r.antiFrustrationPlayerTurns = 0
+            r.shieldsProtectKing = false
+            return r
+        default:
+            return nil
+        }
+    }
+
+    /// The rules new matches use.
+    public static var current: RuleConfig { forRules(rulesVersion) ?? RuleConfig() }
 
     /// Classic chess (perft, checkmate custom room): check legality on, no anti-frustration.
     public static var classic: RuleConfig {

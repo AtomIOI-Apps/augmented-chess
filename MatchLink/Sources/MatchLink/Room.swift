@@ -24,9 +24,12 @@ public struct Delivery: Hashable, Sendable {
     }
 }
 
-/// The card lists a server can play, by rules number. Tests add numbers.
+/// The card lists a server can play, by rules number. Tests add numbers. ChessCore may already know
+/// the next number while it is being built; it is not served before `rulesVersion` reaches it.
 enum RulesLists {
-    @TaskLocal static var catalog: @Sendable (Int) -> AugmentCatalog? = { AugmentCatalog.forRules($0) }
+    @TaskLocal static var catalog: @Sendable (Int) -> AugmentCatalog? = {
+        $0 <= rulesVersion ? AugmentCatalog.forRules($0) : nil
+    }
 }
 
 extension Versions {

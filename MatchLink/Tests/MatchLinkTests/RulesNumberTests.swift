@@ -60,7 +60,7 @@ final class CardListTests: XCTestCase {
                 "ascendedMonarch",
             ])
         XCTAssertNil(AugmentCatalog.forRules(0))
-        XCTAssertNil(AugmentCatalog.forRules(3))
+        XCTAssertNil(AugmentCatalog.forRules(4))
     }
 
     func testNumberTwoAddsTheGoldCardsAfterNumberOne() throws {
@@ -70,6 +70,10 @@ final class CardListTests: XCTestCase {
                 "phantomCavalry", "heirApparent", "necromancersToll", "vanguardSwap", "recombobulator", "glassCannon",
                 "shatteredBoard", "doubleTime",
             ])
+    }
+
+    func testNumberThreeHasTheCardsOfNumberTwo() throws {
+        XCTAssertEqual(AugmentCatalog.forRules(3)?.ids, AugmentCatalog.forRules(2)?.ids)
     }
 
     func testTheAppPlaysTheCurrentNumber() throws {

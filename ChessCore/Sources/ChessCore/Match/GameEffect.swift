@@ -157,6 +157,8 @@ extension MatchState {
         _ square: Square, regrown: Bool = false, owner: PlayerColor, source: AugmentID?
     ) {
         guard let piece = position[square] else { preconditionFailure("grantShield: no piece on \(square)") }
+        // With standard endings a King is never shielded.
+        if piece.kind == .king, rules.isStandard { return }
         updateStatus(piece.id) { $0.shield += 1 }
         report(regrown ? .shieldRegrown : .shieldGained, owner: owner, source: source, square: square, piece: piece)
     }
