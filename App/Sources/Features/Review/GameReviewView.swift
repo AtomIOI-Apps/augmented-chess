@@ -114,10 +114,8 @@ struct GameReviewView: View {
             let width = geo.size.width
             let height = geo.size.height
             let isNarrow = width < 350
-            let isSmallPhone = height < 700
-            let panelBottomPadding: CGFloat = isSmallPhone ? 8 : 26
-            let safeTop = geo.safeAreaInsets.top > 0 ? geo.safeAreaInsets.top : (isSmallPhone ? 20 : 46)
-            let boardSide = max(180, min(width - 14, height - safeTop - 52 - 96 - 6 - 36 - 52 - 56 - panelBottomPadding))
+            let panelBottomPadding: CGFloat = geo.safeAreaInsets.bottom > 0 ? 0 : 8
+            let boardSide = max(180, min(width - 14, height - 52 - 96 - 6 - 41 - 52 - 56 - panelBottomPadding))
 
             ZStack {
                 reviewBackdrop(style: style, isTopDown: isTopDown)
