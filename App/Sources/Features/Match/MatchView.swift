@@ -31,6 +31,8 @@ struct MatchView: View {
     @State private var introShown = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var showResult = false
+    @State private var review: MatchRecord?
+    @State private var reviewed = false
     @State private var confirmClose = false
     @State private var confirmResign = false
     @State private var confirmDraw = false
@@ -389,7 +391,7 @@ struct MatchView: View {
         let hudOpacity: Double = showResult ? 0 : 1
 
         ZStack {
-            if !isTopDown {
+            if !reviewed, !isTopDown {
                 if AppFeatures.showsBoardEffects { EffectDuskVeil(state: effectVeil) }
                 ChessBoard3DView(
                     snapshot: snapshot,
@@ -410,7 +412,8 @@ struct MatchView: View {
                 .transition(.opacity)
             }
 
-            VStack(spacing: 10) {
+            if !reviewed {
+                VStack(spacing: 10) {
                 topBar(controller: controller)
                     .padding(.horizontal, 16)
                     .padding(.top, 6)
@@ -463,8 +466,9 @@ struct MatchView: View {
                     .padding(.top, 4)
                     .padding(.bottom, 8)
                     .opacity(hudOpacity)
+                }
+                .animation(.easeInOut(duration: 0.2), value: controller.pendingConfirmMove != nil)
             }
-            .animation(.easeInOut(duration: 0.2), value: controller.pendingConfirmMove != nil)
 
             // Modal layer 3: Promotion picker
             if let pending = controller.pendingPromotion,
@@ -500,7 +504,20 @@ struct MatchView: View {
             }
 
             // Modal layer 1: Match Result ceremony
-            if showResult, controller.isFinished {
+            if showResult, controller.isFinished, review == nil {
+                let reviewAction: (() -> Void)? = if let recorded = controller.recordedMatch,
+                                                     store.missingMoves(of: recorded) == nil {
+                    {
+                        var noAnimation = Transaction()
+                        noAnimation.disablesAnimations = true
+                        withTransaction(noAnimation) {
+                            reviewed = true
+                            review = recorded
+                        }
+                    }
+                } else {
+                    nil
+                }
                 MatchResultView(
                     controller: controller,
                     playAgainTitle: QuickStart.nextTitle(for: controller.setup.mode),
@@ -511,9 +528,18 @@ struct MatchView: View {
                     onPlayAgain: {
                         if let online { online.session.offerRematch() } else { startRematch(from: controller) }
                     },
-                    onHome: exitMatch
+                    onHome: exitMatch,
+                    onReview: reviewAction
                 )
                 .transition(reduceMotion ? .opacity : .move(edge: .bottom).combined(with: .opacity))
+            }
+
+            if let reviewRecord = review {
+                GameReviewView(
+                    record: reviewRecord,
+                    backButtonTitle: "Back to Result",
+                    onClose: { review = nil }
+                )
             }
         }
         .animation(.easeInOut(duration: 0.22), value: isTopDown)
@@ -1386,6 +1412,9 @@ struct MatchView: View {
         store.remember(nextSetup)
         FlowTiming.markTap()
         withAnimation(reduceMotion ? Motion.fade : Motion.hero) { showResult = false }
+        if reviewed { boardReady = false }
+        review = nil
+        reviewed = false
         finishTask?.cancel()
         finishTask = nil
         moments = MatchMoments()

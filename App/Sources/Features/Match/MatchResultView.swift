@@ -11,6 +11,7 @@ struct MatchResultView: View {
     var rematch: OnlineRematchState? = nil
     let onPlayAgain: () -> Void
     let onHome: () -> Void
+    var onReview: (() -> Void)? = nil
 
     @Environment(AppStore.self) private var store
     @Environment(\.haptics) private var haptics
@@ -431,9 +432,20 @@ struct MatchResultView: View {
             .opacity(rematch?.enabled == false ? 0.55 : 1)
             .accessibilityIdentifier("playAgain")
 
-            Button(rematch == nil ? "Home" : "Back to Play", action: onHome)
-                .buttonStyle(.secondary)
-                .accessibilityIdentifier("resultHome")
+            if let onReview {
+                HStack(spacing: 10) {
+                    Button("Review", action: onReview)
+                        .buttonStyle(.secondary)
+                        .accessibilityIdentifier("resultReview")
+                    Button(rematch == nil ? "Home" : "Back to Play", action: onHome)
+                        .buttonStyle(.secondary)
+                        .accessibilityIdentifier("resultHome")
+                }
+            } else {
+                Button(rematch == nil ? "Home" : "Back to Play", action: onHome)
+                    .buttonStyle(.secondary)
+                    .accessibilityIdentifier("resultHome")
+            }
         }
         .padding(.horizontal, 20)
         .padding(.top, 8)
