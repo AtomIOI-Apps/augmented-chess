@@ -102,6 +102,20 @@ final class GameReviewUITests: XCTestCase {
                 file: file, line: line
             )
         }
+        let step = element("reviewStep")
+        let first = app.buttons["reviewFirst"].firstMatch
+        XCTAssertTrue(step.exists, "reviewStep should exist", file: file, line: line)
+        let stripGap = first.frame.minY - step.frame.maxY
+        XCTAssertGreaterThanOrEqual(
+            stripGap, 40,
+            "bottom panel is only as tall as its content (gap \(stripGap))",
+            file: file, line: line
+        )
+        XCTAssertLessThanOrEqual(
+            stripGap, 90,
+            "bottom panel is only as tall as its content (gap \(stripGap))",
+            file: file, line: line
+        )
     }
 
     // MARK: - A. History walk
@@ -130,6 +144,8 @@ final class GameReviewUITests: XCTestCase {
         first.tap()
         XCTAssertTrue(waitForLabel(step) { $0 == "Start position" }, "first jumps to Start position")
         XCTAssertTrue(waitUntil { !first.isEnabled && !back.isEnabled }, "First and Back disabled at start")
+        let move1 = app.buttons["reviewMove-1"].firstMatch
+        XCTAssertTrue(waitUntil { move1.exists && move1.isHittable }, "strip scrolls back to the start")
         waitFor3DSlide()
         shot("review-start-3d")
 
@@ -165,6 +181,15 @@ final class GameReviewUITests: XCTestCase {
         XCTAssertTrue(board2D.waitForExistence(timeout: 8), "switches to 2D board")
         shot("review-end-2d")
         assertControlsFitScreen()
+        let board2DFrame = board2D.frame
+        XCTAssertLessThanOrEqual(
+            board2DFrame.maxY, step.frame.minY,
+            "2D board sits above bottom panel: board2D=\(board2DFrame), reviewStep=\(step.frame)"
+        )
+        XCTAssertGreaterThanOrEqual(
+            board2DFrame.width, 300,
+            "2D board keeps full width: \(board2DFrame)"
+        )
 
         first.tap()
         XCTAssertTrue(waitForLabel(step) { $0 == "Start position" }, "2D first jumps to Start position")

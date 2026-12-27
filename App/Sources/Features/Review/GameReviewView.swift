@@ -674,6 +674,7 @@ struct GameReviewView: View {
                 .padding(.horizontal, 10)
                 .padding(.vertical, 4)
             }
+            .frame(height: 52)
             .overlay(alignment: .bottom) {
                 Rectangle()
                     .fill(Color(hex: 0xCEAE6E, opacity: 0.45))
@@ -685,12 +686,22 @@ struct GameReviewView: View {
                 }
             }
             .onChange(of: review.index) { _, target in
-                guard target > 0 else { return }
+                let scrollTarget: Int
+                let anchor: UnitPoint
+                if target > 0 {
+                    scrollTarget = target
+                    anchor = .center
+                } else if let firstID = review.game.steps.dropFirst().first?.id {
+                    scrollTarget = firstID
+                    anchor = .leading
+                } else {
+                    return
+                }
                 if reduceMotion || review.setsPosition {
-                    proxy.scrollTo(target, anchor: .center)
+                    proxy.scrollTo(scrollTarget, anchor: anchor)
                 } else {
                     withAnimation(.easeInOut(duration: 0.2)) {
-                        proxy.scrollTo(target, anchor: .center)
+                        proxy.scrollTo(scrollTarget, anchor: anchor)
                     }
                 }
             }
