@@ -11,6 +11,10 @@ public final class AppStore {
     public private(set) var matches: [MatchRecord]
 
     @ObservationIgnored private let fileURL: URL?
+    /// The moves of the newest finished games.
+    @ObservationIgnored public let archive: GameArchive
+    /// Games of a history this version could not read may be in the archive without a record here.
+    @ObservationIgnored private let lacksOldRecords: Bool
     @ObservationIgnored public var now: () -> Date = { Date() }
     /// Sample career for screenshots; fixed spotlight etc.
     @ObservationIgnored public private(set) var isDemo = false
@@ -21,14 +25,19 @@ public final class AppStore {
         var matches: [MatchRecord]
     }
 
-    /// `fileURL` nil = in-memory (previews, demo, tests).
-    public init(fileURL: URL?) {
+    /// `fileURL` nil = in-memory (previews, demo, tests); `games` nil = the moves are kept in memory.
+    public init(fileURL: URL?, games: URL? = nil) {
         self.fileURL = fileURL
+        archive = GameArchive(folder: games)
         if let fileURL, let data = try? Data(contentsOf: fileURL),
            let snap = try? Self.decoder.decode(Snapshot.self, from: data) {
             profile = snap.profile
             matches = snap.matches
+            lacksOldRecords = FileManager.default.fileExists(atPath: Self.unreadableCopy(of: fileURL).path)
         } else {
+            lacksOldRecords = fileURL.map { url in
+                [url, Self.unreadableCopy(of: url)].contains { FileManager.default.fileExists(atPath: $0.path) }
+            } ?? false
             // The next save would write over a file that a later version may still read.
             if let fileURL { Self.keepUnreadable(fileURL) }
             profile = PlayerProfile()
@@ -36,10 +45,14 @@ public final class AppStore {
         }
     }
 
+    private static func unreadableCopy(of fileURL: URL) -> URL {
+        fileURL.deletingPathExtension().appendingPathExtension("unreadable.json")
+    }
+
     /// Copies the file aside. An earlier copy stays: it is the older, longer history.
     private static func keepUnreadable(_ fileURL: URL) {
         let fm = FileManager.default
-        let copy = fileURL.deletingPathExtension().appendingPathExtension("unreadable.json")
+        let copy = unreadableCopy(of: fileURL)
         guard fm.fileExists(atPath: fileURL.path), !fm.fileExists(atPath: copy.path) else { return }
         try? fm.copyItem(at: fileURL, to: copy)
     }
@@ -49,7 +62,8 @@ public final class AppStore {
         let fm = FileManager.default
         let dir = (try? fm.url(for: .applicationSupportDirectory, in: .userDomainMask, appropriateFor: nil, create: true))
             ?? fm.temporaryDirectory
-        return AppStore(fileURL: dir.appendingPathComponent("augmented-chess.json"))
+        return AppStore(fileURL: dir.appendingPathComponent("augmented-chess.json"),
+                        games: dir.appendingPathComponent("games", isDirectory: true))
     }
 
     /// In-memory store filled with sample history (screenshots, previews).
@@ -108,6 +122,19 @@ public final class AppStore {
         profile.xp += PlayerProfile.xp(for: m.result)
         matches.insert(m, at: 0)
         return save()
+    }
+
+    /// Why this game has no moves to show; nil if it has.
+    public func missingMoves(of record: MatchRecord) -> ReviewProblem? {
+        if archive.has(record.id) { return nil }
+        return matches.prefix(GameArchive.limit).contains { $0.id == record.id } ? .notKept : .tooOld
+    }
+
+    /// Only the newest games keep their moves. Call it when the history is on disk.
+    func pruneArchive() {
+        let newest = Set(matches.prefix(GameArchive.limit).map(\.id))
+        let known = Set(matches.map(\.id))
+        archive.remove { !newest.contains($0) && (known.contains($0) || !lacksOldRecords) }
     }
 
     /// True when the data is on disk (always, for a store in memory).

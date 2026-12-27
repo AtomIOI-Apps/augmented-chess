@@ -862,7 +862,71 @@ final class OnlineConnectionTests: XCTestCase {
         XCTAssertNil(SavedSeatStore(fileURL: file).seat, line: line)
     }
 
-    // MARK: The length of a finished match
+    // MARK: The moves and the length of a finished match
+
+    /// Both phones keep the moves, once, however often the result is opened again.
+    func testAFinishedMatchKeepsItsMovesOnce() async throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("ac-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let games = dir.appendingPathComponent("games")
+        let store = AppStore(fileURL: dir.appendingPathComponent("history.json"), games: games)
+        let h = Harness()
+        let file = seatFile()
+        let (host, guest) = h.match(.rapid10, hostSeats: SavedSeatStore(fileURL: file))
+        h.playUntilTurn([host, guest])
+        for _ in 0..<4 { h.step([host, guest]) }
+        guest.resign()
+        h.referee.run()
+        let record = try XCTUnwrap(host.controller!.recordIfFinished(into: store))
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: games.path), ["\(record.id.uuidString).json"])
+        // Killed before the session heard of it.
+        h.kill(.host)
+        let again = h.session(SavedSeatStore(fileURL: file))
+        again.rejoin()
+        h.referee.run()
+        again.controller!.recordIfFinished(into: store)
+        XCTAssertEqual(store.matches, [record])
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: games.path), ["\(record.id.uuidString).json"])
+
+        guard case .success(let review) = await ReviewGame.load(store.archive.file(for: record.id), record: record) else {
+            return XCTFail("no review")
+        }
+        XCTAssertFalse(review.isCut)
+        XCTAssertEqual(review.setup.opponentKind, .remote)
+        XCTAssertEqual(review.viewer, .white)
+        XCTAssertEqual(review.state(at: review.steps.count - 1), h.state)
+        XCTAssertEqual(review.steps.last?.text.text, "Black resigned")
+        let draft = try XCTUnwrap(review.steps.first { $0.kind == .draft }?.text.text)
+        XCTAssertTrue(draft.hasPrefix("Draft · You: ") && draft.contains(" · Morgan: "), draft)
+
+        // The friend's phone tells it from the other side.
+        let other = AppStore(fileURL: nil)
+        let theirs = try XCTUnwrap(guest.controller!.recordIfFinished(into: other))
+        guard case .success(let mirrored) = await ReviewGame.load(other.archive.file(for: theirs.id), record: theirs) else {
+            return XCTFail("no review")
+        }
+        XCTAssertEqual(mirrored.viewer, .black)
+        XCTAssertEqual(mirrored.steps.last?.text.text, "Black resigned")
+    }
+
+    func testAMatchGivenUpFromTheCardKeepsItsMovesAndItsLength() {
+        for (away, seconds) in [(5_000, 25), (90_000, 80)] {
+            let h = Harness()
+            let (host, guest) = h.match(.rapid10)
+            h.playUntilTurn([host, guest])
+            h.advance(20_000)
+            let store = AppStore(fileURL: nil)
+            host.stepAway()
+            h.referee.run()
+            h.advance(away)
+            host.leave { $0.recordIfFinished(into: store, now: h.date) }
+            h.referee.run()
+            XCTAssertEqual(store.matches.count, 1)
+            XCTAssertEqual(store.matches.first.map { store.archive.has($0.id) }, true)
+            XCTAssertEqual(store.matches.first?.durationSeconds, seconds)
+        }
+    }
 
     func testARejoinedMatchCountsFromItsStart() throws {
         let h = Harness()

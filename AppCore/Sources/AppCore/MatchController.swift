@@ -638,7 +638,11 @@ public final class MatchController {
             playerAugments: state[player: me].augments.map(\.id.rawValue),
             opponentAugments: state[player: me.opponent].augments.map(\.id.rawValue),
             stageTiers: state.tierPattern, online: remote == nil ? nil : true)
+        // The moves first: killed in between, the match is recorded on the next launch. Without them
+        // the result still counts. A scenario does not start where its log does.
+        if setup.scenario == nil { store.archive.save(archivedGame(), id: record.id) }
         recordIsOnDisk = store.record(record)
+        if recordIsOnDisk { store.pruneArchive() }
         // The store is the source of truth for the final rating numbers.
         if let stored = store.matches.first(where: { $0.id == record.id }) { record = stored }
         recordedMatch = record
@@ -735,21 +739,30 @@ public final class MatchController {
     func refreshProjection() {
         // A hot-seat draft must show the offers of whoever is picking, whatever the board orientation.
         let viewer: PlayerColor = (isPassAndPlay && state.draft != nil) ? activeHumanColor : viewerColor
-        var view = engine.projection(state, viewer: viewer)
+        projection = engine.boardProjection(state, viewer: viewer)
+    }
+}
+
+extension ChessEngine {
+    /// The projection the boards draw, with the marks of a swap.
+    func boardProjection(_ state: MatchState, viewer: PlayerColor) -> MatchProjection {
+        var view = projection(state, viewer: viewer)
         // A swap has no step events to mark its squares from. `squares` is in square order.
-        if let swap = lastSwap {
+        if let swap = state.lastSwap {
             view.squares[swap[0].index].overlays.append(.lastMoveFrom)
             view.squares[swap[1].index].overlays.append(.lastMoveTo)
         }
-        projection = view
+        return view
     }
+}
 
+extension MatchState {
     /// The two squares of the last play action if it was a Vanguard Swap. Read from the log, so it
     /// holds through a draft that follows, and after a rejoin.
-    private var lastSwap: [Square]? {
+    var lastSwap: [Square]? {
         // A flag fall is logged with the action that was never played.
-        var unplayed = state.outcome?.reason.isFlagFall == true
-        for entry in state.log.reversed() {
+        var unplayed = outcome?.reason.isFlagFall == true
+        for entry in log.reversed() {
             guard case .action(_, let action, _) = entry else {
                 // A timer the host reported: no action was left unplayed.
                 unplayed = false

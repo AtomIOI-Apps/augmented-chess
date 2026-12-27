@@ -128,6 +128,36 @@ public struct ChessEngine: Sendable {
         return out
     }
 
+    /// The squares among `origins` whose piece could have made step number `step` of `action` instead,
+    /// after the same steps before it and onto the same square. `action` is legal in `s`. The same
+    /// answer as looking through `legalActions`, without judging any other turn.
+    public func legalOrigins(
+        among origins: [Square], step: Int = 0, of action: Action, by color: PlayerColor, in s: MatchState
+    ) -> [Square] {
+        guard s.phase == .play, color == s.sideToMove, !origins.isEmpty else { return [] }
+        switch action {
+        case .move(let played):
+            let rivals = (s.rules.isStandard ? candidateMoves(s, for: color) : legalMoves(s, for: color))
+                .filter { $0.to == played.to && origins.contains($0.from) }
+            return origins.filter { origin in
+                rivals.contains { $0.from == origin && (!s.rules.isStandard || isLegalTurn(.move($0), by: color, in: s)) }
+            }
+        case .multiMove(let played):
+            guard played.steps.indices.contains(step) else { return [] }
+            let grants = multiMoveGrants(s, color).filter { $0.source == played.source }
+            return origins.filter { origin in
+                grants.contains { grant in
+                    !enumerateMultiMoves(grant, state: s, color: color, limit: 1) { index, move in
+                        if index < step { return move == played.steps[index] }
+                        return index > step || (move.from == origin && move.to == played.steps[step].to)
+                    }.isEmpty
+                }
+            }
+        case .ability, .draftPick, .draftReroll:
+            return []
+        }
+    }
+
     func multiMoveGrants(_ s: MatchState, _ c: PlayerColor) -> [MultiMoveGrant] {
         s[player: c].augments.flatMap { catalog.behavior($0.id)?.multiMoveGrants(owner: c, state: s) ?? [] }
     }
@@ -163,8 +193,10 @@ public struct ChessEngine: Sendable {
 
     /// - judgingLastStep: false leaves out the last test of standard endings, whether the whole turn
     ///   keeps the own King safe. For searches, which try only a few of the turns.
+    /// - wanted: leaves out a move as step number `index` before it is judged.
     func enumerateMultiMoves(
-        _ g: MultiMoveGrant, state: MatchState, color: PlayerColor, limit: Int = .max, judgingLastStep: Bool = true
+        _ g: MultiMoveGrant, state: MatchState, color: PlayerColor, limit: Int = .max, judgingLastStep: Bool = true,
+        where wanted: ((_ index: Int, _ move: Move) -> Bool)? = nil
     ) -> [[Move]] {
         var out: [[Move]] = []
         func rec(_ s: MatchState, _ step: Int, _ used: [PieceID], _ prefix: [Move]) {
@@ -174,6 +206,7 @@ public struct ChessEngine: Sendable {
             }
             for (m, id) in stepMoves(g, s, step: step, used: used, color: color) {
                 if out.count >= limit { return }
+                if let wanted, !wanted(step, m) { continue }
                 if state.rules.isStandard, judgingLastStep || step < g.steps - 1,
                     !isLegalStep(m, after: prefix, of: g, from: state, color: color)
                 { continue }
