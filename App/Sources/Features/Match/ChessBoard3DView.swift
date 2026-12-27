@@ -45,6 +45,8 @@ struct BoardSnapshot: Equatable, Sendable {
     var previewSquares: [SquareView]? = nil
     var swapMarks: [Square] = []
     var swapChosen = false
+    /// Set the position straight away without gliding, dropping, sound or haptics (game review).
+    var setsPosition = false
 
     /// What the boards draw.
     var drawn: [SquareView] { previewSquares ?? projection.squares }
@@ -968,6 +970,22 @@ final class BoardScene {
             return
         }
 
+        if snapshot.setsPosition {
+            lastSequence = snapshot.batch.sequence
+            animationTask?.cancel()
+            animationTask = nil
+            animationGeneration &+= 1
+            isAnimating = false
+            for task in flashTasks.values { task.cancel() }
+            flashTasks.removeAll()
+            flashingSquares.removeAll()
+            clearMotionState()
+            stopAllSlides()
+            reconcile(snapshot.drawn, glides: false, drops: false)
+            applyOverlays(snapshot)
+            return
+        }
+
         if snapshot.batch.sequence != lastSequence {
             lastSequence = snapshot.batch.sequence
             if snapshot.batch.events.isEmpty {
@@ -1181,6 +1199,24 @@ final class BoardScene {
         let now = entity.transform
         slide.motion.stop()
         entity.transform = now
+    }
+
+    /// Ends every slide and piece motion before `reconcile` sets a jumped position.
+    private func stopAllSlides() {
+        for (id, entity) in pieces {
+            stopSlide(of: id, entity)
+            entity.stopAllAnimations()
+            entity.scale = [1, 1, 1]
+            entity.orientation = simd_quatf(angle: 0, axis: [0, 1, 0])
+            if let model = entity.children.first {
+                model.stopAllAnimations()
+                model.position = .zero
+                if let meta = pieceMeta[id] {
+                    model.scale = Layout.pieceScale(for: meta.kind)
+                }
+            }
+        }
+        slides.removeAll()
     }
 
     /// A move starts from where the pieces stand, so the last preview or swap lands first.

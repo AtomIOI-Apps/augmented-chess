@@ -37,6 +37,7 @@ struct ChessBoard2DView: View {
     @State private var flyingSequence: Int?
     @State private var shownIDs: Set<PieceID> = []
     @State private var flashTasks: [Int: Task<Void, Never>] = [:]
+    @State private var batchTask: Task<Void, Never>?
 
     // Phase 7c motion: selected piece lifts, landing pops, a rejected tap shakes the piece.
     @State private var travelling = false
@@ -147,14 +148,15 @@ struct ChessBoard2DView: View {
                             .opacity(dealHidden ? 0 : 1)
                             .animation(Motion.settle.delay(Self.dealDelay(item.piece, at: item.square)), value: dealHidden)
                             .zIndex(item.isLastMoveTo ? 1 : 0)
-                            .transition(.asymmetric(
+                            .transition(snapshot.setsPosition ? .identity : .asymmetric(
                                 insertion: .scale(scale: 0.25).combined(with: .opacity),
                                 removal: removal(of: item.piece)
                             ))
                         }
                     }
                     .frame(width: boardSide, height: boardSide)
-                    .animation(.easeInOut(duration: 0.22 * pace), value: placedPieces)
+                    .animation(snapshot.setsPosition ? nil : .easeInOut(duration: 0.22 * pace), value: placedPieces)
+                    .transaction { if snapshot.setsPosition { $0.animation = nil; $0.disablesAnimations = true } }
                     .allowsHitTesting(false)
 
                     ForEach(snapshot.swapMarks, id: \.index) { square in
@@ -248,6 +250,8 @@ struct ChessBoard2DView: View {
             }
         }
         .onDisappear {
+            batchTask?.cancel()
+            batchTask = nil
             for task in flashTasks.values { task.cancel() }
             flashTasks.removeAll()
             flashingSquares.removeAll()
@@ -262,7 +266,11 @@ struct ChessBoard2DView: View {
         .onChange(of: snapshot.batch.sequence) { _, seq in
             guard seq != lastBatchSequence else { return }
             lastBatchSequence = seq
-            handleBatchEvents(snapshot.batch)
+            if snapshot.setsPosition {
+                setPositionNow(seq)
+            } else {
+                handleBatchEvents(snapshot.batch)
+            }
         }
         .onChange(of: placedIDs, initial: true) { _, ids in shownIDs = ids }
         .onChange(of: snapshot.rejectSequence) { old, new in
@@ -505,7 +513,26 @@ struct ChessBoard2DView: View {
         }
     }
 
+    private func setPositionNow(_ seq: Int) {
+        batchTask?.cancel()
+        batchTask = nil
+        for task in flashTasks.values { task.cancel() }
+        flashTasks.removeAll()
+        var noAnimation = Transaction()
+        noAnimation.disablesAnimations = true
+        withTransaction(noAnimation) {
+            flashingSquares.removeAll()
+            stepSequence = seq
+            stepsReleased = snapshot.batch.events.count
+            flyingSequence = nil
+            travelling = false
+            shownPreview = nil
+        }
+    }
+
     private func handleBatchEvents(_ batch: MoveAnimationBatch) {
+        batchTask?.cancel()
+        batchTask = nil
         stepSequence = batch.sequence
         stepsReleased = min(1, batch.events.count)
         flyingSequence = batch.events.isEmpty ? nil : batch.sequence
@@ -519,7 +546,7 @@ struct ChessBoard2DView: View {
             withAnimation(Motion.pop) { travelling = true }
         }
         let pace = self.pace
-        Task { @MainActor in
+        batchTask = Task { @MainActor in
             // Pieces glide for 0.22 s, grown and shadowed; they drop back to size as feedback fires.
             // A second step starts once the first has landed.
             for index in batch.events.indices {
@@ -528,11 +555,12 @@ struct ChessBoard2DView: View {
                     continue
                 }
                 if index > 0 {
-                    guard stepSequence == batch.sequence else { return }
+                    guard !Task.isCancelled, stepSequence == batch.sequence else { return }
                     stepsReleased = index + 1
                     if !reduceMotion { withAnimation(Motion.pop) { travelling = true } }
                 }
                 try? await Task.sleep(for: .seconds(0.2 * pace))
+                guard !Task.isCancelled, stepSequence == batch.sequence else { return }
                 withAnimation(.spring(response: 0.16, dampingFraction: 0.5)) { travelling = false }
                 onLanded?(batch, index)
             }
