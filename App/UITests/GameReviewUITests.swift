@@ -48,13 +48,60 @@ final class GameReviewUITests: XCTestCase {
         waitUntil(timeout: timeout) { !element.exists }
     }
 
-    private func scrollToAndTap(_ element: XCUIElement, file: StaticString = #filePath, line: UInt = #line) {
+    private func scrollToAndTap(
+        _ element: XCUIElement,
+        shotBeforeTap: String? = nil,
+        file: StaticString = #filePath,
+        line: UInt = #line
+    ) {
         XCTAssertTrue(element.waitForExistence(timeout: 10), "element should exist", file: file, line: line)
         for _ in 0..<4 where !element.isHittable {
             app.swipeUp()
         }
         XCTAssertTrue(element.isHittable, "element should become hittable after scrolling", file: file, line: line)
+        if let shotBeforeTap {
+            shot(shotBeforeTap)
+        }
         element.tap()
+    }
+
+    private func shot(_ name: String) {
+        let a = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        a.name = name
+        a.lifetime = .keepAlways
+        add(a)
+    }
+
+    private func waitFor3DSlide() {
+        RunLoop.current.run(until: Date().addingTimeInterval(1))
+    }
+
+    private func assertControlsFitScreen(file: StaticString = #filePath, line: UInt = #line) {
+        let screen = app.frame
+        let ids = [
+            "reviewFirst", "reviewBack", "reviewForward",
+            "reviewLast", "reviewClose", "reviewBoardToggle"
+        ]
+        for id in ids {
+            let control = app.buttons[id].firstMatch
+            XCTAssertTrue(control.exists, "\(id) should exist", file: file, line: line)
+            let frame = control.frame
+            XCTAssertGreaterThanOrEqual(
+                frame.minX, 0,
+                "\(id) runs off left edge: \(frame)",
+                file: file, line: line
+            )
+            XCTAssertLessThanOrEqual(
+                frame.maxX, screen.maxX,
+                "\(id) runs off right edge: \(frame) exceeds \(screen.maxX)",
+                file: file, line: line
+            )
+            XCTAssertLessThanOrEqual(
+                frame.maxY, screen.maxY,
+                "\(id) runs off bottom edge: \(frame) exceeds \(screen.maxY)",
+                file: file, line: line
+            )
+        }
     }
 
     // MARK: - A. History walk
@@ -63,12 +110,15 @@ final class GameReviewUITests: XCTestCase {
         launch(["-demo", "-uiTestReview", "-startTab", "history"])
 
         let row = app.buttons[Self.reviewRowID].firstMatch
-        scrollToAndTap(row)
+        scrollToAndTap(row, shotBeforeTap: "review-history-row")
 
         let step = element("reviewStep")
         let board3D = element("board3D")
         XCTAssertTrue(waitForLabel(step, timeout: 10) { $0 == "Black resigned" }, "opens at end step")
         XCTAssertTrue(board3D.waitForExistence(timeout: 12), "3D review board appears")
+        waitFor3DSlide()
+        shot("review-end-3d")
+        assertControlsFitScreen()
 
         let first = app.buttons["reviewFirst"].firstMatch
         let back = app.buttons["reviewBack"].firstMatch
@@ -80,6 +130,8 @@ final class GameReviewUITests: XCTestCase {
         first.tap()
         XCTAssertTrue(waitForLabel(step) { $0 == "Start position" }, "first jumps to Start position")
         XCTAssertTrue(waitUntil { !first.isEnabled && !back.isEnabled }, "First and Back disabled at start")
+        waitFor3DSlide()
+        shot("review-start-3d")
 
         var records: [(label: String, board: String)] = []
         var previousLabel = step.label
@@ -89,6 +141,8 @@ final class GameReviewUITests: XCTestCase {
             previousLabel = step.label
             records.append((previousLabel, boardValue(board3D)))
         }
+        waitFor3DSlide()
+        shot("review-step3-3d")
 
         back.tap()
         XCTAssertTrue(waitUntil {
@@ -100,6 +154,8 @@ final class GameReviewUITests: XCTestCase {
         move5.tap()
         XCTAssertTrue(waitUntil { move5.isSelected && step.label != records[1].label },
                       "tapping reviewMove-5 selects it and updates step label")
+        waitFor3DSlide()
+        shot("review-move5-3d")
 
         last.tap()
         XCTAssertTrue(waitForLabel(step) { $0 == "Black resigned" }, "last jumps to end")
@@ -107,13 +163,17 @@ final class GameReviewUITests: XCTestCase {
         toggle.tap()
         let board2D = element("board2D")
         XCTAssertTrue(board2D.waitForExistence(timeout: 8), "switches to 2D board")
+        shot("review-end-2d")
+        assertControlsFitScreen()
 
         first.tap()
         XCTAssertTrue(waitForLabel(step) { $0 == "Start position" }, "2D first jumps to Start position")
+        shot("review-start-2d")
         for idx in 0..<3 {
             forward.tap()
             XCTAssertTrue(waitForLabel(step) { $0 == records[idx].label }, "2D forward \(idx + 1) matches 3D label")
         }
+        shot("review-step3-2d")
         back.tap()
         XCTAssertTrue(waitForLabel(step) { $0 == records[1].label }, "2D back matches step 2 label")
         last.tap()
@@ -121,6 +181,46 @@ final class GameReviewUITests: XCTestCase {
 
         close.tap()
         XCTAssertTrue(row.waitForExistence(timeout: 8), "closing returns to History row")
+    }
+
+    func testDraftStep() {
+        launch(["-demo", "-uiTestReview", "-startTab", "history"])
+
+        let row = app.buttons[Self.reviewRowID].firstMatch
+        scrollToAndTap(row)
+
+        let step = element("reviewStep")
+        let board3D = element("board3D")
+        XCTAssertTrue(waitForLabel(step, timeout: 10) { $0 == "Black resigned" }, "opens at end step")
+        XCTAssertTrue(board3D.waitForExistence(timeout: 12), "3D review board appears")
+
+        let first = app.buttons["reviewFirst"].firstMatch
+        let forward = app.buttons["reviewForward"].firstMatch
+        let toggle = app.buttons["reviewBoardToggle"].firstMatch
+
+        first.tap()
+        XCTAssertTrue(waitForLabel(step) { $0 == "Start position" }, "first jumps to Start position")
+
+        var foundDraft = false
+        var previousLabel = step.label
+        for _ in 0..<27 {
+            if !forward.isEnabled { break }
+            forward.tap()
+            _ = waitForLabel(step, timeout: 5) { $0 != previousLabel }
+            previousLabel = step.label
+            if previousLabel == "Draft" {
+                foundDraft = true
+                break
+            }
+        }
+        XCTAssertTrue(foundDraft, "found Draft step")
+        waitFor3DSlide()
+        shot("review-draft-3d")
+
+        toggle.tap()
+        let board2D = element("board2D")
+        XCTAssertTrue(board2D.waitForExistence(timeout: 8), "switches to 2D board")
+        shot("review-draft-2d")
     }
 
     // MARK: - B. Quick stepping
@@ -193,6 +293,8 @@ final class GameReviewUITests: XCTestCase {
 
         let reviewBtn = app.buttons["resultReview"].firstMatch
         XCTAssertTrue(reviewBtn.waitForExistence(timeout: 8), "Review button appears on result screen")
+        XCTAssertTrue(waitUntil(timeout: 8) { reviewBtn.isHittable }, "Review button becomes hittable")
+        shot("review-result-button")
         reviewBtn.tap()
 
         let step = element("reviewStep")
@@ -201,12 +303,17 @@ final class GameReviewUITests: XCTestCase {
         XCTAssertTrue(board3D.waitForExistence(timeout: 12), "review 3D board appears")
         XCTAssertEqual(app.descendants(matching: .any).matching(identifier: "board3D").count, 1,
                        "exactly one 3D board is mounted")
+        waitFor3DSlide()
+        shot("review-from-result")
 
         let close = app.buttons["reviewClose"].firstMatch
         close.tap()
         XCTAssertTrue(resultTitle.waitForExistence(timeout: 8), "returns to result title")
-        XCTAssertTrue(app.buttons["resultHome"].firstMatch.waitForExistence(timeout: 8), "result Home button visible")
+        let resultHome = app.buttons["resultHome"].firstMatch
+        XCTAssertTrue(resultHome.waitForExistence(timeout: 8), "result Home button visible")
         XCTAssertTrue(waitUntilGone(board3D), "review 3D board is unmounted on close")
+        XCTAssertTrue(waitUntil(timeout: 8) { resultHome.isHittable }, "result Home button becomes hittable")
+        shot("review-back-on-result")
     }
 
     // MARK: - D. Old game
@@ -221,6 +328,7 @@ final class GameReviewUITests: XCTestCase {
         XCTAssertTrue(card.waitForExistence(timeout: 8), "unavailable card appears for old demo row")
         let message = app.staticTexts["This game was played before the app kept moves. Only the result is saved."].firstMatch
         XCTAssertTrue(message.waitForExistence(timeout: 5), "old-game unavailable message shown")
+        shot("review-unavailable")
 
         let close = app.buttons["reviewClose"].firstMatch
         close.tap()
