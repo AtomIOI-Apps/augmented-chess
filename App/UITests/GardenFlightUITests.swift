@@ -286,15 +286,13 @@ final class GardenFlightUITests: XCTestCase {
         let close = app.buttons["matchClose"].firstMatch
         XCTAssertTrue(close.waitForExistence(timeout: 5), "close button")
         close.tap()
-        let leave = app.buttons["Leave Match"].firstMatch
-        XCTAssertTrue(leave.waitForExistence(timeout: 5), "leave confirmation")
-        leave.tap()
 
         let play = app.buttons["playButton"].firstMatch
         let deadline = Date().addingTimeInterval(8)
         while Date() < deadline && !(play.exists && play.isHittable) { Thread.sleep(forTimeInterval: 0.1) }
         XCTAssertTrue(play.exists && play.isHittable, "Play is back and can be tapped")
         XCTAssertTrue(app.buttons["settingsButton"].firstMatch.isHittable, "the header is back")
+        XCTAssertTrue(app.buttons["continueMatch"].firstMatch.isHittable, "the match waits")
         XCTAssertTrue(app.tabBars.buttons["Augments"].firstMatch.waitForExistence(timeout: 3), "the tab bar is back")
         Thread.sleep(forTimeInterval: 0.6)
         shot("57-hub-after-match")

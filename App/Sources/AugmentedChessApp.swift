@@ -5,6 +5,7 @@ import AppCore
 @main
 struct AugmentedChessApp: App {
     @State private var store: AppStore
+    @State private var savedMatches: SavedMatchStore
     @State private var showingUITestMatch: Bool
     @State private var sound = SoundBoard()
     @State private var haptics = HapticBoard()
@@ -20,6 +21,7 @@ struct AugmentedChessApp: App {
         let store = demo ? AppStore.demo() : AppStore.live()
         if demo, args.contains("-uiTestMatch") { Self.applyUITestOptions(args, to: store) }
         _store = State(initialValue: store)
+        _savedMatches = State(initialValue: SavedMatchStore.forLaunch(arguments: args, history: store))
         _online = State(initialValue: OnlineService.make(
             enabled: AppFeatures.onlineDuel, arguments: args,
             address: Bundle.main.object(forInfoDictionaryKey: "RefereeURL") as? String,
@@ -69,6 +71,7 @@ struct AugmentedChessApp: App {
                 }
             }
                 .environment(store)
+                .environment(savedMatches)
                 .environment(online?.session)
                 .onChange(of: store.profile.settings) { _, settings in online?.session.settings = settings }
                 // Background only: `.inactive` (a share sheet, the app switcher) keeps the connection.

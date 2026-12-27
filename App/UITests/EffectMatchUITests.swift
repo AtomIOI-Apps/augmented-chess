@@ -71,12 +71,24 @@ final class EffectMatchUITests: XCTestCase {
 
     // MARK: Steps
 
+    /// A match that was left waits; the next tap on Play asks about it.
+    private var matchWaits = false
+
+    private func startNewIfAsked() {
+        guard matchWaits else { return }
+        matchWaits = false
+        let start = app.alerts.buttons["Start new"].firstMatch
+        XCTAssertTrue(start.waitForExistence(timeout: 5), "asks before the match that waits is replaced")
+        start.tap()
+    }
+
     private func tapPlay() {
         let play = app.buttons["playButton"]
         XCTAssertTrue(play.waitForExistence(timeout: 15), "Play hub")
         app.buttons["seg-Casual"].tap()
         Thread.sleep(forTimeInterval: 3)   // the piece models load at launch
         play.tap()
+        startNewIfAsked()
     }
 
     /// The setup sheet, as a player uses it.
@@ -93,13 +105,13 @@ final class EffectMatchUITests: XCTestCase {
         for _ in 0..<3 where !seat.isHittable { app.swipeUp() }
         seat.tap()
         app.buttons["sheetPlay"].firstMatch.tap()
+        startNewIfAsked()
     }
 
     private func leaveMatch() {
         app.buttons["matchClose"].firstMatch.tap()
-        let leave = app.buttons["Leave Match"].firstMatch
-        XCTAssertTrue(leave.waitForExistence(timeout: 5), "leave dialog")
-        leave.tap()
+        XCTAssertTrue(app.buttons["continueMatch"].firstMatch.waitForExistence(timeout: 5), "the match waits on Play")
+        matchWaits = true
     }
 
     /// Offers are random in a normal match: rerolls, then new matches, until the card is there.

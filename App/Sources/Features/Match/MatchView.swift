@@ -8,11 +8,14 @@ struct MatchView: View {
     let setup: MatchSetup
     /// How the player gets here from the Play tab. `nil` opens with the card up at once.
     var flight: GardenFlightPlan? = nil
+    /// A match to go on with, as it was left.
+    var saved: SavedMatch? = nil
     var onExit: (() -> Void)? = nil
     /// An online match: the session owns the controller.
     var online: OnlineMatch? = nil
 
     @Environment(AppStore.self) private var store
+    @Environment(SavedMatchStore.self) private var savedMatches: SavedMatchStore?
     @Environment(\.dismiss) private var dismiss
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.hapticsOn) private var hapticsOn
@@ -31,7 +34,8 @@ struct MatchView: View {
     @State private var confirmClose = false
     @State private var confirmResign = false
     @State private var confirmDraw = false
-    /// An online match is being left: its resignation is recorded, not celebrated.
+    /// The match is being left: an online resignation is recorded, not celebrated, and a local
+    /// match stands still.
     @State private var leaving = false
     @State private var showBoardSettings = false
     @State private var cameraHaptic = 0
@@ -58,6 +62,7 @@ struct MatchView: View {
     @State private var finishTask: Task<Void, Never>?
 
     private let isUITestLaunch = ProcessInfo.processInfo.arguments.contains("-uiTestMatch")
+    private let showsPosition = ProcessInfo.processInfo.arguments.contains("-uiTestSavedMatch")
     /// Any UI-test launch (`-uiTestMatch`, `-uiTestDraft`): the intro has no minimum time.
     /// The flight test keeps it, to see what players see.
     private let skipsIntroFloor = ProcessInfo.processInfo.arguments.contains { $0.hasPrefix("-uiTest") }
@@ -71,6 +76,9 @@ struct MatchView: View {
         guard let flight, flight.arrival != .instant, !arrivalOver else { return nil }
         return skippedAt.map { flight.skipping(at: $0) } ?? flight
     }
+
+    /// A saved match comes back without ceremony: no card, no sound, no deal-in. Its rematch has them.
+    private var restoring: Bool { saved != nil && !arrivalOver }
 
     private var showsCard: Bool { landed || trip?.arrival != .flight }
     private var boardAllowed: Bool { boardMounted || trip == nil }
@@ -101,8 +109,9 @@ struct MatchView: View {
                 handleMatchFinished(finished)
             }
             .onChange(of: controller?.moveNotice) { old, new in showNotice(new, replacing: old) }
-            .onChange(of: controller?.state.draftHistory.count ?? 0) { old, new in
-                guard new > old else { return }
+            .onChange(of: controller?.state.draftHistory.count) { old, new in
+                // From nil: a saved match opens, and nothing was drafted now.
+                guard let old, let new, new > old else { return }
                 announceDraft()
             }
             .sensoryFeedback(.selection, trigger: cameraHaptic) { _, _ in hapticsOn }
@@ -168,7 +177,8 @@ struct MatchView: View {
             FlowTiming.markAppear()
             if controller == nil {
                 controller = online?.controller ?? FlowTiming.measure(.matchInit) {
-                    MatchController(setup: setup, settings: store.profile.settings)
+                    saved?.makeController(settings: store.profile.settings)
+                        ?? MatchController(setup: setup, settings: store.profile.settings)
                 }
             }
         }
@@ -232,8 +242,20 @@ struct MatchView: View {
     // MARK: - Intro Cover
 
     /// Hides the board until it is ready: the garden (still flying after a tap on Play), then the
-    /// "You vs opponent" card over it.
+    /// "You vs opponent" card over it. A saved match has the empty table there.
+    @ViewBuilder
     private func introCover(setup: MatchSetup, style: BoardThemeStyle) -> some View {
+        if restoring {
+            matchBackdrop(style: style)
+                .contentShape(Rectangle())
+                .onTapGesture {}
+                .accessibilityHidden(true)
+        } else {
+            openingCover(setup: setup, style: style)
+        }
+    }
+
+    private func openingCover(setup: MatchSetup, style: BoardThemeStyle) -> some View {
         ZStack {
             // The backdrop lets taps through: nothing under the cover may get them.
             Color.clear
@@ -378,7 +400,7 @@ struct MatchView: View {
                     },
                     onReady: { boardReady = true },
                     revealed: introLifted,
-                    dealsIn: trip == nil,
+                    dealsIn: trip == nil && !restoring,
                     onSettled: { boardSettled = true },
                     onLanded: { batch, step in land(batch, step: step) },
                     veil: effectVeil,
@@ -408,6 +430,7 @@ struct MatchView: View {
                         },
                         onReady: { boardReady = true },
                         revealed: introLifted,
+                        dealsIn: !restoring,
                         onSettled: { boardSettled = true },
                         onLanded: { batch, step in land(batch, step: step) }
                     )
@@ -498,10 +521,10 @@ struct MatchView: View {
         .animation(.easeOut(duration: 0.22), value: controller.pendingPromotion != nil)
         .animation(.easeOut(duration: 0.22), value: lingeringDraft != nil || controller.draftOnScreen != nil)
         .confirmationDialog("Leave Match?", isPresented: $confirmClose, titleVisibility: .visible) {
-            Button(online == nil ? "Leave Match" : "Leave and resign", role: .destructive) { exitMatch() }
+            Button("Leave and resign", role: .destructive) { exitMatch() }
             Button("Stay", role: .cancel) {}
         } message: {
-            Text(leaveMessage(controller))
+            Text(OnlineMatchCopy.leaveMessage(controller.setup.opponentName))
         }
         .confirmationDialog("Resign Match?", isPresented: $confirmResign, titleVisibility: .visible) {
             Button(online == nil ? "Resign Match" : "Resign", role: .destructive) {
@@ -525,11 +548,6 @@ struct MatchView: View {
                 .presentationDragIndicator(.visible)
                 .preferredColorScheme(.light)
         }
-    }
-
-    private func leaveMessage(_ controller: MatchController) -> String {
-        if online != nil { return OnlineMatchCopy.leaveMessage(controller.setup.opponentName) }
-        return "Your progress in this match will not be saved."
     }
 
     private func resignMessage(_ controller: MatchController) -> String {
@@ -595,7 +613,8 @@ struct MatchView: View {
 
         return HStack(spacing: 10) {
             GlassIconButton(systemImage: "xmark", tint: Palette.ink, size: 42) {
-                confirmClose = true
+                // A local match waits on the Play tab; an online one is lost.
+                if online == nil { exitMatch() } else { confirmClose = true }
             }
             .accessibilityIdentifier("matchClose")
             .accessibilityLabel("Close Match")
@@ -807,6 +826,13 @@ struct MatchView: View {
             .accessibilityLabel(is3D ? "Switch to Top-Down View" : "Switch to 3D View")
 
             Spacer(minLength: 0)
+
+            if showsPosition {
+                Text(controller.state.position.fen)
+                    .font(.system(size: 1))
+                    .opacity(0.01)
+                    .accessibilityIdentifier("uiTestPosition")
+            }
 
             if isUITestLaunch {
                 HStack(spacing: 4) {
@@ -1180,14 +1206,17 @@ struct MatchView: View {
     @MainActor
     private func runMatchLoop() async {
         guard let controller else { return }
+        if online == nil { savedMatches?.open(controller) }
         let clock = ContinuousClock()
         var lastTick = clock.now
+        var clocksRan = false
         var botTask: Task<Void, Never>?
         defer { botTask?.cancel() }
 
         while !Task.isCancelled {
             try? await clock.sleep(for: .milliseconds(100))
             guard !Task.isCancelled else { break }
+            if online == nil, leaving { break }
 
             let now = clock.now
             let elapsed = lastTick.duration(to: now)
@@ -1197,7 +1226,11 @@ struct MatchView: View {
             let ms = Int(elapsed.components.seconds) * 1000
                 + Int(elapsed.components.attoseconds / 1_000_000_000_000_000)
             if ms > 0 {
-                controller.tick(elapsedMs: ms)
+                controller.runClock(elapsedMs: ms)
+            }
+            if online == nil, !clocksRan {
+                clocksRan = true
+                savedMatches?.clocksRun(in: controller)
             }
 
             if controller.needsBotAction
@@ -1257,7 +1290,11 @@ struct MatchView: View {
         finishTask?.cancel()
         finishTask = nil
         guard finished, !leaving, let controller, let reason = controller.endReason else { return }
-        controller.recordIfFinished(into: store)
+        if online == nil, let savedMatches {
+            savedMatches.finish(controller)
+        } else {
+            controller.recordIfFinished(into: store)
+        }
         let sequence = FinishSequence(reason: reason, steps: controller.animationBatch.events.count,
                                       reduceMotion: reduceMotion, fullEffects: showsFullEffects(controller))
         finishTask = Task { @MainActor in
@@ -1371,14 +1408,14 @@ struct MatchView: View {
             withAnimation(.easeOut(duration: MatchIntroTiming.cardEntrance)) { landed = true }
         }
         let start = clock.now
-        sound?.schedule([TimedCue(cue: .matchFound, delay: 0.25)], gain: 0.8)
+        if !restoring { sound?.schedule([TimedCue(cue: .matchFound, delay: 0.25)], gain: 0.8) }
         let heldBoard = !boardAllowed
         if heldBoard {
             try? await clock.sleep(for: .seconds(MatchIntroTiming.boardDelay))
             if Task.isCancelled { return }
             boardMounted = true
         }
-        let floor: TimeInterval = skipsIntroFloor || online?.skipsCardFloor == true ? 0 : MatchIntroTiming.readableFloor
+        let floor: TimeInterval = skipsIntroFloor || restoring || online?.skipsCardFloor == true ? 0 : MatchIntroTiming.readableFloor
         var reported = false
         while !Task.isCancelled {
             let elapsed = Double(PhaseTimeline.ms(start.duration(to: clock.now))) / 1000
@@ -1465,9 +1502,11 @@ struct MatchView: View {
 
     private func exitMatch() {
         finishTask?.cancel()
+        leaving = true
         if let online {
-            leaving = true
             online.leave(into: store)
+        } else if let controller {
+            savedMatches?.close(controller)
         }
         if let onExit {
             onExit()

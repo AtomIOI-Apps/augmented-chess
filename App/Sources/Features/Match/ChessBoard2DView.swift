@@ -18,6 +18,8 @@ struct ChessBoard2DView: View {
     var onReady: (() -> Void)? = nil
     /// See `ChessBoard3DView.revealed`: unrevealed at first appear → pieces deal in on reveal.
     var revealed: Bool = true
+    /// A restored match shows its pieces where they stand.
+    var dealsIn: Bool = true
     var onSettled: (() -> Void)? = nil
     /// Step `i` of `batch` just landed (sounds and haptics fire here). 2D steps move one after the other.
     var onLanded: ((MoveAnimationBatch, Int) -> Void)? = nil
@@ -216,7 +218,7 @@ struct ChessBoard2DView: View {
             stepSequence = snapshot.batch.sequence
             stepsReleased = snapshot.batch.events.count
             updateKingPulse(active: hasCapturableKing)
-            if !revealed && !reduceMotion {
+            if !revealed && dealsIn && !reduceMotion {
                 dealArmed = true
                 dealHidden = true
                 onReady?()

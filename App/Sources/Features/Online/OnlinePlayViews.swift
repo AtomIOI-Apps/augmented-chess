@@ -47,6 +47,63 @@ struct DuelHubCard: View {
     }
 }
 
+/// The local match that waits, or the note that it cannot go on.
+struct SavedMatchCard: View {
+    let status: SavedMatchStore.Status
+    let onContinue: () -> Void
+    let onDrop: () -> Void
+
+    var body: some View {
+        switch status {
+        case .none:
+            EmptyView()
+        case .waiting(let match):
+            VStack(alignment: .leading, spacing: 10) {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("Match in progress").capsStyle()
+                    title(match.title)
+                    note(match.turn)
+                }
+                .accessibilityElement(children: .combine)
+                .accessibilityIdentifier("continueMatchCard")
+                Button("Continue", action: onContinue)
+                    .buttonStyle(.primary)
+                    .accessibilityIdentifier("continueMatch")
+            }
+            .padding(14)
+            .cardSurface(.gold)
+        case .unreadable(let name):
+            VStack(alignment: .leading, spacing: 10) {
+                VStack(alignment: .leading, spacing: 4) {
+                    title(name.map { "Match vs \($0)" } ?? "Match in progress")
+                    note("This match can't be continued. The app was updated and its cards have changed. "
+                        + "Your history and rating are safe.")
+                }
+                .accessibilityElement(children: .combine)
+                .accessibilityIdentifier("savedMatchUnreadable")
+                Button("OK", action: onDrop)
+                    .buttonStyle(.secondary)
+                    .accessibilityIdentifier("savedMatchDrop")
+            }
+            .padding(14)
+            .cardSurface(.gold)
+        }
+    }
+
+    private func title(_ text: String) -> some View {
+        Text(text)
+            .font(.system(size: 18, weight: .bold))
+            .foregroundStyle(Palette.ink)
+    }
+
+    private func note(_ text: String) -> some View {
+        Text(text)
+            .font(.footnote)
+            .foregroundStyle(Palette.ink2)
+            .fixedSize(horizontal: false, vertical: true)
+    }
+}
+
 /// A match is still running: the way back into it, or out of it.
 struct RejoinCard: View {
     let friendName: String?

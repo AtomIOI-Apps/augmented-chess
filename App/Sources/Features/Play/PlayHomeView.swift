@@ -6,6 +6,7 @@ import ChessCore
 /// The chess garden fills the screen; the controls dock above the tab bar.
 struct PlayHomeView: View {
     @Environment(AppStore.self) private var store
+    @Environment(SavedMatchStore.self) private var savedMatches
     /// Space between the Play button and the tab bar.
     private static let playButtonGap: CGFloat = 11
 
@@ -28,6 +29,13 @@ struct PlayHomeView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.sound) private var sound
+
+    /// A new match was asked for while another one waits.
+    @State private var asksToReplace = false
+    /// The setup from the sheet that waits for the answer; nil for the Play button's own.
+    @State private var setupToStart: MatchSetup?
+    /// The launch has looked for a match that was on the screen.
+    @State private var launched = false
 
     private var mode: GameMode { store.profile.prefs.hubMode }
     private var modeBinding: Binding<GameMode> {
@@ -75,6 +83,13 @@ struct PlayHomeView: View {
                     .padding(.horizontal, 14)
                     .padding(.top, 8)
             }
+            if savedMatches.status != .none {
+                SavedMatchCard(status: savedMatches.status, onContinue: { continueMatch() },
+                               onDrop: { savedMatches.dropUnreadable() })
+                    .padding(.horizontal, 14)
+                    .padding(.top, 8)
+                    .offset(y: departed ? -400 : 0)
+            }
             Group {
                 dock(profile)
                     .fullScreenCover(item: $onlineEntry) { entry in
@@ -102,14 +117,23 @@ struct PlayHomeView: View {
         .overlay { skipArea }
         .toolbar(.hidden, for: .navigationBar)
         .toolbar(tabBarVisibility, for: .tabBar)
-        .onAppear { visible = true }
+        .onAppear {
+            visible = true
+            reopenAtLaunch()
+        }
         .onDisappear { visible = false }
         .sheet(item: $editing, onDismiss: {
             // Present the match only once the sheet is fully gone (SwiftUI drops overlapping presentations).
             if awaitingSheet { awaitingSheet = false; coverWhenClear() }
+            if setupToStart != nil { asksToReplace = true }
         }) { m in
             MatchSetupSheet(mode: m) { setup in
                 guard trip == nil else { return }
+                if waitingMatch != nil {
+                    setupToStart = setup
+                    editing = nil
+                    return
+                }
                 awaitingSheet = true
                 depart(with: setup)
                 editing = nil
@@ -119,6 +143,23 @@ struct PlayHomeView: View {
             MatchCover(entry: entry, onCovered: { covered = true }, onLeaving: { returnToRest() },
                        onLeft: { withoutAnimation { starting = nil } })
         }
+        .alert("Start a new match?", isPresented: $asksToReplace, presenting: waitingMatch) { _ in
+            Button("Continue match") {
+                setupToStart = nil
+                continueMatch()
+            }
+            .accessibilityIdentifier("replaceMatchContinue")
+            Button("Start new", role: .destructive) { startInstead() }
+                .accessibilityIdentifier("replaceMatchStart")
+            Button("Cancel", role: .cancel) { setupToStart = nil }
+        } message: { match in
+            Text(match.replaceMessage)
+        }
+    }
+
+    private var waitingMatch: SavedMatchSummary? {
+        guard case .waiting(let match) = savedMatches.status else { return nil }
+        return match
     }
 
     private var tabBarVisibility: Visibility { departed ? .hidden : .automatic }
@@ -237,10 +278,52 @@ struct PlayHomeView: View {
     /// The one-tap path: build the remembered setup for the selected mode and go.
     private func play() {
         guard trip == nil, !locked else { return }
+        if waitingMatch != nil {
+            asksToReplace = true
+        } else {
+            startNow()
+        }
+    }
+
+    private func startNow() {
         let setup = QuickStart.setup(for: mode, prefs: store.profile.prefs, profile: store.profile,
                                      augments: AppFeatures.augmentDrafts)
         depart(with: setup)
         coverWhenClear()
+    }
+
+    /// The waiting match is given up for a new one.
+    private func startInstead() {
+        guard trip == nil else { return }
+        savedMatches.giveUp()
+        guard let setup = setupToStart else { return startNow() }
+        setupToStart = nil
+        depart(with: setup)
+        coverWhenClear()
+    }
+
+    /// Back to the board that was on the screen when the app was closed. An online match goes first.
+    private func reopenAtLaunch() {
+        guard !launched else { return }
+        launched = true
+        guard !locked, let match = savedMatches.matchToReopen() else { return }
+        withoutAnimation { departed = true }
+        open(match, fadesIn: false)
+    }
+
+    private func continueMatch() {
+        guard trip == nil, starting == nil, let match = savedMatches.matchToContinue() else { return }
+        open(match, fadesIn: true)
+    }
+
+    private func open(_ match: SavedMatch, fadesIn: Bool) {
+        let now = Date()
+        covered = false
+        let entry = MatchEntry(setup: match.matchSetup,
+                               flight: GardenFlightPlan(arrival: .instant, tappedAt: now, idle: gardenClock.time(at: now)),
+                               saved: match, fadesIn: fadesIn)
+        trip = entry
+        withoutAnimation { starting = entry }
     }
 
     /// The tap on Play: one clock starts here and drives the garden in the hub and in the match.

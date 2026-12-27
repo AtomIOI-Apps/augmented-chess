@@ -5,6 +5,10 @@ import AppCore
 struct MatchEntry: Identifiable {
     let setup: MatchSetup
     var flight: GardenFlightPlan
+    /// The match goes on from here, without flight and "You vs" card.
+    var saved: SavedMatch? = nil
+    /// The hub is on the screen: the match fades in over it.
+    var fadesIn = false
 
     var id: UUID { setup.id }
 }
@@ -31,11 +35,11 @@ struct MatchCover: View {
         self.onCovered = onCovered
         self.onLeaving = onLeaving
         self.onLeft = onLeft
-        _opacity = State(initialValue: entry.flight.arrival == .crossFade ? 0 : 1)
+        _opacity = State(initialValue: entry.fadesIn || entry.flight.arrival == .crossFade ? 0 : 1)
     }
 
     var body: some View {
-        MatchView(setup: entry.setup, flight: entry.flight, onExit: { leave() })
+        MatchView(setup: entry.setup, flight: entry.flight, saved: entry.saved, onExit: { leave() })
             .opacity(opacity)
             .allowsHitTesting(!leaving)
             .onAppear {
