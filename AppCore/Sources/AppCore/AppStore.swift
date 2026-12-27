@@ -124,6 +124,10 @@ public final class AppStore {
         return save()
     }
 
+    func removeMatch(id: UUID) {
+        matches.removeAll { $0.id == id }
+    }
+
     /// Why this game has no moves to show; nil if it has.
     public func missingMoves(of record: MatchRecord) -> ReviewProblem? {
         if archive.has(record.id) { return nil }

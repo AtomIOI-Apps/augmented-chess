@@ -107,3 +107,71 @@ public enum DemoData {
         }
     }
 }
+
+extension AppStore {
+    /// Adds a deterministic archived game at index 0 for UI tests (`-demo -uiTestReview`).
+    public func addUITestReviewGame() {
+        let id = UUID(uuidString: "00000000-0000-0000-0000-000000000024")!
+        let bot = BotRoster.bot(id: "elena") ?? BotRoster.lowest
+        let setup = MatchSetup(
+            mode: .casual,
+            opponent: bot,
+            opponentName: bot.name,
+            playerName: profile.name,
+            timeControl: .untimed,
+            draftStyle: .classic,
+            playedWhite: true,
+            seed: 24
+        )
+        let engine = ChessEngine()
+        let config = MatchConfig(
+            seed: MatchSeed(24),
+            rules: .current,
+            clock: setup.timeControl.clock,
+            draft: setup.effectiveDraftConfig,
+            startFEN: nil,
+            augmentPool: nil
+        )
+        var state = try! engine.newMatch(config)
+        var plies = 0
+        let player = BotPlayer(strength: 1, engine: engine)
+        while !state.isOver && plies < 24 {
+            let color = engine.legalActions(state, for: state.sideToMove).isEmpty
+                ? state.sideToMove.opponent
+                : state.sideToMove
+            let wasDraft = state.draft != nil
+            guard let action = player.chooseAction(in: state, for: color),
+                  (try? engine.apply(action, by: color, to: &state)) != nil else { break }
+            if !wasDraft { plies += 1 }
+        }
+        archive.save(
+            ArchivedGame(
+                rulesNumber: rulesVersion,
+                setup: StoredSetup(setup),
+                online: nil,
+                config: config,
+                log: state.log
+            ),
+            id: id
+        )
+        removeMatch(id: id)
+        _ = record(MatchRecord(
+            id: id,
+            date: now(),
+            mode: .casual,
+            opponentName: bot.name,
+            opponentBotID: bot.id,
+            playedWhite: true,
+            result: .win,
+            ratingBefore: nil,
+            ratingAfter: nil,
+            turns: state.fullTurnsCompleted,
+            durationSeconds: 120,
+            endReason: .resignation,
+            timeControl: .untimed,
+            playerAugments: state[player: .white].augments.map(\.id.rawValue),
+            opponentAugments: state[player: .black].augments.map(\.id.rawValue),
+            stageTiers: state.tierPattern
+        ))
+    }
+}
