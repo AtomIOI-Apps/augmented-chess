@@ -326,10 +326,27 @@ final class GameReviewUITests: XCTestCase {
         XCTAssertTrue(waitForLabel(step, timeout: 10) { $0 == "White resigned" }, "shows resignation end step")
         let board3D = element("board3D")
         XCTAssertTrue(board3D.waitForExistence(timeout: 12), "review 3D board appears")
+        let boardAppeared = Date()
         XCTAssertEqual(app.descendants(matching: .any).matching(identifier: "board3D").count, 1,
                        "exactly one 3D board is mounted")
-        waitFor3DSlide()
-        shot("review-from-result")
+        RunLoop.current.run(until: boardAppeared.addingTimeInterval(1))
+        shot("review-from-result-1s")
+        RunLoop.current.run(until: boardAppeared.addingTimeInterval(4))
+        shot("review-from-result-4s")
+        RunLoop.current.run(until: boardAppeared.addingTimeInterval(9))
+        shot("review-from-result-9s")
+
+        let toggle = app.buttons["reviewBoardToggle"].firstMatch
+        XCTAssertTrue(toggle.waitForExistence(timeout: 5), "board toggle exists")
+        toggle.tap()
+        let board2D = element("board2D")
+        XCTAssertTrue(board2D.waitForExistence(timeout: 8), "switches to 2D board")
+        shot("review-from-result-2d")
+
+        toggle.tap()
+        XCTAssertTrue(board3D.waitForExistence(timeout: 12), "returns to 3D board")
+        RunLoop.current.run(until: Date().addingTimeInterval(3))
+        shot("review-from-result-3d-again")
 
         let close = app.buttons["reviewClose"].firstMatch
         close.tap()
