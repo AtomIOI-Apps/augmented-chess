@@ -59,6 +59,9 @@ struct MatchResultView: View {
     }
 
     private var matchupSubtitle: String {
+        if isOnline, endReason == .abandoned {
+            return OnlineMatchCopy.awayEnding(result, friend: controller.setup.opponentName)
+        }
         if isOnline { return OnlineMatchCopy.subtitle(endReason, timeControl: controller.setup.timeControl) }
         if controller.isPassAndPlay {
             return "\(controller.setup.playerName) vs \(controller.setup.opponentName)"
@@ -265,6 +268,7 @@ struct MatchResultView: View {
         case .sixfoldCheck: "bolt.fill"
         case .timeout: "hourglass"
         case .resignation: "flag.fill"
+        case .abandoned: "wifi.slash"
         case .drawAgreed, .stalemate, .moveLimit, .repetition, .fiftyMoves, .insufficientMaterial, .timeoutDraw:
             "equal.circle.fill"
         }

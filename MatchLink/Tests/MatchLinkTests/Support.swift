@@ -30,9 +30,10 @@ struct Table {
     /// A room with both players seated; with `start`, both are ready too.
     init(
         seed: UInt64 = 1, clock: ClockConfig = ClockConfig(initialMs: 60_000, incrementMs: 3_000),
-        hostWhite: Bool = true, start: Bool = true, rules: Int = rulesVersion, file: StaticString = #filePath, line: UInt = #line
+        hostWhite: Bool = true, start: Bool = true, rules: Int = rulesVersion, protocolNumber: Int = protocolVersion,
+        file: StaticString = #filePath, line: UInt = #line
     ) {
-        let versions = Versions(protocolNumber: protocolVersion, rulesNumber: rules)
+        let versions = Versions(protocolNumber: protocolNumber, rulesNumber: rules)
         engine = ChessEngine(catalog: RulesLists.catalog(rules)!)
         let create = throughJSON(ClientMessage.create(versions: versions, name: "Ada", clock: clock))
         let opened = try! Room.open(
@@ -127,8 +128,8 @@ struct Table {
     mutating func resume(_ seat: Seat, file: StaticString = #filePath, line: UInt = #line) {
         phones[seat] = Phone()
         let token = seat == .host ? "host-token" : "guest-token"
-        // A phone resumes with the room's number; a room saved without one is number 1.
-        let versions = Versions(protocolNumber: protocolVersion, rulesNumber: room.rulesNumber ?? 1)
+        // A phone resumes with the room's numbers; a room saved without them is number 1.
+        let versions = Versions(protocolNumber: room.protocolNumber ?? 1, rulesNumber: room.rulesNumber ?? 1)
         let message = throughJSON(ClientMessage.resume(versions: versions, roomID: "room", token: token))
         switch room.resume(message, now: now) {
         case .success(let resumed):

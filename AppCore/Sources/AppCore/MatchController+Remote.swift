@@ -150,20 +150,16 @@ extension MatchController {
         adopt(replica)
     }
 
-    /// Leaving a running match on purpose: it is lost here too, so it can be recorded.
-    func resignByLeaving() {
-        guard !isFinished else { return }
-        manualOutcome = ManualOutcome(winner: setup.opponentColor, reason: .resignation)
-        awaitingReferee = false
-        clearSelection()
-        refreshProjection()
-    }
-
     /// The room's own facts, which are not in the engine state.
     private func adopt(_ replica: Replica) {
         refereeStarted = replica.started
-        manualOutcome = replica.result.map {
-            ManualOutcome(winner: $0.winner, reason: $0.reason == .resignation ? .resignation : .drawAgreed)
+        manualOutcome = replica.result.map { result in
+            let reason: EndReason = switch result.reason {
+            case .resignation: .resignation
+            case .agreedDraw: .drawAgreed
+            case .abandoned: .abandoned
+            }
+            return ManualOutcome(winner: result.winner, reason: reason)
         }
         if isFinished { clearSelection() }
         refreshProjection()

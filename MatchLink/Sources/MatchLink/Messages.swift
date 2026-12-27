@@ -3,7 +3,11 @@
 
 import ChessCore
 
-public let protocolVersion = 1
+/// 2: a minute away loses (`ManualReason.abandoned`, and the time left with `presence` and in the
+/// snapshot).
+public let protocolVersion = 2
+/// The oldest protocol a server still talks. Its rooms get only what those phones can read.
+public let oldestProtocolServed = 1
 
 /// The two numbers both ends must agree on, sent with the first message of a connection.
 public struct Versions: Codable, Hashable, Sendable {
@@ -68,6 +72,8 @@ public enum RefusalReason: String, Error, Codable, Hashable, Sendable {
 public enum ManualReason: String, Codable, Hashable, Sendable {
     case resignation
     case agreedDraw
+    /// Away for `Room.awayGraceMs`. No winner if both ran out at the same moment. From protocol 2.
+    case abandoned
 }
 
 /// A result the engine log knows nothing about.
@@ -102,6 +108,8 @@ public struct Snapshot: Codable, Hashable, Sendable {
     /// The last action counter the referee accepted from this phone in this game.
     public var lastCounter: Int
     public var opponentLeft: Bool
+    /// How long each player still has to come back; nil for a player who is here. From protocol 2.
+    public var awayMsLeft: [Int?]?
 }
 
 private enum TypeKey: String, CodingKey { case type }
@@ -215,12 +223,14 @@ public enum ServerMessage: Codable, Hashable, Sendable {
     /// `index` is the entry's position in the log; `clocks` are the time left after it.
     case entry(game: Int, index: Int, entry: LogEntry, clocks: [Int], fingerprint: UInt64)
     case started(game: Int)
-    /// Resignation or agreed draw. Engine results arrive as entries.
+    /// Resignation, agreed draw or a minute away. Engine results arrive as entries.
     case ended(game: Int, winner: PlayerColor?, reason: ManualReason)
     case drawOffered(game: Int, by: PlayerColor)
     case drawDeclined(game: Int)
     case rematchOffered(game: Int, by: PlayerColor)
-    case presence(color: PlayerColor, connected: Bool)
+    /// `awayMsLeft`: the player loses unless back within this time. Only in a running match, and from
+    /// protocol 2.
+    case presence(color: PlayerColor, connected: Bool, awayMsLeft: Int? = nil)
     case opponentLeft
     case refused(RefusalReason)
 
@@ -230,7 +240,8 @@ public enum ServerMessage: Codable, Hashable, Sendable {
     }
 
     private enum Key: String, CodingKey {
-        case roomID, token, code, color, game, index, entry, clocks, fingerprint, winner, reason, by, connected
+        case roomID, token, code, color, game, index, entry, clocks, fingerprint, winner, reason, by, connected,
+            awayMsLeft
     }
 
     public init(from decoder: any Decoder) throws {
@@ -259,7 +270,9 @@ public enum ServerMessage: Codable, Hashable, Sendable {
         case .drawDeclined: self = .drawDeclined(game: try game())
         case .rematchOffered: self = .rematchOffered(game: try game(), by: try color(.by))
         case .presence:
-            self = .presence(color: try color(.color), connected: try c.decode(Bool.self, forKey: .connected))
+            self = .presence(
+                color: try color(.color), connected: try c.decode(Bool.self, forKey: .connected),
+                awayMsLeft: try c.decodeIfPresent(Int.self, forKey: .awayMsLeft))
         case .opponentLeft: self = .opponentLeft
         case .refused: self = .refused(try c.decode(RefusalReason.self, forKey: .reason))
         }
@@ -301,10 +314,11 @@ public enum ServerMessage: Codable, Hashable, Sendable {
         case .rematchOffered(let game, let by):
             try tag(.rematchOffered, game: game)
             try c.encode(by, forKey: .by)
-        case .presence(let color, let connected):
+        case .presence(let color, let connected, let awayMsLeft):
             try tag(.presence)
             try c.encode(color, forKey: .color)
             try c.encode(connected, forKey: .connected)
+            try c.encodeIfPresent(awayMsLeft, forKey: .awayMsLeft)
         case .opponentLeft: try tag(.opponentLeft)
         case .refused(let reason):
             try tag(.refused)

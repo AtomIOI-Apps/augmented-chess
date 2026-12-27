@@ -521,10 +521,10 @@ struct MatchView: View {
         .animation(.easeOut(duration: 0.22), value: controller.pendingPromotion != nil)
         .animation(.easeOut(duration: 0.22), value: lingeringDraft != nil || controller.draftOnScreen != nil)
         .confirmationDialog("Leave Match?", isPresented: $confirmClose, titleVisibility: .visible) {
-            Button("Leave and resign", role: .destructive) { exitMatch() }
+            Button("Leave", role: .destructive) { exitMatch() }
             Button("Stay", role: .cancel) {}
         } message: {
-            Text(OnlineMatchCopy.leaveMessage(controller.setup.opponentName))
+            Text(OnlineMatchCopy.leaveMessage)
         }
         .confirmationDialog("Resign Match?", isPresented: $confirmResign, titleVisibility: .visible) {
             Button(online == nil ? "Resign Match" : "Resign", role: .destructive) {

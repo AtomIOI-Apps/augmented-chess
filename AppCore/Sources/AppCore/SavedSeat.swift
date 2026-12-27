@@ -3,12 +3,21 @@
 // never log it.
 
 import Foundation
+import MatchLink
 
 public struct SavedSeat: Codable, Equatable, Sendable {
     let roomID: String
     let token: String
     /// Known once somebody has joined.
     public internal(set) var friendName: String?
+    /// When this phone lost or closed its connection to a running match. Nil: here, or not known.
+    var awaySince: Date?
+    /// Its result is in History.
+    var isRecorded: Bool?
+
+    /// When the minute is over by this phone's clock. For display only: the referee decides, and
+    /// its minute starts a little later.
+    public var backBy: Date? { awaySince?.addingTimeInterval(Double(Room.awayGraceMs) / 1000) }
 }
 
 @MainActor

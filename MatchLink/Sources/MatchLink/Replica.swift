@@ -23,6 +23,8 @@ public struct Replica: Sendable {
     public private(set) var drawOffer: PlayerColor?
     public private(set) var rematchOffers: Set<PlayerColor>
     public private(set) var connected: [Bool]
+    /// As of the message that brought it, like `thinkingMs`. nil: here, or no minute is running.
+    public private(set) var awayMsLeft: [Int?]
     public private(set) var result: ManualResult?
     public private(set) var lastCounter: Int
     public private(set) var opponentLeft: Bool
@@ -43,6 +45,7 @@ public struct Replica: Sendable {
         drawOffer = snapshot.drawOffer
         rematchOffers = Set(snapshot.rematchOffers)
         connected = snapshot.connected
+        awayMsLeft = snapshot.awayMsLeft ?? [nil, nil]
         result = snapshot.result
         lastCounter = snapshot.lastCounter
         opponentLeft = snapshot.opponentLeft
@@ -78,8 +81,9 @@ public struct Replica: Sendable {
             drawOffer = nil
         case .rematchOffered(let number, let by) where number == game:
             rematchOffers.insert(by)
-        case .presence(let who, let online):
+        case .presence(let who, let online, let left):
             connected[who.rawValue] = online
+            awayMsLeft[who.rawValue] = online ? nil : left
         case .opponentLeft:
             opponentLeft = true
             connected[color.opponent.rawValue] = false

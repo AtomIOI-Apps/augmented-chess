@@ -138,7 +138,7 @@ public struct FinishSequence: Equatable, Sendable {
         case .checkmate, .kingCaptured:
             landingTimeout = 0.6 + Double(max(steps, 1)) * 1.2
             resultDelay = reduceMotion ? 0.8 : 1.35
-        case .resignation, .drawAgreed:
+        case .resignation, .drawAgreed, .abandoned:
             landingTimeout = 0
             resultDelay = 0.35
         case .sixfoldCheck where tapOpensResult:

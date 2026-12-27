@@ -123,6 +123,20 @@ public final class LocalReferee {
         schedulePump()
     }
 
+    /// Time passes by itself, as on the real server. Without it a UI test's clocks stand still.
+    public func runClock() {
+        Task { @MainActor [weak self] in
+            var last = ContinuousClock.now
+            while true {
+                try? await Task.sleep(for: .milliseconds(250))
+                guard let self else { return }
+                let passed = Int((ContinuousClock.now - last) / .milliseconds(1))
+                last += .milliseconds(passed)
+                self.advance(ms: passed)
+            }
+        }
+    }
+
     /// The connection of `seat` breaks; whatever is in flight either way is lost.
     public func drop(_ seat: Seat) {
         guard let link = links.removeValue(forKey: seat) else { return }

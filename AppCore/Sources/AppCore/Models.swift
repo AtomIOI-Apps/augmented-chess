@@ -42,6 +42,8 @@ public enum EndReason: String, Codable, Sendable, CaseIterable {
     /// `kingCaptured` is for matches under rules 1 and 2, in old records and unfinished matches.
     case kingCaptured, sixfoldCheck, timeout, resignation, drawAgreed, stalemate, moveLimit
     case checkmate, repetition, fiftyMoves, insufficientMaterial, timeoutDraw
+    /// Online: a player was away for a minute.
+    case abandoned
 
     /// The value saved for apps that know only the first seven: an unknown one makes them drop the
     /// whole history.
@@ -49,6 +51,7 @@ public enum EndReason: String, Codable, Sendable, CaseIterable {
         switch self {
         case .checkmate: .kingCaptured
         case .repetition, .fiftyMoves, .insufficientMaterial, .timeoutDraw: .drawAgreed
+        case .abandoned: .resignation
         case .kingCaptured, .sixfoldCheck, .timeout, .resignation, .drawAgreed, .stalemate, .moveLimit: self
         }
     }
@@ -67,6 +70,7 @@ public enum EndReason: String, Codable, Sendable, CaseIterable {
         case .fiftyMoves: "50-MOVE RULE"
         case .insufficientMaterial: "NOT ENOUGH PIECES"
         case .timeoutDraw: "OUT OF TIME, DRAW"
+        case .abandoned: "ABANDONED"
         }
     }
 }
