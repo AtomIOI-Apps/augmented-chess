@@ -104,6 +104,9 @@ struct HistoryView: View {
         .scrollDismissesKeyboard(.immediately)
         .entrance(0)
         .rootScreen()
+        .fullScreenCover(item: $reviewRecord) { record in
+            GameReviewView(record: record, backButtonTitle: "Back to History", onClose: { reviewRecord = nil })
+        }
     }
 
     struct DayGroup {
@@ -228,8 +231,9 @@ struct RatingSparkline: View {
 }
 
 /// One finished match (Profile → Recent Matches, History).
-struct MatchRow: View {
+private struct MatchRow: View {
     let match: MatchRecord
+    var hasArchive: Bool = false
     let now: Date
 
     var body: some View {
