@@ -418,7 +418,14 @@ public final class OnlineSession {
             let name = savedMatch?.roomID == room ? savedMatch?.friendName : nil
             roomID = room
             opening = .resume
-            save(SavedSeat(roomID: room, token: token, friendName: name))
+            var seat = SavedSeat(roomID: room, token: token, friendName: name)
+            if let old = savedMatch, old.roomID == room {
+                // The snapshot that follows needs these.
+                seat.awaySince = old.awaySince
+                seat.startedAt = old.startedAt
+                seat.startedGame = old.startedGame
+            }
+            save(seat)
             if color == nil {
                 inSync()
                 phase = .waitingForFriend(code: OnlineCode.display(code))
@@ -454,7 +461,13 @@ public final class OnlineSession {
         if var seat = savedMatch, seat.roomID == roomID {
             seat.friendName = rebuilt.names[rebuilt.color.opponent.rawValue]
             seat.awaySince = nil
-            if !rebuilt.isOver { seat.isRecorded = nil }
+            if !rebuilt.isOver {
+                seat.isRecorded = nil
+                if seat.startedGame != rebuilt.game || seat.startedAt == nil {
+                    seat.startedAt = now()
+                    seat.startedGame = rebuilt.game
+                }
+            }
             save(seat)
         }
         timeTheFriend()
@@ -571,7 +584,19 @@ public final class OnlineSession {
             offerDraw: { [weak self] in self?.offerDraw() })
         return MatchController(
             replica: replica, recordID: Self.recordID(roomID: roomID ?? "", game: game), settings: settings,
-            output: output, engine: engine, startTime: now())
+            output: output, engine: engine,
+            startTime: startTime(of: replica, seat: savedMatch?.roomID == roomID ? savedMatch : nil, wasOver: replica.isOver))
+    }
+
+    /// When the game on the board began, so that a rejoined match shows its whole length. One that
+    /// ended while this phone was away ended within its minute, whenever the player looks.
+    private func startTime(of replica: Replica, seat: SavedSeat?, wasOver: Bool) -> Date {
+        let now = now()
+        guard let seat, seat.startedGame == replica.game, let began = seat.startedAt, began <= now else { return now }
+        guard wasOver else { return began }
+        // Killed in the middle of the match: nobody knows when it ended.
+        guard let backBy = seat.backBy else { return now }
+        return now.addingTimeInterval(-max(0, min(now, backBy).timeIntervalSince(began)))
     }
 
     private func play(_ action: Action, in game: Int) {
@@ -644,6 +669,7 @@ public final class OnlineSession {
         savedMatch = nil
         let farewell = makeLink()
         var last: Replica?
+        var wasOver = true
         var done = false
         // Holds the link until it is closed.
         func close() {
@@ -652,13 +678,14 @@ public final class OnlineSession {
             farewell.send(.leave)
             farewell.close()
         }
-        farewell.connect { [engine, settings, now] message in
+        farewell.connect { [engine, settings, startTime] message in
             guard !done else { return }
             switch message {
             case nil, .refused?:
                 return close()
             case .snapshot(let snapshot)?:
                 last = try? Replica(snapshot: snapshot, engine: engine)
+                wasOver = last?.isOver ?? true
                 if let last, last.started, !last.isOver { farewell.send(.resign(game: last.game)) }
             case .seated?:
                 // The snapshot follows, unless nobody has joined yet.
@@ -671,7 +698,8 @@ public final class OnlineSession {
             guard last.isOver else { return }
             late(MatchController(
                 replica: last, recordID: Self.recordID(roomID: seat.roomID, game: last.game), settings: settings,
-                output: RemoteOutput(play: { _ in }, resign: {}, offerDraw: {}), engine: engine, startTime: now()))
+                output: RemoteOutput(play: { _ in }, resign: {}, offerDraw: {}), engine: engine,
+                startTime: startTime(last, seat, wasOver)))
             close()
         }
         farewell.send(.resume(versions: .current, roomID: seat.roomID, token: seat.token))

@@ -96,7 +96,7 @@ final class OnlineMatchUITests: XCTestCase {
 
     private func leave() {
         tap(app.buttons["matchClose"])
-        tap(app.buttons["Leave"])
+        tap(app.alerts.buttons["Leave"])
         appears(app.staticTexts["rejoinNote"])
     }
 
@@ -197,8 +197,18 @@ final class OnlineMatchUITests: XCTestCase {
         tap(app.buttons["matchClose"])
         appears(app.staticTexts["You have 1 minute to come back. After that you lose. Your clock keeps running."])
         Thread.sleep(forTimeInterval: 0.6)
+        XCTAssertTrue(app.alerts.buttons["Leave"].isHittable)
+        XCTAssertTrue(app.alerts.buttons["Stay"].isHittable)
         shot("117-online-leave")
-        app.buttons["Leave"].firstMatch.tap()
+        tap(app.alerts.buttons["Stay"])
+        wait(for: app.alerts.firstMatch, "exists == false")
+        XCTAssertTrue(status.exists, "still in the match")
+        wait(for: app.buttons["matchClose"], "hittable == true")
+        // The Play tab is still there under the match. Its card counts down only for a player who is away.
+        let card = app.staticTexts["rejoinNote"]
+        XCTAssertFalse(card.exists && card.label.hasPrefix("Come back within"), "Stay must not leave")
+        tap(app.buttons["matchClose"])
+        tap(app.alerts.buttons["Leave"])
 
         let note = app.staticTexts["rejoinNote"]
         appears(note)

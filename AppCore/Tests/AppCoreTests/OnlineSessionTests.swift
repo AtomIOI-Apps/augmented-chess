@@ -862,6 +862,101 @@ final class OnlineConnectionTests: XCTestCase {
         XCTAssertNil(SavedSeatStore(fileURL: file).seat, line: line)
     }
 
+    // MARK: The length of a finished match
+
+    func testARejoinedMatchCountsFromItsStart() throws {
+        let h = Harness()
+        let file = seatFile()
+        let (host, guest) = h.match(.rapid10, hostSeats: SavedSeatStore(fileURL: file))
+        h.playUntilTurn([host, guest])
+        h.advance(30_000)
+        var phone = host
+        for _ in 0..<2 {
+            phone.enteredBackground()
+            h.kill(.host)
+            h.advance(20_000)
+            phone = h.session(SavedSeatStore(fileURL: file))
+            phone.rejoin()
+            h.referee.run()
+            phone.boardReady()
+            h.referee.run()
+            XCTAssertEqual(phone.phase, .playing)
+        }
+        h.advance(10_000)
+        guest.resign()
+        h.referee.run()
+        let store = AppStore(fileURL: nil)
+        let record = try XCTUnwrap(phone.controller!.recordIfFinished(into: store, now: h.date))
+        XCTAssertEqual(record.durationSeconds, 80, "no move was made, so the log knows nothing")
+
+        // Opened again much later: the record stays as it is.
+        h.kill(.host)
+        h.advance(600_000)
+        let late = h.session(SavedSeatStore(fileURL: file))
+        late.rejoin()
+        h.referee.run()
+        late.controller?.recordIfFinished(into: store, now: h.date)
+        XCTAssertEqual(store.matches, [record])
+    }
+
+    /// It ended within the minute, whenever the player looks. Without the time of leaving, only the log counts.
+    func testAMatchLostWhileAwayEndsWithItsMinute() throws {
+        for (wasSeenLeaving, seconds) in [(true, 90), (false, 0)] {
+            let h = Harness()
+            let file = seatFile()
+            let (host, guest) = h.match(.rapid10, hostSeats: SavedSeatStore(fileURL: file))
+            h.playUntilTurn([host, guest])
+            h.advance(30_000)
+            let seat = try Data(contentsOf: file)
+            host.enteredBackground()
+            h.kill(.host)
+            // A crash leaves the file as it was.
+            if !wasSeenLeaving { try seat.write(to: file) }
+            h.advance(240_000)
+            let again = h.session(SavedSeatStore(fileURL: file))
+            again.rejoin()
+            h.referee.run()
+            XCTAssertEqual(again.phase, .finished)
+            let record = again.controller!.recordIfFinished(into: AppStore(fileURL: nil), now: h.date)
+            XCTAssertEqual(record?.durationSeconds, seconds)
+        }
+    }
+
+    func testARematchCountsFromItsOwnStart() throws {
+        let h = Harness()
+        let file = seatFile()
+        let (host, guest) = h.match(.rapid10, hostSeats: SavedSeatStore(fileURL: file))
+        h.advance(200_000)
+        host.resign()
+        h.referee.run()
+        host.offerRematch()
+        h.referee.run()
+        guest.offerRematch()
+        h.referee.run()
+        host.boardReady()
+        guest.boardReady()
+        h.referee.run()
+        h.advance(15_000)
+        host.enteredBackground()
+        h.kill(.host)
+        let again = h.session(SavedSeatStore(fileURL: file))
+        again.rejoin()
+        h.referee.run()
+        again.boardReady()
+        h.referee.run()
+        again.resign()
+        h.referee.run()
+        let record = again.controller!.recordIfFinished(into: AppStore(fileURL: nil), now: h.date)
+        XCTAssertEqual(record?.durationSeconds, 15)
+    }
+
+    /// A seat written before the start was kept still opens its match.
+    func testASeatWithoutAStart() throws {
+        let old = try JSONDecoder().decode(SavedSeat.self, from: Data(#"{"roomID":"r","token":"t","friendName":"Morgan"}"#.utf8))
+        XCTAssertNil(old.startedAt)
+        XCTAssertNil(old.startedGame)
+    }
+
     /// Once the result is in History, a new launch has nothing to open and Play is free.
     func testARecordedResultIsNotOpenedAgainByTheNextLaunch() {
         let h = Harness()

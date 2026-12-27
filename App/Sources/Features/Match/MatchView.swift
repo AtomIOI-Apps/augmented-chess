@@ -519,7 +519,8 @@ struct MatchView: View {
         .animation(.easeInOut(duration: 0.22), value: isTopDown)
         .animation(.easeOut(duration: 0.22), value: controller.pendingPromotion != nil)
         .animation(.easeOut(duration: 0.22), value: lingeringDraft != nil || controller.draftOnScreen != nil)
-        .confirmationDialog("Leave Match?", isPresented: $confirmClose, titleVisibility: .visible) {
+        // Not a confirmationDialog: iOS draws that as a bubble without its cancel button.
+        .alert("Leave Match?", isPresented: $confirmClose) {
             Button("Leave", role: .destructive) { exitMatch() }
             Button("Stay", role: .cancel) {}
         } message: {

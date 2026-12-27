@@ -14,6 +14,9 @@ public struct SavedSeat: Codable, Equatable, Sendable {
     var awaySince: Date?
     /// Its result is in History.
     var isRecorded: Bool?
+    /// When game number `startedGame` of this room began on this phone. A rematch has its own.
+    var startedAt: Date?
+    var startedGame: Int?
 
     /// When the minute is over by this phone's clock. For display only: the referee decides, and
     /// its minute starts a little later.
