@@ -170,7 +170,7 @@ final class CardBoardUITests: XCTestCase {
             waitForReply()
             shot("81-check-\(board)")
             tap("h2")
-            waitFor("matchToast", "label == \"This piece can't move: your King would be in check.\"", timeout: 2)
+            waitFor("matchToast", "label == \"Your King is in check. This piece can't help.\"", timeout: 2)
             shot("82-held-\(board)")
             app.terminate()
         }

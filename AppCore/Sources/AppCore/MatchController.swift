@@ -388,7 +388,9 @@ public final class MatchController {
         if let from = selectedSquare, let refusal = engine.refusal(state, after: first, from: from, to: square) {
             return input != nil && first == nil && refusal == .staysInCheck ? .firstStep : .move(refusal)
         }
-        return engine.isHeldByKing(state, after: first, square) ? .pieceHeld : nil
+        guard engine.isHeldByKing(state, after: first, square) else { return nil }
+        // A previewed first step has already answered the check.
+        return .pieceHeld(inCheck: first == nil && engine.isInCheck(state, state.sideToMove))
     }
 
     public func choosePromotion(_ kind: PieceKind) {

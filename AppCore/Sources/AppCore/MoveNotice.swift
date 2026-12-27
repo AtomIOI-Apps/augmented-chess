@@ -7,7 +7,7 @@ public struct MoveNotice: Equatable, Sendable {
         /// The first move of a two-step turn does not answer the check.
         case firstStep
         /// The tapped piece has moves, but none that keeps the King safe.
-        case pieceHeld
+        case pieceHeld(inCheck: Bool)
     }
 
     public let text: String
@@ -22,7 +22,8 @@ public struct MoveNotice: Equatable, Sendable {
         case .move(.kingIntoCheck): "Your King can't move into check."
         case .move(.castling): "You can't castle out of, through or into check."
         case .firstStep: "Your first move must protect your King."
-        case .pieceHeld: "This piece can't move: your King would be in check."
+        case .pieceHeld(inCheck: false): "This piece can't move: your King would be in check."
+        case .pieceHeld(inCheck: true): "Your King is in check. This piece can't help."
         }
     }
 }

@@ -80,9 +80,12 @@ final class MoveNoticeTests: XCTestCase {
 
     func testAPieceThatMayNotMoveAtAll() {
         let c = table(inCheck)
-        XCTAssertEqual(notice(c, "h2"), "This piece can't move: your King would be in check.")
+        XCTAssertEqual(notice(c, "h2"), "Your King is in check. This piece can't help.")
         XCTAssertNil(c.selectedSquare)
         XCTAssertTrue(c.moveHints.isEmpty)
+        // A pinned Knight, and no check yet.
+        let held = table("k3r3/8/8/8/8/8/4N3/4K3 w - - 0 1")
+        XCTAssertEqual(notice(held, "e2"), "This piece can't move: your King would be in check.")
         // The other piece is only blocked: no text, and not selected either.
         let start = table("4k3/8/8/8/8/p7/P7/4K3 w - - 0 1")
         XCTAssertNil(notice(start, "a2"))
@@ -124,7 +127,8 @@ final class MoveNoticeTests: XCTestCase {
 
     func testNoticesAreShort() {
         let reasons: [MoveNotice.Reason] = [
-            .move(.staysInCheck), .move(.exposesKing), .move(.kingIntoCheck), .move(.castling), .firstStep, .pieceHeld,
+            .move(.staysInCheck), .move(.exposesKing), .move(.kingIntoCheck), .move(.castling), .firstStep,
+            .pieceHeld(inCheck: false), .pieceHeld(inCheck: true),
         ]
         for reason in reasons { XCTAssertLessThanOrEqual(MoveNotice(reason, number: 1).text.count, 60) }
     }
@@ -154,7 +158,7 @@ final class MoveNoticeTests: XCTestCase {
         XCTAssertEqual(refused.lastStepEvents.last?.landedOn, .named("e3"))
         XCTAssertTrue(refused.hud(for: .white).kingCapturable)
         refused.tapSquare(.named("h2"))
-        XCTAssertNotNil(refused.moveNotice)
+        XCTAssertEqual(refused.moveNotice?.text, "Your King is in check. This piece can't help.")
 
         let draw = MatchController(setup: try XCTUnwrap(.uiTestCards("draw")), settings: GameSettings())
         tapMove(draw, "e1", "d2")

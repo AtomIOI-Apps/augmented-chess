@@ -86,7 +86,7 @@ public enum DemoData {
                 opponentName: row.opponent, opponentBotID: row.bot, playedWhite: i % 2 == 0,
                 result: row.result, ratingBefore: before, ratingAfter: after, turns: turns,
                 durationSeconds: i == 0 ? 402 : 240 + rng.next(480),
-                endReason: row.result == .draw ? .drawAgreed : (i % 9 == 5 ? .timeout : .kingCaptured),
+                endReason: row.result == .draw ? .drawAgreed : (i % 9 == 5 ? .timeout : .checkmate),
                 timeControl: row.mode == .duel ? .rapid10 : .blitz5,
                 playerAugments: mine, opponentAugments: theirs, stageTiers: tiers))
         }
