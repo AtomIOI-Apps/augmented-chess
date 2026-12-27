@@ -8,8 +8,8 @@ final class BotFairnessTests: XCTestCase {
     private let engine = ChessEngine()
 
     /// A match in which White's Shattered Board cracks at the end of the current turn.
-    private func beforeTheCrack(seed: UInt64) throws -> MatchState {
-        var s = try engine.newMatch(MatchConfig(seed: MatchSeed(seed), draft: .none))
+    private func beforeTheCrack(seed: UInt64, rules: RuleConfig) throws -> MatchState {
+        var s = try engine.newMatch(MatchConfig(seed: MatchSeed(seed), rules: rules, draft: .none))
         s[player: .white].augments = [OwnedAugment(id: ShatteredBoard.id, stage: 0)]
         s.updateAugment(ShatteredBoard.id, owner: .white) { $0.counters[ShatteredBoard.ticksKey] = 3 }
         return s
@@ -23,9 +23,17 @@ final class BotFairnessTests: XCTestCase {
     }
 
     func testTheSearchCracksOtherSquaresThanTheMatch() throws {
+        try assertTheSearchCracksOtherSquares(rules: RuleConfig())
+    }
+
+    func testTheSearchCracksOtherSquaresUnderStandardRules() throws {
+        try assertTheSearchCracksOtherSquares(rules: XCTUnwrap(RuleConfig.forRules(3)))
+    }
+
+    private func assertTheSearchCracksOtherSquares(rules: RuleConfig) throws {
         var differing = 0
         for seed in UInt64(1)...40 {
-            let s = try beforeTheCrack(seed: seed)
+            let s = try beforeTheCrack(seed: seed, rules: rules)
             let blind = BotPlayer.searchState(for: s)
             XCTAssertNotEqual(blind.config.seed, s.config.seed)
             XCTAssertEqual(blind, BotPlayer.searchState(for: s))
@@ -42,9 +50,17 @@ final class BotFairnessTests: XCTestCase {
     }
 
     func testTheSameSeedStillGivesTheSameBotMatch() throws {
+        try assertTheSameSeedGivesTheSameMatch(rules: RuleConfig())
+    }
+
+    func testTheSameSeedGivesTheSameBotMatchUnderStandardRules() throws {
+        try assertTheSameSeedGivesTheSameMatch(rules: XCTUnwrap(RuleConfig.forRules(3)))
+    }
+
+    private func assertTheSameSeedGivesTheSameMatch(rules: RuleConfig) throws {
         let bot = BotPlayer(strength: 3, engine: engine)
         func play() throws -> [LogEntry] {
-            var rules = RuleConfig()
+            var rules = rules
             rules.maxPlies = 30
             var s = try engine.newMatch(MatchConfig(seed: MatchSeed(7), rules: rules, draft: .none))
             s[player: .white].augments = [OwnedAugment(id: ShatteredBoard.id, stage: 0)]

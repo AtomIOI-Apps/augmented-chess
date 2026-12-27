@@ -115,7 +115,6 @@ extension ChessEngine {
         let classic = !standard && usesClassicCastling(s.rules)
         let enemy = color.opponent
         if classic, isSquareAttacked(sq, by: enemy, in: s) { return }
-        if standard, isInCheck(s, color) { return }
         let options: [(CastlingRights, Int, [Int], Int, Int, MoveFlag)] = [
             // right, rookFile, files that must be empty, kingPassFile, kingDestFile, flag
             (.kingside(color), 7, [5, 6], 5, 6, .castleKingside),
@@ -137,7 +136,8 @@ extension ChessEngine {
                 if isSquareAttacked(pass, by: enemy, in: s) || isSquareAttacked(dest, by: enemy, in: s) { continue }
             }
             if standard {
-                let safe = [passFile, destFile].allSatisfy { kingIsSafe(color, movedTo: Square(file: $0, rank: home)!, in: s) }
+                // Start, passed and landing square. The start is tested here, where castling is possible.
+                let safe = [sq.file, passFile, destFile].allSatisfy { kingIsSafe(color, movedTo: Square(file: $0, rank: home)!, in: s) }
                 guard safe else { continue }
             }
             moves.append(Move(from: sq, to: Square(file: destFile, rank: home)!, flag: flag, motion: .step))
@@ -239,7 +239,7 @@ extension ChessEngine {
         if s.rules.isStandard {
             // No move lands on a King, whatever `kingCaptureAllowed` says, and the whole turn counts.
             var out: [Move] = []
-            for m in candidateMoves(s, for: color) where resultIfLegal(.move(m), by: color, in: s) != nil {
+            for m in candidateMoves(s, for: color) where isLegalTurn(.move(m), by: color, in: s) {
                 out.append(m)
                 if out.count >= limit { break }
             }

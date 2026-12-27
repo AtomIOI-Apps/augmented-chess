@@ -92,7 +92,7 @@ extension ChessEngine {
         guard s.position.enPassant != nil else { return false }
         let color = s.sideToMove
         return candidateMoves(s, for: color).contains {
-            $0.flag == .enPassant && resultIfLegal(.move($0), by: color, in: s) != nil
+            $0.flag == .enPassant && isLegalTurn(.move($0), by: color, in: s)
         }
     }
 }

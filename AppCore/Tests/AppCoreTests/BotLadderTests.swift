@@ -138,10 +138,10 @@ final class BotLadderTests: XCTestCase {
 
     /// One seeded match; `a` has White on odd seeds.
     private static func play(_ a: BotPlayer, _ b: BotPlayer, seed: UInt64, drafts: Bool, maxPlies: Int,
-                             blunders: Bool) throws -> Score {
+                             blunders: Bool, rules: Int) throws -> Score {
         let engine = a.engine
         let white = seed % 2 == 1
-        var config = makeConfig(makeSetup(style: .silverRush), drafts: drafts, maxPlies: maxPlies)
+        var config = makeConfig(makeSetup(style: .silverRush), drafts: drafts, maxPlies: maxPlies, rules: rules)
         config.seed = MatchSeed(seed)
         var state = try engine.newMatch(config)
         var score = Score()
@@ -168,11 +168,11 @@ final class BotLadderTests: XCTestCase {
     }
 
     static func match(_ a: BotPlayer, _ b: BotPlayer, seeds: ClosedRange<UInt64>, drafts: Bool,
-                              maxPlies: Int, blunders: Bool = false) async throws -> Score {
+                              maxPlies: Int, blunders: Bool = false, rules: Int = 2) async throws -> Score {
         try await withThrowingTaskGroup(of: Score.self) { group in
             for seed in seeds {
                 group.addTask {
-                    try play(a, b, seed: seed, drafts: drafts, maxPlies: maxPlies, blunders: blunders)
+                    try play(a, b, seed: seed, drafts: drafts, maxPlies: maxPlies, blunders: blunders, rules: rules)
                 }
             }
             return try await group.reduce(Score(), +)
@@ -208,25 +208,27 @@ final class BotLadderTests: XCTestCase {
     }
 
     /// The long calibration run. BOT_LADDER is the number of games per pair, BOT_LADDER_OUT the file
-    /// that gets one line per pair as it ends.
+    /// that gets one line per pair as it ends. BOT_LADDER_RULES=3 plays by the standard rules, and
+    /// BOT_LADDER_CARDS=1 leaves out the matches without cards.
     func testLadder() async throws {
         let env = ProcessInfo.processInfo.environment
         guard let games = env["BOT_LADDER"].flatMap(UInt64.init), games > 0 else {
             throw XCTSkip("set BOT_LADDER=200 to measure")
         }
         let first = env["BOT_LADDER_SEED"].flatMap(UInt64.init) ?? 1
+        let rules = env["BOT_LADDER_RULES"].flatMap(Int.init) ?? 2
         let engine = ChessEngine()
         let ladder = ["pip", "nell", "otto", "theo"].compactMap(BotRoster.bot(id:))
-        for drafts in [true, false] {
+        for drafts in env["BOT_LADDER_CARDS"] == "1" ? [true] : [true, false] {
             for (low, high) in zip(ladder, ladder.dropFirst()) {
                 let seeds = first...(first + games - 1)
                 let s = try await Self.match(BotPlayer(profile: high, engine: engine), BotPlayer(profile: low, engine: engine),
-                                             seeds: seeds, drafts: drafts, maxPlies: 400, blunders: true)
+                                             seeds: seeds, drafts: drafts, maxPlies: 400, blunders: true, rules: rules)
                 func rate(_ counts: [Int]) -> String {
                     zip(counts, s.turns).map { String(format: "%.0f%%", 100 * Double($0) / Double(max(1, $1))) }
                         .joined(separator: "/")
                 }
-                let line = "\(high.name) v \(low.name) \(drafts ? "cards" : "plain") seeds \(seeds): "
+                let line = "\(high.name) v \(low.name) \(drafts ? "cards" : "plain") rules \(rules) seeds \(seeds): "
                     + "+\(s.wins) =\(s.draws) -\(s.losses) score \(String(format: "%.1f", s.percent))% "
                     + "plies \(s.plies / s.games) loose piece left \(rate(s.hung)) capture missed \(rate(s.missed))\n"
                 print(line, terminator: "")

@@ -7,6 +7,9 @@ public struct BotPlayer: Sendable {
     public let strength: Int
     public let skill: BotSkill
     public let engine: ChessEngine
+    /// Tests only: under standard endings, list legal actions and have the engine check each one again.
+    /// Slower, with the same choices.
+    var searchesThePlainWay = false
 
     public init(strength: Int, skill: BotSkill = BotSkill(), engine: ChessEngine = ChessEngine()) {
         self.strength = min(5, max(1, strength))
@@ -188,13 +191,15 @@ public struct BotPlayer: Sendable {
             .sorted { ($0.priority, $1.index) > ($1.priority, $0.index) }
             .prefix(Self.multiMoveCandidates)
             .map { Action.multiMove(extras[$0.index]) }
-        // Only Sixfold Check lets a turn that cannot capture the King win outright.
-        let winners = state.owned(SixfoldCheck.id, by: color) == nil ? [] : extras.map { Action.multiMove($0) }
+        // Without standard endings only Sixfold Check lets a turn that cannot capture the King win
+        // outright. With them any turn can be mate.
+        let multiMovesCanWin = state.rules.isStandard || state.owned(SixfoldCheck.id, by: color) != nil
+        let winners = multiMovesCanWin ? extras.map { Action.multiMove($0) } : []
 
-        // Immediate winning action (King capture or Sixfold Check win).
+        // Immediate winning action (King capture, checkmate or Sixfold Check win).
         var missedWins = Set<Action>()
         for action in actions + winners {
-            if let next = try? engine.applying(action, by: color, elapsedMs: 0, to: state),
+            if let next = result(of: action, by: color, in: state),
                let outcome = next.outcome, outcome.winner == color {
                 if overlooksWin {
                     missedWins.insert(action)
@@ -212,7 +217,8 @@ public struct BotPlayer: Sendable {
 
         if skill.aimlessMove > 0, rng.nextInt(bound: 100) < skill.aimlessMove {
             let safe = Self.withoutSwaps(actions).filter { action in
-                (try? engine.applying(action, by: color, elapsedMs: 0, to: state))
+                // Every legal action keeps the King safe with standard endings.
+                state.rules.isStandard || (try? engine.applying(action, by: color, elapsedMs: 0, to: state))
                     .map { !engine.isInCheck($0, color) } ?? false
             }
             if !safe.isEmpty { return safe[rng.nextInt(bound: safe.count)] }
@@ -234,7 +240,7 @@ public struct BotPlayer: Sendable {
             let swaps = actions.filter(Self.isSwap)
             candidates += swaps.enumerated()
                 .map { item -> (index: Int, value: Int) in
-                    let next = try? engine.applying(item.element, by: color, elapsedMs: 0, to: state)
+                    let next = result(of: item.element, by: color, in: state)
                     return (item.offset, next.map { evaluate($0, perspective: color) } ?? Int.min)
                 }
                 .sorted { ($0.value, $1.index) > ($1.value, $0.index) }
@@ -253,14 +259,14 @@ public struct BotPlayer: Sendable {
 
         /// Search value of `action`, before noise.
         func search(_ action: Action) -> Int? {
-            guard let next = try? engine.applying(action, by: color, elapsedMs: 0, to: state) else { return nil }
+            guard let next = result(of: action, by: color, in: state) else { return nil }
             guard searchDepth == 1 else {
                 return -minimax(next, perspective: color.opponent, depth: searchDepth - 1,
                                 alpha: -900_000, beta: 900_000, replyLimit: strength >= 5 ? 28 : 20)
             }
             var score = evaluate(next, perspective: color)
             // Strength 2 checks if our king is left immediately capturable.
-            if strength == 2, next.kingCaptureBanTurns == 0, engine.isInCheck(next, color) {
+            if strength == 2, !next.rules.isStandard, next.kingCaptureBanTurns == 0, engine.isInCheck(next, color) {
                 score -= 14_000
             }
             return score
@@ -298,6 +304,26 @@ public struct BotPlayer: Sendable {
         return bestMulti ?? bestAction
     }
 
+    /// The match after `action`, or nil if the action turns out to be illegal.
+    /// - testingRepetition: false may leave out the draw by repetition, for the ends of the search.
+    private func result(
+        of action: Action, by color: PlayerColor, in state: MatchState, testingRepetition: Bool = true
+    ) -> MatchState? {
+        guard state.rules.isStandard, !searchesThePlainWay else {
+            return try? engine.applying(action, by: color, elapsedMs: 0, to: state)
+        }
+        return engine.resultOfCandidate(action, by: color, in: state, testingRepetition: testingRepetition)
+    }
+
+    /// What `color` can play, without optional multi-step turns. With standard endings some of it may
+    /// turn out to be illegal: `result` tells.
+    private func searchActions(_ state: MatchState, for color: PlayerColor) -> [Action] {
+        guard state.rules.isStandard, !searchesThePlainWay else {
+            return engine.legalActions(state, for: color, includingOptionalMultiMoves: false)
+        }
+        return engine.candidateActions(state, for: color)
+    }
+
     private func minimax(
         _ state: MatchState,
         perspective: PlayerColor,
@@ -319,36 +345,36 @@ public struct BotPlayer: Sendable {
             return quiescence(state, perspective: perspective)
         }
 
-        // Swaps are only weighed at the root.
-        let actions = orderActions(
-            Self.withoutSwaps(engine.legalActions(state, for: perspective, includingOptionalMultiMoves: false)),
-            in: state, for: perspective)
-        guard !actions.isEmpty else { return evaluate(state, perspective: perspective) }
-
+        let actions = searchActions(state, for: perspective)
         var alpha = initialAlpha
-        for action in actions.prefix(replyLimit) {
-            guard let next = try? engine.applying(action, by: perspective, elapsedMs: 0, to: state) else { continue }
-            let score = -minimax(next, perspective: perspective.opponent, depth: depth - 1,
-                                 alpha: -beta, beta: -alpha, replyLimit: replyLimit)
-            if score > alpha { alpha = score }
-            if alpha >= beta { break }
+        var searched = 0
+        // Swaps are only weighed at the root, unless there is nothing else to do. With standard endings
+        // that shows only after the other actions have been judged.
+        for group in [actions.filter { !Self.isSwap($0) }, actions.filter(Self.isSwap)] where searched == 0 {
+            for action in orderActions(group, in: state, for: perspective) {
+                guard let next = result(of: action, by: perspective, in: state) else { continue }
+                searched += 1
+                let score = -minimax(next, perspective: perspective.opponent, depth: depth - 1,
+                                     alpha: -beta, beta: -alpha, replyLimit: replyLimit)
+                if score > alpha { alpha = score }
+                if alpha >= beta || searched == replyLimit { break }
+            }
         }
-        return alpha
+        // The engine ends a match without a legal action, so this is a precaution.
+        return searched == 0 ? evaluate(state, perspective: perspective) : alpha
     }
 
-    /// One-step capture/king-capture check at leaf nodes so stronger bots don't blunder pieces.
+    /// One-step capture (or King capture, or mate) check at leaf nodes so stronger bots don't blunder pieces.
     private func quiescence(_ state: MatchState, perspective: PlayerColor) -> Int {
         let standPat = evaluate(state, perspective: perspective)
         guard strength >= 4, state.phase == .play else { return standPat }
 
-        let actions = engine.legalActions(state, for: perspective, includingOptionalMultiMoves: false)
         var best = standPat
         var checked = 0
-        for action in actions {
-            guard isTactical(action, in: state) else { continue }
+        for action in searchActions(state, for: perspective) where isTactical(action, in: state) {
+            if checked == 10 { break }
+            guard let next = result(of: action, by: perspective, in: state, testingRepetition: false) else { continue }
             checked += 1
-            if checked > 10 { break }
-            guard let next = try? engine.applying(action, by: perspective, elapsedMs: 0, to: state) else { continue }
             let score = evaluate(next, perspective: perspective)
             if score > best { best = score }
         }
@@ -462,8 +488,13 @@ public struct BotPlayer: Sendable {
             score += color == perspective ? souls : -souls
         }
 
-        // King Capture threat awareness (when anti-frustration ban is not active).
-        if state.kingCaptureBanTurns == 0 {
+        if state.rules.isStandard {
+            // A small value for giving check. Mates and draws are decided matches, scored above.
+            if engine.isInCheck(state, state.sideToMove) {
+                score += (state.sideToMove == perspective ? -75 : 75)
+            }
+        } else if state.kingCaptureBanTurns == 0 {
+            // King Capture threat awareness (when anti-frustration ban is not active).
             let side = state.sideToMove
             let other = side.opponent
             if engine.isInCheck(state, other) {

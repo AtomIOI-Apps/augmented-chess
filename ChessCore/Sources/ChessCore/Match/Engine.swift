@@ -105,6 +105,7 @@ public struct ChessEngine: Sendable {
         case .draft: return !legalActions(s, for: color).isEmpty
         case .play:
             guard color == s.sideToMove else { return false }
+            if s.rules.isStandard { return hasLegalTurn(s, for: color) }
             if !legalMoves(s, for: color, limit: 1).isEmpty { return true }
             return !abilityActions(s, color).isEmpty
         }
@@ -132,12 +133,15 @@ public struct ChessEngine: Sendable {
     }
 
     func abilityActions(_ s: MatchState, _ c: PlayerColor) -> [AbilityActivation] {
+        let all = candidateAbilities(s, c)
+        return s.rules.isStandard ? all.filter { isLegalTurn(.ability($0), by: c, in: s) } : all
+    }
+
+    /// The abilities the cards offer. With standard endings the whole turn still has to be judged.
+    func candidateAbilities(_ s: MatchState, _ c: PlayerColor) -> [AbilityActivation] {
         s[player: c].augments.flatMap { owned -> [AbilityActivation] in
             guard let b = catalog.behavior(owned.id) else { return [] }
-            return b.abilities(owner: c, state: s, engine: self).filter {
-                $0.source == owned.id
-                    && (!s.rules.isStandard || resultIfLegal(.ability($0), by: c, in: s) != nil)
-            }
+            return b.abilities(owner: c, state: s, engine: self).filter { $0.source == owned.id }
         }
     }
 
@@ -157,7 +161,11 @@ public struct ChessEngine: Sendable {
         }
     }
 
-    func enumerateMultiMoves(_ g: MultiMoveGrant, state: MatchState, color: PlayerColor, limit: Int = .max) -> [[Move]] {
+    /// - judgingLastStep: false leaves out the last test of standard endings, whether the whole turn
+    ///   keeps the own King safe. For searches, which try only a few of the turns.
+    func enumerateMultiMoves(
+        _ g: MultiMoveGrant, state: MatchState, color: PlayerColor, limit: Int = .max, judgingLastStep: Bool = true
+    ) -> [[Move]] {
         var out: [[Move]] = []
         func rec(_ s: MatchState, _ step: Int, _ used: [PieceID], _ prefix: [Move]) {
             if step == g.steps {
@@ -166,7 +174,9 @@ public struct ChessEngine: Sendable {
             }
             for (m, id) in stepMoves(g, s, step: step, used: used, color: color) {
                 if out.count >= limit { return }
-                if state.rules.isStandard, !isLegalStep(m, after: prefix, of: g, from: state, color: color) { continue }
+                if state.rules.isStandard, judgingLastStep || step < g.steps - 1,
+                    !isLegalStep(m, after: prefix, of: g, from: state, color: color)
+                { continue }
                 // Nothing follows the last step, so there is no position to work out.
                 if step == g.steps - 1 {
                     out.append(prefix + [m])
@@ -214,7 +224,7 @@ public struct ChessEngine: Sendable {
             }
             if blocked { return false }
             if s.rules.isStandard {
-                return candidateMoves(s, for: color).contains(m) && resultIfLegal(action, by: color, in: s) != nil
+                return candidateMoves(s, for: color).contains(m) && isLegalTurn(action, by: color, in: s)
             }
             return legalMoves(s, for: color).contains(m)
         case .multiMove(let mm):
@@ -317,11 +327,14 @@ public struct ChessEngine: Sendable {
     /// Everything a turn does to the position, up to the change of sides. No log, no test for the end
     /// of the match and no draft, and the clock only gets an increment that is passed in, so it can
     /// also be used to try an action out. Returns false if the turn goes on.
+    /// - counting: keep the fifty-move counter and the position history of standard endings right.
+    ///   Not needed to find out whether a turn is legal.
     @discardableResult
     func resolveTurn(
-        _ action: Action, mover: PlayerColor, incrementMs: Int? = nil, state s: inout MatchState
+        _ action: Action, mover: PlayerColor, incrementMs: Int? = nil, counting: Bool = true,
+        state s: inout MatchState
     ) -> Bool {
-        let before = s.rules.isStandard ? (position: s.position, tiles: s.tiles) : nil
+        let before = counting && s.rules.isStandard ? (position: s.position, tiles: s.tiles) : nil
         s.effects = nil
         let endsTurn = resolveAction(action, mover: mover, state: &s)
         if s.isOver { return endsTurn }

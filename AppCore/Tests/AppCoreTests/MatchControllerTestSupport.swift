@@ -49,8 +49,8 @@ func makeSetup(mode: GameMode = .casual, bot: BotProfile? = testBot,
 }
 
 func makeConfig(_ setup: MatchSetup, fen: String? = nil, drafts: Bool = false,
-                        maxPlies: Int? = nil) -> MatchConfig {
-    var rules = RuleConfig()
+                        maxPlies: Int? = nil, rules number: Int = 2) -> MatchConfig {
+    var rules = RuleConfig.forRules(number)!
     rules.maxPlies = maxPlies
     return MatchConfig(seed: MatchSeed(setup.seed ?? 1), rules: rules, clock: setup.timeControl.clock,
                        draft: drafts ? setup.draftStyle.draftConfig : .none, startFEN: fen, augmentPool: nil)

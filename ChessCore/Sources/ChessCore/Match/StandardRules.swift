@@ -8,20 +8,88 @@ extension ChessEngine {
     /// `color`'s King safe, else nil. `action` must be one the pieces and cards allow. The clock, the
     /// log, the end of the match and a draft that follows are not part of the result.
     public func resultIfLegal(_ action: Action, by color: PlayerColor, in s: MatchState) -> MatchState? {
+        resultIfLegal(action, by: color, in: s, counting: true)
+    }
+
+    private func resultIfLegal(
+        _ action: Action, by color: PlayerColor, in s: MatchState, counting: Bool
+    ) -> MatchState? {
         guard case .play = s.phase, !action.isDraftAction else { return nil }
         var after = s
-        resolveTurn(action, mover: color, state: &after)
+        resolveTurn(action, mover: color, counting: counting, state: &after)
         if !after.isOver, isInCheck(after, color) { return nil }
         return after
     }
 
+    /// `resultIfLegal(...) != nil`, without the work that only the result needs.
+    func isLegalTurn(_ action: Action, by color: PlayerColor, in s: MatchState) -> Bool {
+        resultIfLegal(action, by: color, in: s, counting: false) != nil
+    }
+
     /// Every move that is legal if the turn turns out well for the own King. None lands on a King.
     func candidateMoves(_ s: MatchState, for color: PlayerColor) -> [Move] {
-        pseudoMoves(s, for: color).filter { m in
-            if capturesKing(m, in: s) { return false }
-            return m.flag != .quickCastle || s.rules.quickCastlingIgnoresCheck
-                || !quickCastleCrossesAttack(m, color: color, in: s)
+        pseudoMoves(s, for: color).filter { isCandidate($0, for: color, in: s) }
+    }
+
+    private func isCandidate(_ m: Move, for color: PlayerColor, in s: MatchState) -> Bool {
+        if capturesKing(m, in: s) { return false }
+        return m.flag != .quickCastle || s.rules.quickCastlingIgnoresCheck
+            || !quickCastleCrossesAttack(m, color: color, in: s)
+    }
+
+    /// Is there any legal single move or ability? Goes piece by piece and stops at the first one,
+    /// the King last. A legal multi-step turn always means there is a legal single move.
+    func hasLegalTurn(_ s: MatchState, for color: PlayerColor) -> Bool {
+        func canMove(_ square: Square) -> Bool {
+            pseudoMoves(s, from: square).contains {
+                isCandidate($0, for: color, in: s) && isLegalTurn(.move($0), by: color, in: s)
+            }
         }
+        var king: Square?
+        for i in 0..<64 {
+            guard let piece = s.position.board[i], piece.color == color else { continue }
+            let square = Square(index: i)
+            if piece.kind == .king { king = square } else if canMove(square) { return true }
+        }
+        if let king, canMove(king) { return true }
+        return candidateAbilities(s, color).contains { isLegalTurn(.ability($0), by: color, in: s) }
+    }
+
+    // MARK: Search
+
+    /// For searches with standard endings: `legalActions` without the optional multi-step turns, but
+    /// also with actions that turn out to leave the own King attacked, in the same order. A search
+    /// that looks at the best few saves judging the rest. Judge each one with `resultOfCandidate`.
+    public func candidateActions(_ s: MatchState, for color: PlayerColor) -> [Action] {
+        guard s.rules.isStandard, case .play = s.phase, color == s.sideToMove else {
+            return legalActions(s, for: color, includingOptionalMultiMoves: false)
+        }
+        var out: [Action] = []
+        for g in multiMoveGrants(s, color) where g.mandatory {
+            // One legal sequence is enough to rule out single moves.
+            guard !enumerateMultiMoves(g, state: s, color: color, limit: 1).isEmpty else { continue }
+            out += enumerateMultiMoves(g, state: s, color: color, judgingLastStep: false)
+                .map { .multiMove(MultiMove(source: g.source, steps: $0)) }
+        }
+        if out.isEmpty { out = candidateMoves(s, for: color).map { .move($0) } }
+        return out + candidateAbilities(s, color).map { .ability($0) }
+    }
+
+    /// The match after an action from `candidateActions` or `legalActions`, or nil if the action is
+    /// not legal. As `applying` under standard endings, but it trusts the list instead of making it
+    /// again, writes no log and leaves the clocks alone. For searches only.
+    /// - testingRepetition: false leaves out the draw by repetition and the position history.
+    public func resultOfCandidate(
+        _ action: Action, by color: PlayerColor, in s: MatchState, testingRepetition: Bool = true
+    ) -> MatchState? {
+        guard var after = resultIfLegal(action, by: color, in: s) else { return nil }
+        if after.isOver { return after }
+        if after.sideToMove == color {
+            checkStuck(&after)
+        } else {
+            settleStandard(mover: color, testingRepetition: testingRepetition, state: &after)
+        }
+        return after
     }
 
     /// May `m` follow `prefix` in a turn of grant `g` that began in `start`? The first step must be a
@@ -32,7 +100,7 @@ extension ChessEngine {
     ) -> Bool {
         let turn: Action = prefix.isEmpty && g.steps > 1
             ? .move(m) : .multiMove(MultiMove(source: g.source, steps: prefix + [m]))
-        return resultIfLegal(turn, by: color, in: start) != nil
+        return isLegalTurn(turn, by: color, in: start)
     }
 
     // MARK: Check
@@ -118,7 +186,7 @@ extension ChessEngine {
 
     /// What a finished turn means for the match, in this order: mate and stalemate, counted checks,
     /// the automatic draws, then the draft.
-    func settleStandard(mover: PlayerColor, state s: inout MatchState) {
+    func settleStandard(mover: PlayerColor, testingRepetition: Bool = true, state s: inout MatchState) {
         checkStuck(&s)
         if s.isOver { return }
         for owner in [mover, mover.opponent] {
@@ -128,7 +196,7 @@ extension ChessEngine {
             }
         }
         // The position is added after the checks are counted, because the count is part of it.
-        let occurrences = countPosition(&s)
+        let occurrences = testingRepetition ? countPosition(&s) : 0
         if isInsufficientMaterial(s) {
             s.finish(winner: nil, reason: .insufficientMaterial)
         } else if occurrences >= 3 {
