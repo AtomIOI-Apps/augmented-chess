@@ -108,7 +108,10 @@ extension ChessEngine {
         }
     }
 
-    func castlingMoves(king sq: Square, color: PlayerColor, state s: MatchState, into moves: inout [Move]) {
+    /// - testingSafety: false leaves out the test of the King's squares under standard endings.
+    func castlingMoves(
+        king sq: Square, color: PlayerColor, state s: MatchState, testingSafety: Bool = true, into moves: inout [Move]
+    ) {
         let home = color.homeRank
         guard sq == Square(file: 4, rank: home) else { return }
         let standard = s.rules.isStandard
@@ -135,7 +138,7 @@ extension ChessEngine {
                 let dest = Square(file: destFile, rank: home)!
                 if isSquareAttacked(pass, by: enemy, in: s) || isSquareAttacked(dest, by: enemy, in: s) { continue }
             }
-            if standard {
+            if standard, testingSafety {
                 // Start, passed and landing square. The start is tested here, where castling is possible.
                 let safe = [sq.file, passFile, destFile].allSatisfy { kingIsSafe(color, movedTo: Square(file: $0, rank: home)!, in: s) }
                 guard safe else { continue }

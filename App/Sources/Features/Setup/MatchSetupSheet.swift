@@ -36,7 +36,7 @@ struct MatchSetupSheet: View {
     }
 }
 
-/// Small frosted chip: "Time Control: 5+3 Blitz • King Capture".
+/// Small frosted chip: "Time Control: 5+3 Blitz • Checkmate wins".
 struct InfoChip: View {
     let systemImage: String
     let text: String

@@ -38,8 +38,21 @@ public enum MatchResult: String, Codable, Sendable {
     }
 }
 
-public enum EndReason: String, Codable, Sendable {
+public enum EndReason: String, Codable, Sendable, CaseIterable {
+    /// `kingCaptured` is for matches under rules 1 and 2, in old records and unfinished matches.
     case kingCaptured, sixfoldCheck, timeout, resignation, drawAgreed, stalemate, moveLimit
+    case checkmate, repetition, fiftyMoves, insufficientMaterial, timeoutDraw
+
+    /// The value saved for apps that know only the first seven: an unknown one makes them drop the
+    /// whole history.
+    var savedForOlderApps: EndReason {
+        switch self {
+        case .checkmate: .kingCaptured
+        case .repetition, .fiftyMoves, .insufficientMaterial, .timeoutDraw: .drawAgreed
+        case .kingCaptured, .sixfoldCheck, .timeout, .resignation, .drawAgreed, .stalemate, .moveLimit: self
+        }
+    }
+
     public var chip: String {
         switch self {
         case .kingCaptured: "KING CAPTURED"
@@ -49,6 +62,11 @@ public enum EndReason: String, Codable, Sendable {
         case .drawAgreed: "DRAW AGREED"
         case .stalemate: "STALEMATE"
         case .moveLimit: "MOVE LIMIT"
+        case .checkmate: "CHECKMATE"
+        case .repetition: "DRAW BY REPETITION"
+        case .fiftyMoves: "50-MOVE RULE"
+        case .insufficientMaterial: "NOT ENOUGH PIECES"
+        case .timeoutDraw: "OUT OF TIME, DRAW"
         }
     }
 }
@@ -285,13 +303,13 @@ public struct MatchSetup: Identifiable, Hashable, Sendable {
     }
 
     /// Ranked UI-test match two moves from a win (`-uiTestMate`), used by `BigMomentsUITests`:
-    /// Qh5xf7 gives check, Black answers a7-a6, Qf7xe8 takes the king.
+    /// Qh5xf7 gives check, Ke8-d8 is the only answer, Qf7xf8 is mate.
     public static var uiTestMate: MatchSetup {
         var setup = uiTest
         setup.mode = .ranked
         setup.timeControl = .ranked
-        setup.scenario = MatchScenario(startFEN: "r1b1kb1r/pp1p1ppp/1qp2n2/4p2Q/2B1P3/2N5/PPPP1PPP/R1B1K1NR w KQkq - 4 5",
-                                       replies: ["a7a6"])
+        setup.scenario = MatchScenario(startFEN: "r1b1kbnr/pppp1ppp/1qn5/4p2Q/2B1P3/8/PPPP1PPP/RNB1K1NR w KQkq - 4 4",
+                                       replies: ["e8d8"])
         return setup
     }
 
@@ -408,6 +426,14 @@ public struct MatchSetup: Identifiable, Hashable, Sendable {
                               ScenarioCard(id: ShatteredBoard.id, owner: .black, counters: [ShatteredBoard.crackKey: 1, ShatteredBoard.ticksKey: 4])]
             scenario.shields = [.named("a1"), .named("c1")]
             scenario.brokenShields = [.named("h1")]
+        case "refused":
+            // Plain chess: the Rook is pinned to the e-file; after Re2-e3 Black takes it with check.
+            setup.augmentsEnabled = false
+            scenario = MatchScenario(startFEN: "4r2k/7p/8/8/8/8/4R2P/4K1N1 w - - 0 1", replies: ["e8e3"])
+        case "draw":
+            // Plain chess: Ke1xd2 leaves two bare Kings.
+            setup.augmentsEnabled = false
+            scenario = MatchScenario(startFEN: "7k/8/8/8/8/8/3p4/4K3 w - - 0 1", replies: [])
         case "hud":
             scenario.cards = [double, swap, ScenarioCard(id: TwinStep.id, uses: 1)]
         default: return nil
@@ -484,6 +510,61 @@ public struct MatchRecord: Codable, Identifiable, Hashable, Sendable {
 
     /// The rating change a match row shows: none while Ranked is off.
     public var rowRatingDelta: Int? { GameMode.rankedEnabled ? ratingDelta : nil }
+}
+
+extension MatchRecord {
+    private enum CodingKeys: String, CodingKey {
+        case id, date, mode, opponentName, opponentBotID, playedWhite, result, ratingBefore, ratingAfter, turns
+        case durationSeconds, endReason, timeControl, playerAugments, opponentAugments, stageTiers, online
+        /// The end reason where `endReason` holds a stand-in for older apps.
+        case exactEndReason
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        // Reasons are read as text: one this app does not know must not cost the whole history.
+        let exact = try c.decodeIfPresent(String.self, forKey: .exactEndReason).flatMap(EndReason.init(rawValue:))
+        let saved = EndReason(rawValue: try c.decode(String.self, forKey: .endReason))
+        self.init(
+            id: try c.decode(UUID.self, forKey: .id), date: try c.decode(Date.self, forKey: .date),
+            mode: try c.decode(GameMode.self, forKey: .mode),
+            opponentName: try c.decode(String.self, forKey: .opponentName),
+            opponentBotID: try c.decodeIfPresent(String.self, forKey: .opponentBotID),
+            playedWhite: try c.decode(Bool.self, forKey: .playedWhite),
+            result: try c.decode(MatchResult.self, forKey: .result),
+            ratingBefore: try c.decodeIfPresent(Int.self, forKey: .ratingBefore),
+            ratingAfter: try c.decodeIfPresent(Int.self, forKey: .ratingAfter),
+            turns: try c.decode(Int.self, forKey: .turns),
+            durationSeconds: try c.decode(Int.self, forKey: .durationSeconds), endReason: exact ?? saved ?? .moveLimit,
+            timeControl: try c.decode(TimeControl.self, forKey: .timeControl),
+            playerAugments: try c.decode([String].self, forKey: .playerAugments),
+            opponentAugments: try c.decode([String].self, forKey: .opponentAugments),
+            stageTiers: try c.decode([AugmentTier].self, forKey: .stageTiers),
+            online: try c.decodeIfPresent(Bool.self, forKey: .online))
+    }
+
+    public func encode(to encoder: any Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(id, forKey: .id)
+        try c.encode(date, forKey: .date)
+        try c.encode(mode, forKey: .mode)
+        try c.encode(opponentName, forKey: .opponentName)
+        try c.encodeIfPresent(opponentBotID, forKey: .opponentBotID)
+        try c.encode(playedWhite, forKey: .playedWhite)
+        try c.encode(result, forKey: .result)
+        try c.encodeIfPresent(ratingBefore, forKey: .ratingBefore)
+        try c.encodeIfPresent(ratingAfter, forKey: .ratingAfter)
+        try c.encode(turns, forKey: .turns)
+        try c.encode(durationSeconds, forKey: .durationSeconds)
+        let saved = endReason.savedForOlderApps
+        try c.encode(saved, forKey: .endReason)
+        if saved != endReason { try c.encode(endReason.rawValue, forKey: .exactEndReason) }
+        try c.encode(timeControl, forKey: .timeControl)
+        try c.encode(playerAugments, forKey: .playerAugments)
+        try c.encode(opponentAugments, forKey: .opponentAugments)
+        try c.encode(stageTiers, forKey: .stageTiers)
+        try c.encodeIfPresent(online, forKey: .online)
+    }
 }
 
 public enum BoardView: String, Codable, Sendable, CaseIterable {

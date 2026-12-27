@@ -364,7 +364,7 @@ struct RankedHeroCard: View {
                     .padding(.top, 2)
                 }
             }
-            Text("\(TimeControl.ranked.longLabel) · 3 augment drafts · King Capture")
+            Text("\(TimeControl.ranked.longLabel) · 3 augment drafts · Checkmate wins")
                 .font(.footnote)
                 .foregroundStyle(Palette.ink2)
         }

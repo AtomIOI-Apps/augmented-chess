@@ -155,6 +155,38 @@ final class CardBoardUITests: XCTestCase {
         shot("62-capture-3d-after")
     }
 
+    // MARK: Standard rules
+
+    /// A pinned Rook, then a check, on both boards.
+    func testRefusedMovesAndCheck() {
+        for flat in [false, true] {
+            let board = flat ? "2d" : "3d"
+            open("refused")
+            if flat { switchBoard() }
+            tap("e2", "d2")
+            waitFor("matchToast", "label == 'That would leave your King in check.'", timeout: 2)
+            shot("80-refused-\(board)")
+            tap("e2", "e3")
+            waitForReply()
+            shot("81-check-\(board)")
+            tap("h2")
+            waitFor("matchToast", "label == \"This piece can't move: your King would be in check.\"", timeout: 2)
+            shot("82-held-\(board)")
+            app.terminate()
+        }
+    }
+
+    func testDrawForTooFewPieces() {
+        open("draw")
+        tap("e1", "d2")
+        waitFor("resultTitle", "exists == true", timeout: 15)
+        XCTAssertEqual(element("resultTitle").label, "DRAW")
+        pause(3)
+        shot("83-draw-result")
+        XCTAssertTrue(app.descendants(matching: .any)
+            .matching(NSPredicate(format: "label CONTAINS 'NOT ENOUGH PIECES'")).firstMatch.exists)
+    }
+
     func testCastlingFirst() {
         open("tactics")
         tap("e1", "g1")

@@ -9,7 +9,7 @@ import XCTest
 @testable import MatchLink
 
 private let first = 1
-private let second = 3
+private let second = 4
 private let secondList = AugmentCatalog(TestAugments.fillers(perTier: 4))
 
 private func versions(_ rules: Int, protocolNumber: Int = protocolVersion) -> Versions {
@@ -17,7 +17,9 @@ private func versions(_ rules: Int, protocolNumber: Int = protocolVersion) -> Ve
 }
 
 private func servingBoth<T>(_ body: () throws -> T) rethrows -> T {
-    try RulesLists.$catalog.withValue({ $0 == second ? secondList : AugmentCatalog.forRules($0) }, operation: body)
+    try RulesLists.$catalog.withValue({ $0 == second ? secondList : AugmentCatalog.forRules($0) }) {
+        try RulesLists.$config.withValue({ $0 == second ? .current : RuleConfig.forRules($0) }, operation: body)
+    }
 }
 
 private let clock = ClockConfig(initialMs: 60_000, incrementMs: 0)

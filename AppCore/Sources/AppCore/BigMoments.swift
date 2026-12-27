@@ -102,9 +102,14 @@ public struct KingFall: Equatable, Sendable {
     }
 }
 
+extension EndReason {
+    /// The losing King falls over on the board.
+    var fellsKing: Bool { self == .checkmate || self == .kingCaptured }
+}
+
 /// Timing of the moments between the end of the game and the result screen, in seconds.
 public struct FinishSequence: Equatable, Sendable {
-    /// Duration multiplier for the final move of a king-capture finish (half speed).
+    /// Duration multiplier for the final move of a checkmate or king-capture finish (half speed).
     public static let slowMotion: Double = 2
     /// Camera dolly towards the losing king; starts with the final move.
     public static let dollyDuration: Double = 0.9
@@ -126,11 +131,11 @@ public struct FinishSequence: Equatable, Sendable {
     /// `fullEffects`: the 3D board is on screen and shows its effects at the full level.
     public init(reason: EndReason, steps: Int, reduceMotion: Bool, fullEffects: Bool = false) {
         tapOpensResult = reason == .sixfoldCheck && fullEffects && !reduceMotion
-        kingFalls = reason == .kingCaptured
+        kingFalls = reason.fellsKing
         flashes = kingFalls && !reduceMotion
         impactDelay = kingFalls ? 0.12 : 0
         switch reason {
-        case .kingCaptured:
+        case .checkmate, .kingCaptured:
             landingTimeout = 0.6 + Double(max(steps, 1)) * 1.2
             resultDelay = reduceMotion ? 0.8 : 1.35
         case .resignation, .drawAgreed:
@@ -139,7 +144,8 @@ public struct FinishSequence: Equatable, Sendable {
         case .sixfoldCheck where tapOpensResult:
             landingTimeout = 0.6 + Double(max(steps, 1)) * 0.6
             resultDelay = 2
-        case .timeout, .stalemate, .sixfoldCheck, .moveLimit:
+        case .timeout, .stalemate, .sixfoldCheck, .moveLimit,
+             .repetition, .fiftyMoves, .insufficientMaterial, .timeoutDraw:
             landingTimeout = 0
             resultDelay = 0.55
         }

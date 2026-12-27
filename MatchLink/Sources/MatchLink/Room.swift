@@ -30,6 +30,8 @@ enum RulesLists {
     @TaskLocal static var catalog: @Sendable (Int) -> AugmentCatalog? = {
         $0 <= rulesVersion ? AugmentCatalog.forRules($0) : nil
     }
+    /// The rules that go with each list.
+    @TaskLocal static var config: @Sendable (Int) -> RuleConfig? = { RuleConfig.forRules($0) }
 }
 
 extension Versions {
@@ -359,7 +361,7 @@ public struct Room: Codable, Sendable {
     // MARK: Changes
 
     private func newMatch(seed: UInt64) -> MatchState? {
-        guard let rules = RuleConfig.forRules(self.rules) else { return nil }
+        guard let rules = RulesLists.config(self.rules) else { return nil }
         var draft = DraftConfig()
         draft.tierPatterns = [TierPattern([.silver, .gold, .prismatic], weight: 1)]
         return try? engine?.newMatch(MatchConfig(seed: MatchSeed(seed), rules: rules, clock: clock, draft: draft))

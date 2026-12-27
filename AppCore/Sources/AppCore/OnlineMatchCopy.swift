@@ -116,6 +116,11 @@ public enum OnlineMatchCopy {
         case .drawAgreed: "by agreement"
         case .stalemate: "stalemate"
         case .moveLimit: "move limit"
+        case .checkmate: "checkmate"
+        case .repetition: "repetition"
+        case .fiftyMoves: "50-move rule"
+        case .insufficientMaterial: "not enough pieces to mate"
+        case .timeoutDraw: "time out, not enough pieces to mate"
         }
         return "\(why) · Friend Duel \(timeControl.label)"
     }

@@ -261,11 +261,12 @@ struct MatchResultView: View {
 
     private var endReasonIcon: String {
         switch endReason {
-        case .kingCaptured: "crown.fill"
+        case .checkmate, .kingCaptured: "crown.fill"
         case .sixfoldCheck: "bolt.fill"
         case .timeout: "hourglass"
         case .resignation: "flag.fill"
-        case .drawAgreed, .stalemate, .moveLimit: "equal.circle.fill"
+        case .drawAgreed, .stalemate, .moveLimit, .repetition, .fiftyMoves, .insufficientMaterial, .timeoutDraw:
+            "equal.circle.fill"
         }
     }
 

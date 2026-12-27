@@ -114,19 +114,33 @@ final class MatchControllerPlayTests: XCTestCase {
         XCTAssertNil(c.selectedSquare)
     }
 
-    func testBlackHumanLosesToKingCapture() {
-        let c = vsBot(fen: "4k3/4r3/8/8/8/8/8/4K3 b - - 0 1", white: false)
+    func testCheckmateEndsMatchWithWin() {
+        let c = vsBot(mode: .casual, fen: mateFEN, rules: 3)
+        tapMove(c, "a1", "a8")
+        XCTAssertTrue(c.isFinished)
+        XCTAssertEqual(c.state.outcome, MatchOutcome(winner: .white, reason: .checkmate))
+        XCTAssertEqual(c.matchResult, .win)
+        XCTAssertEqual(c.endReason, .checkmate)
+        XCTAssertFalse(c.isHumanTurn)
+        XCTAssertFalse(c.needsBotAction)
+        XCTAssertEqual(c.projection.phase, .over)
+        c.tapSquare(.named("g1"))
+        XCTAssertNil(c.selectedSquare)
+    }
+
+    func testBlackHumanWinsAndLosesByCheckmate() {
+        let c = vsBot(fen: "r5k1/8/8/8/8/8/5PPP/6K1 b - - 0 1", white: false, rules: 3)
         XCTAssertTrue(c.isHumanTurn)
-        tapMove(c, "e7", "e1")
+        tapMove(c, "a8", "a1")
         XCTAssertEqual(c.winnerColor, .black)
         XCTAssertEqual(c.matchResult, .win)
 
-        let d = vsBot(fen: "4k3/8/8/8/8/8/4R3/4K3 w - - 0 1", white: false)
+        let d = vsBot(fen: mateFEN, white: false, rules: 3)
         XCTAssertTrue(d.needsBotAction)
         XCTAssertTrue(d.performBotActionIfNeeded())
-        XCTAssertTrue(d.isFinished, "the bot takes the undefended king")
+        XCTAssertTrue(d.isFinished, "the bot plays the mate in one")
         XCTAssertEqual(d.matchResult, .loss)
-        XCTAssertEqual(d.endReason, .kingCaptured)
+        XCTAssertEqual(d.endReason, .checkmate)
     }
 
     func testMoveLimitMapsToDraw() {

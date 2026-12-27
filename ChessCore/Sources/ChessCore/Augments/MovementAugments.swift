@@ -106,12 +106,12 @@ public struct RicochetBishops: AugmentBehavior {
     }
 }
 
-/// Prismatic — Your King can move up to 2 squares in any direction and can't be captured by Pawns.
+/// Prismatic — Your King can move up to 2 squares in any direction and is never in check from Pawns.
 public struct AscendedMonarch: AugmentBehavior {
     public static let id: AugmentID = "ascendedMonarch"
     public var definition = AugmentDefinition(
         id: AscendedMonarch.id, name: "Ascended Monarch", tier: .prismatic, archetype: .pieceEvolution,
-        summary: "Your King can move up to 2 squares in any direction and can't be captured by Pawns.",
+        summary: "Your King can move up to 2 squares in any direction and is never in check from Pawns.",
         badgeIcon: "crown")
 
     public init() {}

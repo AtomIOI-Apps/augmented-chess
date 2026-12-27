@@ -172,7 +172,7 @@ extension MatchController {
     private func publish(_ entry: LogEntry, after old: MatchState) {
         switch entry {
         case .action(let by, let action, _):
-            guard !action.isDraftAction, state.outcome?.reason != .timeout else { return }
+            guard !action.isDraftAction, state.outcome?.reason.isFlagFall != true else { return }
             lastStepEvents = state.lastEvents
             lastActionMover = by
             lastGivesCheck = state.outcome == nil && engine.isInCheck(state, by.opponent)

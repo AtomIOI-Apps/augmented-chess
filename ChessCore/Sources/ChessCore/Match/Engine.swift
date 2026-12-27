@@ -147,7 +147,7 @@ public struct ChessEngine: Sendable {
 
     /// The moves (with the moving piece) allowed as step number `step` of a grant's turn. With
     /// standard endings these are candidates: `isLegalStep` has the last word.
-    private func stepMoves(
+    func stepMoves(
         _ g: MultiMoveGrant, _ s: MatchState, step: Int, used: [PieceID], color: PlayerColor
     ) -> [(move: Move, piece: PieceID)] {
         let allowKC = g.kingCaptureAllowed[min(step, g.kingCaptureAllowed.count - 1)] && s.kingCaptureBanTurns == 0

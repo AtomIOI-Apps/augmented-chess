@@ -142,8 +142,8 @@ final class MatchControllerRecordTests: XCTestCase {
 
     func testRecordingIsIdempotent() {
         let store = AppStore(fileURL: nil)
-        let c = vsBot(mode: .ranked, bot: BotRoster.all[2], fen: kingCaptureFEN)
-        tapMove(c, "e2", "e8")
+        let c = vsBot(mode: .ranked, bot: BotRoster.all[2], fen: mateFEN, rules: 3)
+        tapMove(c, "a1", "a8")
         let first = c.recordIfFinished(into: store)
         XCTAssertNotNil(first)
         XCTAssertEqual(first?.result, .win)
@@ -159,15 +159,15 @@ final class MatchControllerRecordTests: XCTestCase {
 
     func testCasualHasNoEloChange() throws {
         let store = AppStore(fileURL: nil)
-        let c = vsBot(mode: .casual, bot: BotRoster.all[3], fen: kingCaptureFEN)
-        tapMove(c, "e2", "e8")
+        let c = vsBot(mode: .casual, bot: BotRoster.all[3], fen: mateFEN, rules: 3)
+        tapMove(c, "a1", "a8")
         let record = try XCTUnwrap(c.recordIfFinished(into: store))
         XCTAssertNil(record.ratingBefore)
         XCTAssertNil(record.ratingAfter)
         XCTAssertNil(record.ratingDelta)
         XCTAssertEqual(record.result, .win)
-        XCTAssertEqual(record.endReason, .kingCaptured)
-        XCTAssertEqual(record.turns, 0, "no full turn finished before the king fell")
+        XCTAssertEqual(record.endReason, .checkmate)
+        XCTAssertEqual(record.turns, 0, "no full turn finished before the mate")
         XCTAssertEqual(store.profile.rating, Elo.startingRating)
         XCTAssertEqual(store.profile.rankedGames, 0)
         XCTAssertEqual(store.profile.xp, PlayerProfile.xp(for: .win))

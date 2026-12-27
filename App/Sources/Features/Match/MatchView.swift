@@ -37,6 +37,8 @@ struct MatchView: View {
     @State private var cameraHaptic = 0
     @State private var lastTappedSquare: Square?
     @State private var toast: String?
+    /// The refused tap the toast is about, so a repeated notice stays up its full time.
+    @State private var toastNotice = 0
     /// The intro cover is down: the board is ready and the player has seen who they're playing.
     @State private var introLifted = false
     /// The lifted cover has faded out and can be unmounted.
@@ -98,6 +100,7 @@ struct MatchView: View {
             .onChange(of: controller?.isFinished ?? false) { _, finished in
                 handleMatchFinished(finished)
             }
+            .onChange(of: controller?.moveNotice) { old, new in showNotice(new, replacing: old) }
             .onChange(of: controller?.state.draftHistory.count ?? 0) { old, new in
                 guard new > old else { return }
                 announceDraft()
@@ -461,10 +464,11 @@ struct MatchView: View {
                 .transition(.opacity)
             }
 
-            // Toast layer: draft notices
+            // Toast layer: draft notices and refused moves
             if let toast {
                 VStack {
                     MatchToast(text: toast) { withAnimation(.easeOut(duration: 0.25)) { self.toast = nil } }
+                        .id(toastNotice)
                         .padding(.top, 70)
                         .padding(.horizontal, 24)
                     Spacer()
@@ -1397,6 +1401,19 @@ struct MatchView: View {
     private func skipFlight() {
         guard let trip, !trip.hasLanded(at: Date()) else { return }
         skippedAt = Date()
+    }
+
+    /// Says why a move was refused; the next tap takes the text away or replaces it.
+    private func showNotice(_ notice: MoveNotice?, replacing old: MoveNotice?) {
+        withAnimation(reduceMotion ? Motion.fade : Motion.pop) {
+            if let notice {
+                toastNotice = notice.number
+                toast = notice.text
+            } else if toast == old?.text {
+                toast = nil
+            }
+        }
+        if let notice { AccessibilityNotification.Announcement(notice.text).post() }
     }
 
     /// Shows a toast after a draft stage resolves: skipped stage or an auto-pick on timeout.

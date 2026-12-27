@@ -10,15 +10,16 @@ final class BigMomentsTests: XCTestCase {
         controller.tapSquare(.named(to))
     }
 
-    func testKingCaptureGivesAFallingKing() {
-        let game = duel(fen: kingCaptureFEN)
+    func testCheckmateGivesAFallingKing() {
+        let game = duel(fen: mateFEN, rules: 3)
         XCTAssertNil(game.kingFall)
-        hint(game, "e2", "e8")
-        XCTAssertEqual(game.endReason, .kingCaptured)
+        hint(game, "a1", "a8")
+        XCTAssertEqual(game.endReason, .checkmate)
         let fall = game.kingFall
         XCTAssertEqual(fall?.king.kind, .king)
         XCTAssertEqual(fall?.king.color, .black)
-        XCTAssertEqual(fall?.square, .named("e8"))
+        XCTAssertEqual(fall?.square, .named("g8"))
+        XCTAssertEqual(game.projection.squares[Square.named("g8").index].piece?.kind, .king, "it is still on the board")
         XCTAssertEqual(FinishSequence.impactStep(game.animationBatch.events), 0)
     }
 
@@ -29,6 +30,26 @@ final class BigMomentsTests: XCTestCase {
         let drawn = duel(fen: kingCaptureFEN)
         drawn.agreeDraw()
         XCTAssertNil(drawn.kingFall)
+
+        let stalemate = duel(fen: "7k/8/6K1/8/8/8/8/5Q2 w - - 0 1", rules: 3)
+        hint(stalemate, "f1", "f7")
+        let bareKings = duel(fen: "7k/8/8/8/8/8/3p4/4K3 w - - 0 1", rules: 3)
+        hint(bareKings, "e1", "d2")
+        let fifty = duel(fen: "7k/8/8/8/8/8/R7/4K3 w - - 99 80", rules: 3)
+        hint(fifty, "a2", "a3")
+        let repeated = duel(rules: 3)
+        for _ in 0..<2 {
+            for (from, to) in [("g1", "f3"), ("g8", "f6"), ("f3", "g1"), ("f6", "g8")] { hint(repeated, from, to) }
+        }
+        let late = duel(fen: "7k/8/8/8/8/8/R7/4K3 b - - 0 1", time: .bullet1, rules: 3)
+        hint(late, "h8", "g8")
+        late.tick(elapsedMs: 60_000)
+        for (game, reason) in [(stalemate, EndReason.stalemate), (bareKings, .insufficientMaterial),
+                               (fifty, .fiftyMoves), (repeated, .repetition), (late, .timeoutDraw)] {
+            XCTAssertEqual(game.endReason, reason)
+            XCTAssertEqual(game.matchResult, .draw, reason.rawValue)
+            XCTAssertNil(game.kingFall, reason.rawValue)
+        }
     }
 
     func testKingFallsAwayFromTheAttackerButStaysOnTheBoard() {
@@ -93,16 +114,17 @@ final class BigMomentsTests: XCTestCase {
     }
 
     func testFinishTimingByReason() {
-        let mate = FinishSequence(reason: .kingCaptured, steps: 1, reduceMotion: false)
+        let mate = FinishSequence(reason: .checkmate, steps: 1, reduceMotion: false)
+        XCTAssertEqual(mate, FinishSequence(reason: .kingCaptured, steps: 1, reduceMotion: false))
         XCTAssertTrue(mate.kingFalls && mate.flashes)
         XCTAssertGreaterThan(mate.landingTimeout, 0.34 * FinishSequence.slowMotion)
         XCTAssertGreaterThan(mate.resultDelay, KingFall.keyframes.reduce(0) { $0 + $1.duration })
 
-        let calm = FinishSequence(reason: .kingCaptured, steps: 1, reduceMotion: true)
+        let calm = FinishSequence(reason: .checkmate, steps: 1, reduceMotion: true)
         XCTAssertTrue(calm.kingFalls)
         XCTAssertFalse(calm.flashes)
 
-        for reason in [EndReason.resignation, .drawAgreed, .timeout, .stalemate, .moveLimit, .sixfoldCheck] {
+        for reason in EndReason.allCases where ![.checkmate, .kingCaptured].contains(reason) {
             let beat = FinishSequence(reason: reason, steps: 3, reduceMotion: false)
             XCTAssertFalse(beat.kingFalls || beat.flashes)
             XCTAssertEqual(beat.landingTimeout, 0)
@@ -125,7 +147,7 @@ final class BigMomentsTests: XCTestCase {
             XCTAssertEqual(plain.landingTimeout, 0)
             XCTAssertFalse(plain.tapOpensResult)
         }
-        for reason in [EndReason.kingCaptured, .resignation, .drawAgreed, .timeout, .stalemate, .moveLimit] {
+        for reason in EndReason.allCases where reason != .sixfoldCheck {
             for still in [true, false] {
                 XCTAssertEqual(FinishSequence(reason: reason, steps: 2, reduceMotion: still, fullEffects: true),
                                FinishSequence(reason: reason, steps: 2, reduceMotion: still))
@@ -198,9 +220,9 @@ final class BigMomentsTests: XCTestCase {
         XCTAssertEqual(ConfettiPiece.opacity(at: 0.2), 1)
     }
 
-    /// The script behind `BigMomentsUITests`: check, scripted reply, king capture, ranked win.
+    /// The script behind `BigMomentsUITests`: check, the only reply, mate, ranked win.
     @MainActor
-    func testUITestMateScriptWinsByKingCapture() throws {
+    func testUITestMateScriptWinsByCheckmate() throws {
         let setup = MatchSetup.uiTestMate
         let c = MatchController(setup: setup, settings: settings())
         XCTAssertEqual(c.state.position.fen, setup.scenario?.startFEN)
@@ -209,19 +231,19 @@ final class BigMomentsTests: XCTestCase {
         XCTAssertTrue(c.animationBatch.givesCheck)
         XCTAssertFalse(c.isFinished)
         XCTAssertTrue(c.performBotActionIfNeeded())
-        XCTAssertEqual(c.lastStepEvents.last?.landedOn, .named("a6"))
+        XCTAssertEqual(c.lastStepEvents.last?.landedOn, .named("d8"))
         XCTAssertEqual(c.projection.fullTurnsCompleted, 1)
         XCTAssertTrue(c.isHumanTurn)
 
-        tapMove(c, "f7", "e8")
+        tapMove(c, "f7", "f8")
         XCTAssertTrue(c.isFinished)
-        XCTAssertEqual(c.endReason, .kingCaptured)
+        XCTAssertEqual(c.endReason, .checkmate)
         XCTAssertEqual(c.matchResult, .win)
-        // d8 is free but a bishop stands on c8: the king falls down the open e-file, in 2D towards d8.
+        // c8, c7 and d7 are taken: the King falls over e7, in 2D towards e8.
         let fall = try XCTUnwrap(c.kingFall)
-        XCTAssertEqual(fall.square, .named("e8"))
-        XCTAssertEqual([fall.fileStep, fall.rankStep], [0, -1])
-        XCTAssertEqual(fall.sideStep, -1)
+        XCTAssertEqual(fall.square, .named("d8"))
+        XCTAssertEqual([fall.fileStep, fall.rankStep], [1, -1])
+        XCTAssertEqual(fall.sideStep, 1)
 
         let store = AppStore(fileURL: nil)
         let record = try XCTUnwrap(c.recordIfFinished(into: store))

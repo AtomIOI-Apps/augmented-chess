@@ -91,10 +91,14 @@ final class MatchControllerInitTests: XCTestCase {
 
     func testEndReasonMapping() {
         XCTAssertEqual(MatchController.endReason(for: .kingCaptured), .kingCaptured)
-        XCTAssertEqual(MatchController.endReason(for: .checkmate), .kingCaptured)
+        XCTAssertEqual(MatchController.endReason(for: .checkmate), .checkmate)
         XCTAssertEqual(MatchController.endReason(for: .stalemate), .stalemate)
         XCTAssertEqual(MatchController.endReason(for: .noLegalAction), .stalemate)
         XCTAssertEqual(MatchController.endReason(for: .timeout), .timeout)
+        XCTAssertEqual(MatchController.endReason(for: .timeoutInsufficientMaterial), .timeoutDraw)
+        XCTAssertEqual(MatchController.endReason(for: .threefoldRepetition), .repetition)
+        XCTAssertEqual(MatchController.endReason(for: .fiftyMoveRule), .fiftyMoves)
+        XCTAssertEqual(MatchController.endReason(for: .insufficientMaterial), .insufficientMaterial)
         XCTAssertEqual(MatchController.endReason(for: .maxPlies), .moveLimit)
         XCTAssertEqual(MatchController.endReason(for: .augmentWin("sixfoldCheck")), .sixfoldCheck)
     }

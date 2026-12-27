@@ -68,7 +68,7 @@ final class MessageTests: XCTestCase {
 
 final class RulesVersionTests: XCTestCase {
     func testTheAugmentListIsPinnedToTheRulesNumber() {
-        XCTAssertEqual(rulesVersion, 2, "update the list below together with rulesVersion")
+        XCTAssertEqual(rulesVersion, 3, "update the list below together with rulesVersion")
         XCTAssertEqual(
             AugmentCatalog.standard.ids.map(\.rawValue),
             [

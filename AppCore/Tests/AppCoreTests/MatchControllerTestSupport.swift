@@ -27,6 +27,8 @@ func richEngine() -> ChessEngine {
 let testBot = BotRoster.bot(id: "theo")!
 
 let kingCaptureFEN = "4k3/8/8/8/8/8/4R3/4K3 w - - 0 1"
+/// Ra1-a8 is mate.
+let mateFEN = "6k1/5ppp/8/8/8/8/8/R5K1 w - - 0 1"
 let promotionFEN = "4k3/P7/8/8/8/8/8/4K3 w - - 0 1"
 let captureFEN = "4k3/8/8/3p4/4P3/8/8/4K3 w - - 0 1"
 
@@ -58,20 +60,23 @@ func makeConfig(_ setup: MatchSetup, fen: String? = nil, drafts: Bool = false,
 
 @MainActor
 func duel(fen: String? = nil, time: TimeControl = .untimed, settings s: GameSettings = settings(),
-                  drafts: Bool = false, maxPlies: Int? = nil, engine: ChessEngine = ChessEngine()) -> MatchController {
+                  drafts: Bool = false, maxPlies: Int? = nil, rules: Int = 2,
+                  engine: ChessEngine = ChessEngine()) -> MatchController {
     let setup = makeSetup(mode: .duel, time: time)
     return MatchController(setup: setup, settings: s,
-                           config: makeConfig(setup, fen: fen, drafts: drafts, maxPlies: maxPlies), engine: engine)
+                           config: makeConfig(setup, fen: fen, drafts: drafts, maxPlies: maxPlies, rules: rules),
+                           engine: engine)
 }
 
 @MainActor
 func vsBot(mode: GameMode = .casual, bot: BotProfile = testBot, fen: String? = nil,
                    drafts: Bool = false, style: DraftStyle = .classic, time: TimeControl = .untimed,
                    white: Bool = true, settings s: GameSettings = settings(), maxPlies: Int? = nil,
-                   engine: ChessEngine = ChessEngine()) -> MatchController {
+                   rules: Int = 2, engine: ChessEngine = ChessEngine()) -> MatchController {
     let setup = makeSetup(mode: mode, bot: bot, style: style, time: time, white: white)
     return MatchController(setup: setup, settings: s,
-                           config: makeConfig(setup, fen: fen, drafts: drafts, maxPlies: maxPlies), engine: engine)
+                           config: makeConfig(setup, fen: fen, drafts: drafts, maxPlies: maxPlies, rules: rules),
+                           engine: engine)
 }
 
 @MainActor

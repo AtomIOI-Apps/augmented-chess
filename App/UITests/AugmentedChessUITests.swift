@@ -540,7 +540,7 @@ final class BigMomentsUITests: XCTestCase {
 
     private func assertVictory() {
         let title = app.descendants(matching: .any)["resultTitle"].firstMatch
-        XCTAssertTrue(title.waitForExistence(timeout: 15), "result screen after the king capture")
+        XCTAssertTrue(title.waitForExistence(timeout: 15), "result screen after the checkmate")
         XCTAssertEqual(title.label, "VICTORY!")
     }
 
@@ -554,7 +554,7 @@ final class BigMomentsUITests: XCTestCase {
             board.coordinate(withNormalizedOffset: normalizedBoardPoint(file: file, rank: rank, in: frame))
         }
         let f7 = point(5, 6)
-        let e8 = point(4, 7)
+        let f8 = point(5, 7)
 
         assertBoardTap(board, lastTapLabel: lastTap, file: 7, rank: 4, expected: "h5")
         f7.tap()
@@ -562,7 +562,7 @@ final class BigMomentsUITests: XCTestCase {
         waitForReply()
 
         assertBoardTap(board, lastTapLabel: lastTap, file: 5, rank: 6, expected: "f7")
-        e8.tap()
+        f8.tap()
         // Runs on into the ceremony: confetti and the staged entrance.
         burst("41-topple", count: 8)
         assertVictory()
@@ -589,7 +589,7 @@ final class BigMomentsUITests: XCTestCase {
         assertBoard2DTap(board, lastTapLabel: lastTap, file: 5, rank: 6, expected: "f7")
         waitForReply()
         assertBoard2DTap(board, lastTapLabel: lastTap, file: 5, rank: 6, expected: "f7")
-        board.coordinate(withNormalizedOffset: CGVector(dx: 4.5 / 8, dy: 0.5 / 8)).tap()
+        board.coordinate(withNormalizedOffset: CGVector(dx: 5.5 / 8, dy: 0.5 / 8)).tap()
         burst("45-topple-2d", count: 6)
         assertVictory()
     }

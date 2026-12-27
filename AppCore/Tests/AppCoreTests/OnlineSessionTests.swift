@@ -200,6 +200,25 @@ final class OnlineMatchTests: XCTestCase {
         XCTAssertGreaterThan(finished, 0)
     }
 
+    func testCheckmateEndsTheMatchForBothSeats() throws {
+        // White's card here, Quick Castling, is no way out of this mate; most Silver cards are.
+        let h = Harness(seed: 12)
+        let (host, guest) = h.match()
+        h.playUntilTurn([host, guest])
+        XCTAssertEqual(h.state.rules, RuleConfig.forRules(3))
+        for (session, from, to) in [(host, "f2", "f3"), (guest, "e7", "e5"), (host, "g2", "g4"), (guest, "d8", "h4")] {
+            tapMove(session.controller!, from, to)
+            h.referee.run()
+        }
+        for (session, result) in [(host, MatchResult.loss), (guest, .win)] {
+            let c = try XCTUnwrap(session.controller)
+            XCTAssertEqual(session.phase, .finished)
+            XCTAssertEqual(c.endReason, .checkmate)
+            XCTAssertEqual(c.matchResult, result)
+            XCTAssertEqual(c.kingFall?.square, .named("e1"))
+        }
+    }
+
     func testInputLocksWhileWaitingAndADoubleTapSendsOneAction() {
         let h = Harness()
         let (host, guest) = h.match()
@@ -843,6 +862,20 @@ final class OnlineConnectionTests: XCTestCase {
             XCTAssertEqual(h.retryWaits, [], "a repeated create would make a second room")
             XCTAssertLessThanOrEqual(h.referee.received.count, 1)
         }
+    }
+
+    func testARoomWithOtherRulesAsksForAnUpdate() throws {
+        let h = Harness()
+        let old = Versions(protocolNumber: protocolVersion, rulesNumber: rulesVersion - 1)
+        let olderPhone = h.referee.makeLink()
+        olderPhone.connect { _ in }
+        h.referee.run()
+        olderPhone.send(.create(versions: old, name: "Morgan", clock: TimeControl.blitz3.clock))
+        h.referee.run()
+        let session = h.session()
+        session.join(code: try XCTUnwrap(h.referee.room).code, name: "Rowan")
+        h.referee.run()
+        XCTAssertEqual(session.phase, .failed(.updateNeeded))
     }
 
     func testAnOlderSeatSurvivesAFailedJoinAndAGoneRoomIsReported() {

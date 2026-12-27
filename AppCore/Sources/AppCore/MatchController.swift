@@ -111,6 +111,9 @@ public final class MatchController {
     public internal(set) var lastGivesCheck = false
     /// Counts taps that tried to move the selected piece somewhere it can't go (drives the "nope" sound).
     public internal(set) var rejectedTaps = 0
+    /// Why the last tap was refused, if it was because of the King. The next tap replaces it.
+    public private(set) var moveNotice: MoveNotice?
+    @ObservationIgnored private var noticeCount = 0
 
     // MARK: Flow
 
@@ -146,7 +149,7 @@ public final class MatchController {
                             engine: ChessEngine = ChessEngine(), startTime: Date = Date()) {
         let config = MatchConfig(
             seed: MatchSeed(setup.seed ?? UInt64.random(in: 1...UInt64.max)),
-            rules: RuleConfig(),
+            rules: .current,
             clock: setup.timeControl.clock,
             draft: setup.effectiveDraftConfig,
             startFEN: setup.scenario?.startFEN,
@@ -263,9 +266,9 @@ public final class MatchController {
         return state.outcome.map { Self.endReason(for: $0.reason) }
     }
 
-    /// The king that topples when the match ended by king capture; nil for every other ending.
+    /// The king that topples when the match ended by checkmate or king capture; nil for every other ending.
     public var kingFall: KingFall? {
-        guard endReason == .kingCaptured, let winner = winnerColor else { return nil }
+        guard endReason?.fellsKing == true, let winner = winnerColor else { return nil }
         return KingFall.find(loser: winner.opponent, events: lastStepEvents, squares: projection.squares)
     }
 
@@ -278,10 +281,15 @@ public final class MatchController {
 
     static func endReason(for reason: OutcomeReason) -> EndReason {
         switch reason {
-        case .kingCaptured, .checkmate: .kingCaptured
+        case .kingCaptured: .kingCaptured
+        case .checkmate: .checkmate
         case .stalemate, .noLegalAction: .stalemate
-        case .timeout, .timeoutInsufficientMaterial: .timeout
-        case .maxPlies, .threefoldRepetition, .fiftyMoveRule, .insufficientMaterial: .moveLimit
+        case .timeout: .timeout
+        case .timeoutInsufficientMaterial: .timeoutDraw
+        case .maxPlies: .moveLimit
+        case .threefoldRepetition: .repetition
+        case .fiftyMoveRule: .fiftyMoves
+        case .insufficientMaterial: .insufficientMaterial
         case .augmentWin: .sixfoldCheck
         }
     }
@@ -316,6 +324,7 @@ public final class MatchController {
 
     public func tapSquare(_ square: Square) {
         guard isHumanTurn, pendingPromotion == nil else { return }
+        moveNotice = nil
 
         if let pending = pendingConfirmMove {
             if pending.to == square {
@@ -359,13 +368,27 @@ public final class MatchController {
             return
         }
 
-        if byPairs ? !hints.isEmpty : isMine {
+        // With standard endings a piece that cannot go anywhere is not selected.
+        if byPairs || state.rules.isStandard ? !hints.isEmpty : isMine {
             selectedSquare = square
             moveHints = hints
             return
         }
+        if let reason = refusalReason(square, input) {
+            noticeCount += 1
+            moveNotice = MoveNotice(reason, number: noticeCount)
+        }
         if selectedSquare != nil { rejectedTaps += 1 }
         deselect()
+    }
+
+    /// Why nothing happens on a tap on `square`; nil if it is not because of the King.
+    private func refusalReason(_ square: Square, _ input: TwoStepInput?) -> MoveNotice.Reason? {
+        let first = input.flatMap { input in input.first.map { (source: input.source, move: $0) } }
+        if let from = selectedSquare, let refusal = engine.refusal(state, after: first, from: from, to: square) {
+            return input != nil && first == nil && refusal == .staysInCheck ? .firstStep : .move(refusal)
+        }
+        return engine.isHeldByKing(state, after: first, square) ? .pieceHeld : nil
     }
 
     public func choosePromotion(_ kind: PieceKind) {
@@ -636,7 +659,7 @@ public final class MatchController {
         turnElapsedMs = 0
         if !action.isDraftAction {
             // A flag fall resolves before the move, so the old events would be stale.
-            if next.outcome?.reason != .timeout {
+            if next.outcome?.reason.isFlagFall != true {
                 lastStepEvents = next.lastEvents
                 lastActionMover = color
                 lastGivesCheck = next.outcome == nil && engine.isInCheck(next, color.opponent)
@@ -679,7 +702,7 @@ public final class MatchController {
     /// holds through a draft that follows, and after a rejoin.
     private var lastSwap: [Square]? {
         // A flag fall is logged with the action that was never played.
-        var unplayed = state.outcome?.reason == .timeout
+        var unplayed = state.outcome?.reason.isFlagFall == true
         for entry in state.log.reversed() {
             guard case .action(_, let action, _) = entry else {
                 // A timer the host reported: no action was left unplayed.
