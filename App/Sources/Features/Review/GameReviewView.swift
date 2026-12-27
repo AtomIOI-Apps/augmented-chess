@@ -11,6 +11,8 @@ struct GameReviewView: View {
     @Environment(AppStore.self) private var store
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.sound) private var sound
+    @Environment(\.haptics) private var haptics
 
     private enum LoadState {
         case loading
@@ -19,8 +21,14 @@ struct GameReviewView: View {
     }
 
     @State private var state: LoadState = .loading
+    @State private var showSpinner = false
+    @State private var boardView: BoardView = .threeD
     @State private var inspectedAugment: AugmentInfo?
     @State private var boardReady = false
+    @State private var effectVeil = EffectVeilState()
+
+    private var boardTheme: BoardTheme { BoardTheme(rawValue: store.profile.boardTheme) ?? .courtyard }
+    private var pieceTheme: PieceTheme { PieceTheme(rawValue: store.profile.pieceTheme) ?? .classic }
 
     var body: some View {
         Group {
@@ -33,17 +41,13 @@ struct GameReviewView: View {
                 unavailableView(message: message)
             }
         }
+        .dynamicTypeSize(...DynamicTypeSize.xxLarge)
         .task(id: record.id) {
             await loadGame()
         }
         .onChange(of: scenePhase) { _, phase in
             if phase != .active, case .ready(let review) = state {
                 review.stop()
-            }
-        }
-        .onChange(of: reduceMotion) { _, reduced in
-            if case .ready(let review) = state {
-                review.reduceMotion = reduced
             }
         }
         .onDisappear {
@@ -60,29 +64,42 @@ struct GameReviewView: View {
     // MARK: - Loading
 
     private func loadGame() async {
-        let archive = store.archive
-        let playerName = store.profile.name
-        let initialView = store.profile.boardView
-        let missingMessage = store.missingMoves(of: record)
+        boardView = store.profile.settings.boardView
+        showSpinner = false
+        state = .loading
 
-        switch await archive.file(for: record.id) {
-        case .failure(let problem):
-            state = .unavailable(problem == .missing ? missingMessage : problem.message)
-        case .success(let file):
-            switch await ReviewGame.load(file, record: record, playerName: playerName) {
-            case .failure(let problem):
-                state = .unavailable(problem.message)
-            case .success(let game):
-                state = .ready(GameReview(game: game, boardView: initialView, reduceMotion: reduceMotion))
+        let spinnerTask = Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(300))
+            if !Task.isCancelled, case .loading = state {
+                showSpinner = true
             }
+        }
+        defer { spinnerTask.cancel() }
+
+        if let problem = store.missingMoves(of: record) {
+            state = .unavailable(problem.message)
+            return
+        }
+        switch await ReviewGame.load(store.archive.file(for: record.id), record: record) {
+        case .failure(let problem):
+            state = .unavailable(problem.message)
+        case .success(let game):
+            state = .ready(GameReview(game))
         }
     }
 
     private var loadingView: some View {
         ZStack {
-            FlatGround()
-            ProgressView()
-                .tint(.white)
+            ParchmentBackground()
+            VStack(spacing: 0) {
+                headerBar(title: "You vs \(record.opponentName)", showModeToggle: false, onBack: onClose)
+                Spacer()
+                if showSpinner {
+                    ProgressView()
+                        .tint(Palette.titleInk)
+                }
+                Spacer()
+            }
         }
     }
 
@@ -90,258 +107,587 @@ struct GameReviewView: View {
 
     private func reviewBody(_ review: GameReview) -> some View {
         let snapshot = makeSnapshot(for: review)
-        let isTopDown = review.boardView == .topDown
+        let isTopDown = boardView == .topDown
+        let style = BoardThemeStyle.forTheme(boardTheme)
 
-        return ZStack {
-            if isTopDown {
-                FlatGround()
-            } else {
-                ChessBoard3DView(
-                    snapshot: snapshot,
-                    onTap: { _ in },
-                    onReady: { boardReady = true },
-                    revealed: true,
-                    dealsIn: false
-                )
-                .ignoresSafeArea()
-            }
+        return GeometryReader { geo in
+            let width = geo.size.width
+            let height = geo.size.height
+            let isNarrow = width < 350
+            let isSmallPhone = height < 700
+            let panelBottomPadding: CGFloat = isSmallPhone ? 8 : 26
+            let safeTop = geo.safeAreaInsets.top > 0 ? geo.safeAreaInsets.top : (isSmallPhone ? 20 : 46)
+            let boardSide = max(180, min(width - 14, height - safeTop - 52 - 96 - 6 - 36 - 52 - 56 - panelBottomPadding))
 
-            VStack(spacing: 8) {
-                topBar(review)
-                    .padding(.horizontal, 12)
-                    .padding(.top, 4)
+            ZStack {
+                reviewBackdrop(style: style, isTopDown: isTopDown)
 
-                playerStrip(review, color: review.topColor)
-                    .padding(.horizontal, 12)
-
-                if isTopDown {
-                    Spacer(minLength: 4)
-                    ChessBoard2DView(
-                        snapshot: snapshot,
-                        onTap: { _ in },
-                        onReady: { boardReady = true },
-                        revealed: true,
-                        dealsIn: false
-                    )
-                    .padding(.horizontal, 12)
-                    Spacer(minLength: 4)
-                } else {
-                    Spacer(minLength: 0)
+                if !isTopDown {
+                    if AppFeatures.showsBoardEffects {
+                        EffectDuskVeil(state: effectVeil)
+                    }
+                    ZStack {
+                        ChessBoard3DView(
+                            snapshot: snapshot,
+                            onTap: { _ in },
+                            onReady: { boardReady = true },
+                            revealed: true,
+                            dealsIn: false,
+                            onLanded: { batch, step in land(batch, step: step) },
+                            veil: effectVeil
+                        )
+                        .ignoresSafeArea()
+                    }
+                    .accessibilityElement(children: .contain)
+                    .accessibilityIdentifier("reviewBoard")
                 }
 
-                playerStrip(review, color: review.bottomColor)
-                    .padding(.horizontal, 12)
+                VStack(spacing: 0) {
+                    headerBar(
+                        title: headerTitle(review.game),
+                        showModeToggle: true,
+                        onBack: {
+                            review.stop()
+                            onClose()
+                        }
+                    )
 
-                bottomPanel(review)
-                    .padding(.horizontal, 12)
-                    .padding(.bottom, 10)
+                    playerRow(review, color: review.bottom.opponent, isNarrow: isNarrow)
+                        .padding(.horizontal, 8)
+
+                    ZStack {
+                        if isTopDown {
+                            ZStack {
+                                ChessBoard2DView(
+                                    snapshot: snapshot,
+                                    onTap: { _ in },
+                                    onReady: { boardReady = true },
+                                    revealed: true,
+                                    dealsIn: false,
+                                    onLanded: { batch, step in land(batch, step: step) }
+                                )
+                                .frame(maxWidth: boardSide, maxHeight: boardSide)
+                                .padding(.horizontal, 12)
+                            }
+                            .accessibilityElement(children: .contain)
+                            .accessibilityIdentifier("reviewBoard")
+                        } else {
+                            Color.clear
+                        }
+
+                        if review.step.kind == .draft {
+                            draftOverlay(review, availableWidth: width, isNarrow: isNarrow)
+                        }
+                    }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+
+                    playerRow(review, color: review.bottom, isNarrow: isNarrow)
+                        .padding(.horizontal, 8)
+
+                    bottomPanel(review, isNarrow: isNarrow, bottomPadding: panelBottomPadding)
+                        .padding(.top, 6)
+                }
             }
         }
-        .onChange(of: review.stepSequence) { _, _ in
-            AccessibilityNotification.Announcement(review.spokenStep).post()
+        .onChange(of: review.index) { _, _ in
+            let spoken = review.step.kind == .start ? "Start position" : review.step.text.spoken
+            AccessibilityNotification.Announcement(spoken).post()
         }
+    }
+
+    private func reviewBackdrop(style: BoardThemeStyle, isTopDown: Bool) -> some View {
+        ZStack {
+            themeGradient(style: style)
+            if !isTopDown {
+                GardenStill(forMatch: true)
+                    .equatable()
+                    .ignoresSafeArea()
+                themeGradient(style: style)
+                    .opacity(0.4)
+            } else {
+                FlatGround()
+            }
+        }
+    }
+
+    private func themeGradient(style: BoardThemeStyle) -> some View {
+        ZStack {
+            LinearGradient(
+                colors: [style.backgroundTop, style.backgroundMid, style.backgroundBottom],
+                startPoint: .top,
+                endPoint: .bottom
+            )
+            RadialGradient(
+                colors: [style.ambientGlow.opacity(0.45), .clear],
+                center: UnitPoint(x: 0.5, y: 0.28),
+                startRadius: 20,
+                endRadius: 360
+            )
+        }
+        .ignoresSafeArea()
     }
 
     private func makeSnapshot(for review: GameReview) -> BoardSnapshot {
         BoardSnapshot(
             matchID: review.matchID,
             projection: review.projection,
-            hints: .empty,
-            orientation: review.orientation,
-            boardView: review.boardView,
-            boardTheme: store.profile.boardTheme,
-            pieceTheme: store.profile.pieceTheme,
-            animations: store.profile.animations,
-            fastMoves: false,
-            draftReveal: nil,
-            batch: review.effectBatch,
-            finish: nil,
-            drawn: review.drawnBoard,
-            spokenState: review.spokenStep,
+            hints: [],
+            selected: nil,
+            pendingTo: nil,
+            stagedStep: nil,
+            batch: review.batch,
+            viewer: review.bottom,
+            boardView: boardView,
+            boardTheme: boardTheme,
+            pieceTheme: pieceTheme,
+            showCoordinates: store.profile.settings.showCoordinates,
+            showLegalMoves: false,
+            inputLocked: true,
+            effectSetting: store.profile.settings.effects,
             setsPosition: review.setsPosition
         )
     }
 
-    // MARK: - Top Bar
+    private func land(_ batch: MoveAnimationBatch, step: Int) {
+        let landing = SoundCues.landing(batch, step: step)
+        sound?.schedule(landing.sounds)
+        haptics?.schedule(landing.haptics)
+    }
 
-    private func topBar(_ review: GameReview) -> some View {
+    // MARK: - Header
+
+    private func headerBar(title: String, showModeToggle: Bool, onBack: @escaping () -> Void) -> some View {
         HStack(spacing: 8) {
-            GlassIconButton(systemImage: "chevron.left", label: "Back", size: 36) {
-                review.stop()
-                onClose()
-            }
-            .accessibilityIdentifier("reviewClose")
+            GlassIconButton(systemImage: "chevron.left", tint: Palette.titleInk, size: 44, action: onBack)
+                .accessibilityLabel("Back")
+                .accessibilityIdentifier("reviewClose")
 
             VStack(spacing: 1) {
-                Text(review.game.title)
-                    .font(.system(size: 13, weight: .bold))
+                Text(title)
+                    .font(.system(size: 15.5, weight: .semibold))
                     .foregroundStyle(Palette.titleInk)
                     .lineLimit(1)
-                    .minimumScaleFactor(0.8)
-                Text(review.counterText)
-                    .font(.system(size: 11, weight: .semibold))
-                    .foregroundStyle(Palette.ink2)
-                    .monospacedDigit()
-                    .lineLimit(1)
-                    .accessibilityIdentifier("reviewStepCounter")
+                    .minimumScaleFactor(0.75)
+
+                HStack(spacing: 4) {
+                    Text(record.result.title)
+                        .fontWeight(.bold)
+                        .foregroundStyle(resultColor(record.result))
+                    Text("· \(record.endReason.chip)")
+                        .foregroundStyle(Color(hex: 0x5B564B))
+                }
+                .font(.system(size: 12))
+                .lineLimit(1)
+                .minimumScaleFactor(0.75)
             }
             .frame(maxWidth: .infinity)
+            .frame(minHeight: 46)
             .padding(.horizontal, 12)
-            .padding(.vertical, 5)
-            .background(Capsule().fill(Color.white.opacity(0.78)))
+            .background(Capsule().fill(Color(hex: 0xFDFAF3, opacity: 0.90)))
             .background(.ultraThinMaterial, in: Capsule())
-            .overlay(Capsule().stroke(Color.white.opacity(0.55), lineWidth: 1))
-            .shadow(color: .black.opacity(0.12), radius: 6, y: 2)
+            .overlay(Capsule().stroke(Color.white.opacity(0.75), lineWidth: 1))
+            .shadow(color: Color(hex: 0x6E5424, opacity: 0.16), radius: 6, y: 2)
 
-            GlassIconButton(systemImage: "arrow.up.arrow.down", label: "Flip board", size: 36) {
-                review.flip()
+            if showModeToggle {
+                GlassIconButton(
+                    systemImage: boardView == .topDown ? "cube" : "square.grid.2x2",
+                    tint: Palette.titleInk,
+                    size: 44
+                ) {
+                    boardView = boardView == .topDown ? .threeD : .topDown
+                }
+                .accessibilityLabel(boardView == .topDown ? "Switch to 3D" : "Switch to 2D")
+                .accessibilityIdentifier("reviewBoardToggle")
+            } else {
+                Color.clear
+                    .frame(width: 44, height: 44)
             }
-            .accessibilityIdentifier("reviewFlip")
+        }
+        .frame(height: 52)
+        .padding(.horizontal, 10)
+    }
 
-            GlassIconButton(
-                systemImage: review.boardView == .topDown ? "cube" : "square.grid.2x2",
-                label: review.boardView == .topDown ? "Switch to 3D" : "Switch to 2D",
-                size: 36
-            ) {
-                review.boardView = review.boardView == .topDown ? .threeD : .topDown
-            }
-            .accessibilityIdentifier("reviewBoardToggle")
+    private func headerTitle(_ game: ReviewGame) -> String {
+        let first = game.viewer
+        return "\(displayName(for: first, in: game)) vs \(displayName(for: first.opponent, in: game))"
+    }
+
+    private func displayName(for color: PlayerColor, in game: ReviewGame) -> String {
+        if game.setup.opponentKind != .samePhone, color == game.viewer {
+            return "You"
+        }
+        return game.playerName(for: color)
+    }
+
+    private func resultColor(_ result: MatchResult) -> Color {
+        switch result {
+        case .win: Color(hex: 0x3D6046)
+        case .loss: Color(hex: 0xA33D2E)
+        case .draw: Color(hex: 0x665F53)
         }
     }
 
-    // MARK: - Player Strips
+    // MARK: - Player Rows
 
-    private func playerStrip(_ review: GameReview, color: PlayerColor) -> some View {
-        let augs = review.augments(for: color)
-        let captured = review.sortedCapturedBy(color)
+    private func playerRow(_ review: GameReview, color: PlayerColor, isNarrow: Bool) -> some View {
+        let hud = review.projection.players[color.rawValue]
+        let pills = AppFeatures.augmentDrafts ? hud.pills : []
+        let capturedGroups = groupedCaptured(hud.captured)
+        let wrapCaptured = isNarrow || pills.count >= 2
+        let hideAvatar = isNarrow && pills.count >= 2
+        let avatarSize: CGFloat = isNarrow ? 27 : 32
 
-        return HStack(spacing: 7) {
-            Circle()
-                .fill(color == .white ? Color(hex: 0xFAF4E6) : Color(hex: 0x2D2B27))
-                .frame(width: 10, height: 10)
-                .overlay(Circle().stroke(Palette.ink.opacity(0.35), lineWidth: 1.5))
-                .accessibilityHidden(true)
-
-            Text(review.name(for: color))
-                .font(.system(size: 13, weight: .bold))
-                .foregroundStyle(Palette.titleInk)
-                .lineLimit(1)
-                .minimumScaleFactor(0.8)
-
-            if !captured.isEmpty {
-                HStack(spacing: -3) {
-                    ForEach(Array(captured.prefix(5).enumerated()), id: \.offset) { _, kind in
-                        ChessPiece2DView(kind: kind, color: color.opposite, pieceTheme: store.profile.pieceTheme)
-                            .frame(width: 14, height: 14)
-                    }
-                }
-                .accessibilityHidden(true)
+        return HStack(spacing: isNarrow ? 4 : 6) {
+            if !hideAvatar {
+                playerAvatar(for: color, in: review.game, size: avatarSize)
+                    .accessibilityHidden(true)
             }
 
-            Spacer(minLength: 4)
+            Text(displayName(for: color, in: review.game))
+                .font(.system(size: isNarrow ? 13 : 14, weight: .semibold))
+                .foregroundStyle(Palette.titleInk)
+                .lineLimit(1)
+                .minimumScaleFactor(0.75)
+                .layoutPriority(1)
 
-            if AppFeatures.augmentDrafts {
-                HStack(spacing: 4) {
-                    ForEach(0..<3, id: \.self) { slot in
-                        if slot < augs.count, let info = AugmentLibrary.info(id: augs[slot]) {
+            if !pills.isEmpty {
+                HStack(spacing: 0) {
+                    ForEach(pills, id: \.id) { pill in
+                        if let info = AugmentLibrary.info(pill.id) {
                             Button {
                                 inspectedAugment = info
                             } label: {
-                                Text(shortAugmentName(info.name))
-                                    .font(.system(size: 10, weight: .bold))
-                                    .foregroundStyle(Palette.titleInk)
-                                    .lineLimit(1)
-                                    .padding(.horizontal, 6)
-                                    .frame(height: 22)
-                                    .frame(maxWidth: 62)
-                                    .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(tierGradient(info.tier)))
-                                    .overlay(RoundedRectangle(cornerRadius: 7, style: .continuous).stroke(tierBorder(info.tier), lineWidth: 1))
+                                AugmentArt(info: info)
+                                    .frame(width: 34, height: 34)
+                                    .background(Color(hex: 0xFFFDF8))
+                                    .clipShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
+                                    .overlay(
+                                        RoundedRectangle(cornerRadius: 9, style: .continuous)
+                                            .strokeBorder(tierBorder(info.tier), lineWidth: 2)
+                                    )
+                                    .frame(width: 44, height: 44)
+                                    .contentShape(Rectangle())
                             }
-                            .buttonStyle(.plain)
+                            .buttonStyle(.pressable)
                             .accessibilityLabel(info.name)
                             .accessibilityHint("Shows augment details")
-                        } else {
-                            RoundedRectangle(cornerRadius: 7, style: .continuous)
-                                .fill(Palette.ink.opacity(0.08))
-                                .overlay(RoundedRectangle(cornerRadius: 7, style: .continuous).stroke(Palette.ink.opacity(0.14), lineWidth: 1))
-                                .frame(width: 26, height: 22)
-                                .accessibilityHidden(true)
                         }
+                    }
+                }
+            }
+
+            Spacer(minLength: 2)
+
+            if !capturedGroups.isEmpty {
+                capturedView(
+                    groups: capturedGroups,
+                    pieceColor: color.opponent,
+                    isNarrow: isNarrow,
+                    wrap: wrapCaptured
+                )
+                .frame(maxWidth: wrapCaptured ? (isNarrow ? 84 : 92) : nil, alignment: .trailing)
+                .accessibilityHidden(true)
+            }
+        }
+        .padding(.horizontal, isNarrow ? 7 : 10)
+        .frame(minHeight: 48)
+        .background(RoundedRectangle(cornerRadius: 23, style: .continuous).fill(Color(hex: 0xFDFAF3, opacity: 0.90)))
+        .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 23, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 23, style: .continuous).stroke(Color.white.opacity(0.75), lineWidth: 1))
+        .shadow(color: Color(hex: 0x6E5424, opacity: 0.16), radius: 6, y: 2)
+    }
+
+    @ViewBuilder
+    private func playerAvatar(for color: PlayerColor, in game: ReviewGame, size: CGFloat) -> some View {
+        if game.setup.opponentKind == .samePhone {
+            if color == (game.setup.playedWhite ? .white : .black) {
+                Avatar(profile: store.profile, size: size, ring: 1.5, showLevel: false)
+            } else {
+                let name = game.playerName(for: color)
+                let initial = String(name.prefix(1)).uppercased()
+                Avatar(content: .monogram(initial.isEmpty ? "P" : initial, hue: 0.56), size: size, ring: 1.5, level: nil)
+            }
+        } else if color == game.setup.humanColor {
+            Avatar(profile: store.profile, size: size, ring: 1.5, showLevel: false)
+        } else if let bot = game.setup.opponent ?? record.opponentBotID.flatMap(BotRoster.bot(id:)) {
+            Avatar(bot: bot, size: size, ring: 1.5, showLevel: false)
+        } else {
+            let name = game.playerName(for: color)
+            let initial = String(name.prefix(1)).uppercased()
+            Avatar(content: .monogram(initial.isEmpty ? "O" : initial, hue: 0.12), size: size, ring: 1.5, level: nil)
+        }
+    }
+
+    private struct CapturedGroup: Identifiable {
+        let kind: PieceKind
+        let count: Int
+        var id: PieceKind { kind }
+    }
+
+    private func groupedCaptured(_ captured: [PieceKind]) -> [CapturedGroup] {
+        let order: [PieceKind] = [.queen, .rook, .bishop, .knight, .pawn]
+        var counts: [PieceKind: Int] = [:]
+        for kind in captured { counts[kind, default: 0] += 1 }
+        return order.compactMap { kind in
+            guard let count = counts[kind], count > 0 else { return nil }
+            return CapturedGroup(kind: kind, count: count)
+        }
+    }
+
+    @ViewBuilder
+    private func capturedView(
+        groups: [CapturedGroup],
+        pieceColor: PlayerColor,
+        isNarrow: Bool,
+        wrap: Bool
+    ) -> some View {
+        let iconSize: CGFloat = isNarrow ? 16 : 19
+        let fontSize: CGFloat = isNarrow ? 11.5 : 12.5
+        let items = groups.map { group in
+            HStack(spacing: 1) {
+                ChessPiece2DView(kind: group.kind, color: pieceColor, pieceTheme: pieceTheme)
+                    .frame(width: iconSize, height: iconSize)
+                if group.count > 1 {
+                    Text("\(group.count)")
+                        .font(.system(size: fontSize, weight: .semibold))
+                        .foregroundStyle(Color(hex: 0x4F4B41))
+                        .monospacedDigit()
+                }
+            }
+        }
+        if wrap {
+            ReviewWrapRow(spacing: 2, lineSpacing: 0) {
+                ForEach(Array(items.enumerated()), id: \.offset) { _, view in view }
+            }
+        } else {
+            HStack(spacing: 2) {
+                ForEach(Array(items.enumerated()), id: \.offset) { _, view in view }
+            }
+        }
+    }
+
+    // MARK: - Draft Overlay
+
+    private func draftOverlay(_ review: GameReview, availableWidth: CGFloat, isNarrow: Bool) -> some View {
+        let firstColor: PlayerColor = review.game.setup.opponentKind == .samePhone ? .white : review.game.setup.humanColor
+        let sides: [PlayerColor] = [firstColor, firstColor.opponent]
+        let cardWidth = min(320, max(240, availableWidth - 24))
+        let artSize = min(92, (cardWidth - 40) * 0.38)
+
+        return VStack(spacing: 8) {
+            Text("Draft")
+                .font(Typo.title(20))
+                .foregroundStyle(Palette.titleInk)
+
+            HStack(alignment: .top, spacing: 8) {
+                ForEach(sides, id: \.self) { color in
+                    let picked = draftPick(for: color, in: review)
+                    if let info = picked {
+                        Button {
+                            inspectedAugment = info
+                        } label: {
+                            VStack(spacing: 4) {
+                                Text(displayName(for: color, in: review.game))
+                                    .font(.system(size: 13, weight: .semibold))
+                                    .foregroundStyle(Color(hex: 0x6B665A))
+                                    .lineLimit(1)
+
+                                AugmentArt(info: info)
+                                    .frame(width: artSize, height: artSize)
+
+                                Text(info.name)
+                                    .font(.system(size: isNarrow ? 13 : 14.5, weight: .semibold))
+                                    .foregroundStyle(Palette.titleInk)
+                                    .multilineTextAlignment(.center)
+                                    .lineLimit(2)
+                                    .minimumScaleFactor(0.8)
+                                    .frame(minHeight: 34)
+
+                                TierBadge(tier: info.tier, small: true)
+                            }
+                            .frame(maxWidth: .infinity)
+                            .padding(.horizontal, isNarrow ? 3 : 6)
+                            .padding(.vertical, 8)
+                            .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(Color(hex: 0xFFFDF8)))
+                            .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).stroke(Color(hex: 0xE4D3A6), lineWidth: 1))
+                        }
+                        .buttonStyle(.pressable)
+                        .accessibilityLabel("\(displayName(for: color, in: review.game)): \(info.name)")
+                        .accessibilityHint("Shows augment details")
+                    } else {
+                        VStack(spacing: 4) {
+                            Text(displayName(for: color, in: review.game))
+                                .font(.system(size: 13, weight: .semibold))
+                                .foregroundStyle(Color(hex: 0x6B665A))
+                            Spacer(minLength: 12)
+                            Text("No card")
+                                .font(.system(size: 13.5, weight: .medium))
+                                .foregroundStyle(Palette.ink2)
+                            Spacer(minLength: 12)
+                        }
+                        .frame(maxWidth: .infinity, minHeight: artSize + 64)
+                        .padding(.horizontal, 6)
+                        .padding(.vertical, 8)
+                        .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(Color(hex: 0xFFFDF8)))
+                        .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).stroke(Color(hex: 0xE4D3A6), lineWidth: 1))
                     }
                 }
             }
         }
         .padding(.horizontal, 10)
-        .padding(.vertical, 6)
-        .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(Color.white.opacity(0.76)))
-        .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).stroke(Color.white.opacity(0.55), lineWidth: 1))
-        .shadow(color: .black.opacity(0.12), radius: 6, y: 2)
+        .padding(.top, 12)
+        .padding(.bottom, 10)
+        .frame(width: cardWidth)
+        .background(RoundedRectangle(cornerRadius: 22, style: .continuous).fill(Color(hex: 0xFDFBF6)))
+        .overlay(RoundedRectangle(cornerRadius: 22, style: .continuous).stroke(Color(hex: 0xC59B38, opacity: 0.5), lineWidth: 1))
+        .shadow(color: Color(hex: 0x32280F, opacity: 0.32), radius: 15, y: 12)
+    }
+
+    private func draftPick(for color: PlayerColor, in review: GameReview) -> AugmentInfo? {
+        let pills = review.projection.players[color.rawValue].pills
+        guard let last = pills.last else { return nil }
+        if review.step.text.text.contains(last.name) {
+            return AugmentLibrary.info(last.id)
+        }
+        let draftIndex = review.game.steps.prefix(through: review.index).filter { $0.kind == .draft }.count - 1
+        if draftIndex >= 0, draftIndex < pills.count {
+            return AugmentLibrary.info(pills[draftIndex].id)
+        }
+        return nil
     }
 
     // MARK: - Bottom Panel
 
-    private func bottomPanel(_ review: GameReview) -> some View {
-        VStack(spacing: 8) {
-            HStack(spacing: 8) {
-                Text(review.stepCaption)
-                    .font(.system(size: 13, weight: .bold))
-                    .foregroundStyle(Palette.titleInk)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.8)
-                    .accessibilityIdentifier("reviewCaption")
-
-                Spacer(minLength: 4)
-
-                if let badge = review.stepBadge {
-                    stepBadgePill(badge, kind: review.step.kind)
-                }
-            }
-            .padding(.horizontal, 4)
-
+    private func bottomPanel(_ review: GameReview, isNarrow: Bool, bottomPadding: CGFloat) -> some View {
+        VStack(spacing: 0) {
+            stepLine(review)
             moveStrip(review)
-
-            transportBar(review)
+            controlsRow(review, isNarrow: isNarrow)
         }
-        .padding(.horizontal, 10)
-        .padding(.top, 9)
-        .padding(.bottom, 10)
-        .background(RoundedRectangle(cornerRadius: 20, style: .continuous).fill(Color.white.opacity(0.86)))
-        .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).stroke(Color.white.opacity(0.65), lineWidth: 1))
-        .shadow(color: .black.opacity(0.18), radius: 14, y: 6)
+        .padding(.bottom, bottomPadding)
+        .background(
+            UnevenRoundedRectangle(topLeadingRadius: 24, bottomLeadingRadius: 0, bottomTrailingRadius: 0, topTrailingRadius: 24, style: .continuous)
+                .fill(Color(hex: 0xFDFBF6))
+                .ignoresSafeArea(edges: .bottom)
+        )
+        .overlay(alignment: .top) {
+            UnevenRoundedRectangle(topLeadingRadius: 24, bottomLeadingRadius: 0, bottomTrailingRadius: 0, topTrailingRadius: 24, style: .continuous)
+                .stroke(Color(hex: 0xC59B38, opacity: 0.45), lineWidth: 1)
+                .ignoresSafeArea(edges: .bottom)
+        }
+        .shadow(color: Color(hex: 0x463719, opacity: 0.16), radius: 9, y: -4)
+    }
+
+    private func stepLine(_ review: GameReview) -> some View {
+        let text = stepLineText(review.step)
+        return HStack(spacing: 8) {
+            if let mover = review.step.mover {
+                Circle()
+                    .fill(mover == .white ? Color.white : Color(hex: 0x3A3633))
+                    .frame(width: 13, height: 13)
+                    .overlay(
+                        Circle().stroke(mover == .white ? Color(hex: 0x6B665A) : Color(hex: 0x3A3633), lineWidth: 1.5)
+                    )
+                    .accessibilityHidden(true)
+            }
+            Text(text)
+                .font(.system(size: 17, weight: .semibold))
+                .foregroundStyle(Palette.titleInk)
+                .multilineTextAlignment(.center)
+                .lineLimit(2)
+                .minimumScaleFactor(0.8)
+                .accessibilityLabel(text)
+                .accessibilityIdentifier("reviewStep")
+        }
+        .frame(maxWidth: .infinity, minHeight: 36)
+        .padding(.horizontal, 14)
+        .padding(.top, 5)
+    }
+
+    private func stepLineText(_ step: ReviewGame.Step) -> String {
+        switch step.kind {
+        case .start: "Start position"
+        case .draft: "Draft"
+        case .move, .pair, .ability, .end: step.text.spoken
+        }
     }
 
     private func moveStrip(_ review: GameReview) -> some View {
-        ScrollViewReader { proxy in
+        let visibleSteps = Array(review.game.steps.dropFirst())
+
+        return ScrollViewReader { proxy in
             ScrollView(.horizontal, showsIndicators: false) {
-                LazyHStack(spacing: 5) {
-                    ForEach(review.game.steps, id: \.index) { step in
-                        let selected = step.index == review.index
-                        Button {
-                            review.go(to: step.index)
-                        } label: {
-                            Text(GameReview.pillLabel(for: step))
-                                .font(.system(size: 12, weight: .semibold))
+                LazyHStack(spacing: 4) {
+                    ForEach(Array(visibleSteps.enumerated()), id: \.element.id) { offset, step in
+                        if let numberText = moveNumberPrefix(at: offset, in: visibleSteps) {
+                            Text(numberText)
+                                .font(.system(size: 14))
+                                .foregroundStyle(Color(hex: 0x6B665A))
                                 .monospacedDigit()
-                                .lineLimit(1)
-                                .foregroundStyle(pillForeground(kind: step.kind, selected: selected))
-                                .padding(.horizontal, 10)
-                                .padding(.vertical, 6)
-                                .background(Capsule().fill(pillBackground(kind: step.kind, selected: selected)))
-                                .overlay(Capsule().stroke(pillBorder(kind: step.kind, selected: selected), lineWidth: 1))
+                                .padding(.leading, 8)
+                                .accessibilityHidden(true)
+                        }
+
+                        let selected = step.id == review.index
+                        Button {
+                            review.go(to: step.id)
+                        } label: {
+                            HStack(spacing: 6) {
+                                Text(stripLabel(for: step))
+                                    .font(.system(size: 16, weight: step.kind == .end ? .semibold : .medium))
+                                    .lineLimit(1)
+
+                                ForEach(step.text.cards, id: \.self) { cardID in
+                                    if let info = AugmentLibrary.info(cardID) {
+                                        AugmentArt(info: info)
+                                            .frame(width: 22, height: 22)
+                                            .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+                                            .accessibilityHidden(true)
+                                    }
+                                }
+                            }
+                            .foregroundStyle(stripForeground(kind: step.kind, selected: selected))
+                            .padding(.horizontal, 10)
+                            .frame(minWidth: 44, minHeight: 44)
+                            .background(
+                                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                    .fill(stripBackground(kind: step.kind, selected: selected))
+                            )
+                            .overlay(
+                                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                    .strokeBorder(selected ? Color(hex: 0x59755E) : .clear, lineWidth: 2)
+                            )
                         }
                         .buttonStyle(.plain)
-                        .id(step.index)
-                        .accessibilityIdentifier("reviewMove-\(step.index)")
-                        .accessibilityLabel(step.move.spoken)
+                        .id(step.id)
+                        .accessibilityIdentifier("reviewMove-\(step.id)")
+                        .accessibilityLabel(step.text.spoken)
                         .accessibilityAddTraits(selected ? .isSelected : [])
                     }
+
+                    if review.game.isCut {
+                        Text("The rest of this game can't be shown.")
+                            .font(.system(size: 14.5, weight: .medium))
+                            .foregroundStyle(Color(hex: 0x8A3324))
+                            .padding(.horizontal, 10)
+                            .frame(minHeight: 44)
+                    }
                 }
-                .padding(.horizontal, 2)
-                .padding(.vertical, 2)
+                .padding(.horizontal, 10)
+                .padding(.vertical, 4)
+            }
+            .overlay(alignment: .bottom) {
+                Rectangle()
+                    .fill(Color(hex: 0xCEAE6E, opacity: 0.45))
+                    .frame(height: 1)
+            }
+            .onAppear {
+                if review.index > 0 {
+                    proxy.scrollTo(review.index, anchor: .center)
+                }
             }
             .onChange(of: review.index) { _, target in
+                guard target > 0 else { return }
                 if reduceMotion || review.setsPosition {
                     proxy.scrollTo(target, anchor: .center)
                 } else {
@@ -353,14 +699,57 @@ struct GameReviewView: View {
         }
     }
 
-    private func transportBar(_ review: GameReview) -> some View {
-        HStack(spacing: 6) {
-            transportButton(systemImage: "backward.end.fill", label: "Start", disabled: review.isAtStart) {
+    private func moveNumberPrefix(at offset: Int, in steps: [ReviewGame.Step]) -> String? {
+        let step = steps[offset]
+        guard step.kind == .move || step.kind == .pair || step.kind == .ability else { return nil }
+        if step.mover == .white {
+            return "\(step.number)."
+        }
+        if offset == 0 {
+            return "\(step.number)."
+        }
+        let previous = steps[offset - 1]
+        if previous.mover != .white || previous.number != step.number {
+            return "\(step.number)."
+        }
+        return nil
+    }
+
+    private func stripLabel(for step: ReviewGame.Step) -> String {
+        switch step.kind {
+        case .draft: "Draft"
+        case .start: "Start"
+        case .move, .pair, .ability, .end: step.text.text
+        }
+    }
+
+    private func stripBackground(kind: ReviewGame.Step.Kind, selected: Bool) -> Color {
+        if selected { return Color(hex: 0xD5E3D5) }
+        switch kind {
+        case .draft: return Color(hex: 0xFDF5E2)
+        case .end: return Color(hex: 0xF2EFE6)
+        case .start, .move, .pair, .ability: return .clear
+        }
+    }
+
+    private func stripForeground(kind: ReviewGame.Step.Kind, selected: Bool) -> Color {
+        if selected { return Color(hex: 0x24382B) }
+        switch kind {
+        case .draft: return Color(hex: 0x5C4408)
+        case .end: return Color(hex: 0x2B2720)
+        case .start, .move, .pair, .ability: return Palette.ink
+        }
+    }
+
+    private func controlsRow(_ review: GameReview, isNarrow: Bool) -> some View {
+        let canPlay = review.game.steps.count > 1
+        return HStack(spacing: isNarrow ? 2 : 8) {
+            controlButton(systemImage: "backward.end.fill", label: "First", disabled: review.isAtStart) {
                 review.first()
             }
             .accessibilityIdentifier("reviewFirst")
 
-            transportButton(systemImage: "chevron.left", label: "Previous move", disabled: review.isAtStart) {
+            controlButton(systemImage: "chevron.left", label: "Back", disabled: review.isAtStart) {
                 review.back()
             }
             .accessibilityIdentifier("reviewBack")
@@ -369,45 +758,60 @@ struct GameReviewView: View {
                 review.togglePlay()
             } label: {
                 Image(systemName: review.isPlaying ? "pause.fill" : "play.fill")
-                    .font(.system(size: 16, weight: .bold))
-                    .foregroundStyle(Color(hex: 0x241C0C))
-                    .frame(maxWidth: .infinity)
-                    .frame(height: 38)
-                    .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Gradients.goldButton))
-                    .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).stroke(Color(hex: 0xB78529), lineWidth: 1))
-                    .shadow(color: Color(hex: 0xB0822D).opacity(0.28), radius: 6, y: 2)
+                    .font(.system(size: 18, weight: .bold))
+                    .foregroundStyle(.white)
+                    .frame(width: 52, height: 48)
+                    .background(
+                        RoundedRectangle(cornerRadius: 24, style: .continuous)
+                            .fill(LinearGradient(colors: [Color(hex: 0x7C9A82), Color(hex: 0x567660)], startPoint: .top, endPoint: .bottom))
+                    )
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 24, style: .continuous)
+                            .strokeBorder(Color(hex: 0xD3B062), lineWidth: 1.5)
+                    )
             }
-            .buttonStyle(TactileButtonStyle())
-            .disabled(!review.isPlayable)
-            .opacity(review.isPlayable ? 1 : 0.34)
+            .buttonStyle(.pressable)
+            .disabled(!canPlay)
+            .opacity(canPlay ? 1 : 0.36)
             .accessibilityLabel(review.isPlaying ? "Pause" : "Play")
             .accessibilityIdentifier("reviewPlay")
 
-            transportButton(systemImage: "chevron.right", label: "Next move", disabled: review.isAtEnd) {
+            controlButton(systemImage: "chevron.right", label: "Forward", disabled: review.isAtEnd) {
                 review.forward()
             }
             .accessibilityIdentifier("reviewForward")
 
-            transportButton(systemImage: "forward.end.fill", label: "End", disabled: review.isAtEnd) {
+            controlButton(systemImage: "forward.end.fill", label: "Last", disabled: review.isAtEnd) {
                 review.last()
             }
             .accessibilityIdentifier("reviewLast")
+
+            controlButton(systemImage: "arrow.up.arrow.down", label: "Flip board", disabled: false) {
+                review.flip()
+            }
+            .accessibilityIdentifier("reviewFlip")
         }
+        .frame(height: 56)
+        .padding(.horizontal, isNarrow ? 2 : 8)
     }
 
-    private func transportButton(systemImage: String, label: String, disabled: Bool, action: @escaping () -> Void) -> some View {
+    private func controlButton(
+        systemImage: String,
+        label: String,
+        disabled: Bool,
+        action: @escaping () -> Void
+    ) -> some View {
         Button(action: action) {
             Image(systemName: systemImage)
-                .font(.system(size: 15, weight: .semibold))
-                .foregroundStyle(Palette.titleInk)
-                .frame(maxWidth: .infinity)
-                .frame(height: 38)
-                .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Color.white))
-                .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).stroke(Color(hex: 0xDFD8C7), lineWidth: 1))
+                .font(.system(size: 16, weight: .semibold))
+                .foregroundStyle(Color(hex: 0x2B2720))
+                .frame(width: 44, height: 44)
+                .background(Circle().fill(Color(hex: 0xFFFDF8)))
+                .overlay(Circle().strokeBorder(Color(hex: 0xC59B38, opacity: 0.42), lineWidth: 1))
         }
-        .buttonStyle(TactileButtonStyle())
+        .buttonStyle(.pressable)
         .disabled(disabled)
-        .opacity(disabled ? 0.34 : 1)
+        .opacity(disabled ? 0.36 : 1)
         .accessibilityLabel(label)
     }
 
@@ -418,151 +822,100 @@ struct GameReviewView: View {
             ParchmentBackground()
 
             VStack(spacing: 0) {
-                HStack {
-                    GlassIconButton(systemImage: "chevron.left", label: "Back", size: 36, action: onClose)
-                        .accessibilityIdentifier("reviewClose")
-                    Spacer()
-                    Text("vs \(record.opponentName)")
-                        .font(.system(size: 16, weight: .bold))
-                        .foregroundStyle(Palette.titleInk)
-                        .lineLimit(1)
-                    Spacer()
-                    Color.clear.frame(width: 36, height: 36)
-                }
-                .padding(.horizontal, 16)
-                .padding(.top, 8)
+                headerBar(title: "You vs \(record.opponentName)", showModeToggle: false, onBack: onClose)
 
                 Spacer()
 
-                VStack(spacing: 14) {
-                    ZStack {
-                        Circle()
-                            .fill(Color(hex: 0xF4EFE2))
-                            .frame(width: 54, height: 54)
-                        Image(systemName: "eye")
-                            .font(.system(size: 22, weight: .medium))
-                            .foregroundStyle(Color(hex: 0x7A705E))
-                    }
-                    .accessibilityHidden(true)
-
-                    Text("vs \(record.opponentName)")
-                        .font(Typo.title(22))
-                        .foregroundStyle(Palette.titleInk)
-                        .multilineTextAlignment(.center)
-
-                    HStack(spacing: 6) {
-                        summaryPill(record.mode.title)
-                        summaryPill(record.endReason.subtitle)
-                        summaryPill("\(record.turns) \(record.turns == 1 ? "turn" : "turns")")
-                    }
+                VStack(spacing: 16) {
+                    Image("knight-medallion")
+                        .resizable()
+                        .scaledToFit()
+                        .frame(width: 112, height: 112)
+                        .opacity(0.9)
+                        .accessibilityHidden(true)
 
                     Text(message)
-                        .font(.subheadline)
-                        .foregroundStyle(Palette.ink2)
+                        .font(.system(size: 17))
+                        .foregroundStyle(Palette.ink)
                         .multilineTextAlignment(.center)
                         .fixedSize(horizontal: false, vertical: true)
-                        .padding(.top, 2)
-
-                    Button(action: onClose) {
-                        Text(backButtonTitle)
-                            .font(.system(size: 15, weight: .semibold))
-                            .foregroundStyle(.white)
-                            .frame(maxWidth: .infinity)
-                            .padding(.vertical, 13)
-                            .background(Capsule().fill(Palette.titleInk))
-                    }
-                    .buttonStyle(TactileButtonStyle())
-                    .padding(.top, 6)
-                    .accessibilityIdentifier("reviewUnavailableBack")
+                        .padding(.horizontal, 18)
+                        .padding(.vertical, 20)
+                        .frame(maxWidth: 330)
+                        .cardSurface(.ivory, radius: 22)
+                        .accessibilityElement(children: .contain)
+                        .accessibilityIdentifier("reviewUnavailable")
                 }
-                .padding(.horizontal, 22)
-                .padding(.vertical, 28)
-                .cardSurface(radius: 24)
-                .padding(.horizontal, 16)
-                .accessibilityElement(children: .contain)
-                .accessibilityIdentifier("reviewUnavailable")
+                .padding(.horizontal, 24)
+                .padding(.bottom, 70)
 
                 Spacer()
             }
         }
     }
 
-    private func summaryPill(_ text: String) -> some View {
-        Text(text)
-            .font(.system(size: 11, weight: .semibold))
-            .foregroundStyle(Palette.ink2)
-            .lineLimit(1)
-            .minimumScaleFactor(0.75)
-            .padding(.horizontal, 10)
-            .padding(.vertical, 5)
-            .background(Capsule().fill(Color(hex: 0xF4EFE2)))
-    }
-
     // MARK: - Styling Helpers
-
-    private func shortAugmentName(_ name: String) -> String {
-        name.split(separator: " ").first.map(String.init) ?? name
-    }
-
-    private func tierGradient(_ tier: AugmentTier) -> LinearGradient {
-        switch tier {
-        case .silver:
-            return LinearGradient(colors: [Color(hex: 0xF5F6F8), Color(hex: 0xDDE1E6)], startPoint: .top, endPoint: .bottom)
-        case .gold:
-            return LinearGradient(colors: [Color(hex: 0xFDF2D4), Color(hex: 0xECD18D)], startPoint: .top, endPoint: .bottom)
-        case .prismatic:
-            return LinearGradient(colors: [Color(hex: 0xF0E8FF), Color(hex: 0xD8C8F5)], startPoint: .top, endPoint: .bottom)
-        }
-    }
 
     private func tierBorder(_ tier: AugmentTier) -> Color {
         switch tier {
-        case .silver: Color(hex: 0xA5ACB5)
-        case .gold: Color(hex: 0xC49743)
-        case .prismatic: Color(hex: 0x9E84CF)
+        case .silver: Color(hex: 0x8D939A)
+        case .gold: Color(hex: 0xC59B38)
+        case .prismatic: Color(hex: 0xB3A9C9)
+        }
+    }
+}
+
+/// Right-aligned wrapping row for captured pieces on narrow screens or when multiple cards are shown.
+private struct ReviewWrapRow: Layout {
+    var spacing: CGFloat = 2
+    var lineSpacing: CGFloat = 0
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let maxWidth = proposal.width ?? .infinity
+        let rows = layoutRows(maxWidth: maxWidth, subviews: subviews)
+        let width = rows.map(\.width).max() ?? 0
+        let height = rows.reduce(CGFloat(0)) { $0 + $1.height } + CGFloat(max(0, rows.count - 1)) * lineSpacing
+        return CGSize(width: width, height: height)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        let rows = layoutRows(maxWidth: bounds.width, subviews: subviews)
+        var y = bounds.minY
+        for row in rows {
+            var x = bounds.maxX - row.width
+            for (index, size) in row.items {
+                subviews[index].place(
+                    at: CGPoint(x: x, y: y + (row.height - size.height) / 2),
+                    proposal: ProposedViewSize(size)
+                )
+                x += size.width + spacing
+            }
+            y += row.height + lineSpacing
         }
     }
 
-    private func stepBadgePill(_ text: String, kind: ReviewGame.Kind) -> some View {
-        let colors: (Color, Color) = switch kind {
-        case .draft: (Color(hex: 0xEFE5FF), Color(hex: 0x6541A8))
-        case .ability: (Color(hex: 0xFDF0D2), Color(hex: 0x8C6115))
-        default: (Color(hex: 0xEBE7DC), Color(hex: 0x4A453B))
-        }
-        return Text(text)
-            .font(.system(size: 10, weight: .bold))
-            .tracking(0.5)
-            .textCase(.uppercase)
-            .foregroundStyle(colors.1)
-            .padding(.horizontal, 7)
-            .padding(.vertical, 3)
-            .background(Capsule().fill(colors.0))
+    private struct Row {
+        var items: [(Int, CGSize)] = []
+        var width: CGFloat = 0
+        var height: CGFloat = 0
     }
 
-    private func pillBackground(kind: ReviewGame.Kind, selected: Bool) -> Color {
-        switch kind {
-        case .draft: selected ? Color(hex: 0x5E3CA0) : Color(hex: 0xF6F1FF)
-        case .ability: selected ? Color(hex: 0x8C6115) : Color(hex: 0xFDF7E7)
-        case .end: selected ? Palette.titleInk : Color(hex: 0xF0ECE0)
-        case .start, .move: selected ? Palette.titleInk : Color(hex: 0xFAF7EF)
+    private func layoutRows(maxWidth: CGFloat, subviews: Subviews) -> [Row] {
+        var rows: [Row] = []
+        var current = Row()
+        for (index, subview) in subviews.enumerated() {
+            let size = subview.sizeThatFits(.unspecified)
+            let added = current.items.isEmpty ? size.width : spacing + size.width
+            if !current.items.isEmpty, current.width + added > maxWidth {
+                rows.append(current)
+                current = Row(items: [(index, size)], width: size.width, height: size.height)
+            } else {
+                current.items.append((index, size))
+                current.width += added
+                current.height = max(current.height, size.height)
+            }
         }
-    }
-
-    private func pillForeground(kind: ReviewGame.Kind, selected: Bool) -> Color {
-        if selected { return .white }
-        switch kind {
-        case .draft: return Color(hex: 0x5E3CA0)
-        case .ability: return Color(hex: 0x7C5412)
-        case .end, .start, .move: return Color(hex: 0x494338)
-        }
-    }
-
-    private func pillBorder(kind: ReviewGame.Kind, selected: Bool) -> Color {
-        switch kind {
-        case .draft: selected ? Color(hex: 0x5E3CA0) : Color(hex: 0xCCB9EE)
-        case .ability: selected ? Color(hex: 0x8C6115) : Color(hex: 0xE2C686)
-        case .end: selected ? Palette.titleInk : Color(hex: 0xCDC5B1)
-        case .start, .move: selected ? Palette.titleInk : Color(hex: 0xDFD8C7)
-        }
+        if !current.items.isEmpty { rows.append(current) }
+        return rows
     }
 }

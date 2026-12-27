@@ -10,6 +10,7 @@ struct HistoryView: View {
     @State private var filter: HistoryFilter = .all
     @State private var searching = false
     @State private var query = ""
+    @State private var reviewRecord: MatchRecord?
     @FocusState private var searchFocused: Bool
 
     enum HistoryFilter: String, CaseIterable, Hashable {
@@ -90,8 +91,12 @@ struct HistoryView: View {
                             .padding(.top, 18)
                             .padding(.bottom, 8)
                         ForEach(group.items) { m in
-                            MatchRow(match: m, now: now)
-                                .padding(.bottom, 12)
+                            Button { reviewRecord = m } label: {
+                                MatchRow(match: m, now: now, hasArchive: store.archive.has(m.id))
+                            }
+                            .buttonStyle(.pressable)
+                            .accessibilityIdentifier("historyRow-\(m.id.uuidString)")
+                            .padding(.bottom, 12)
                         }
                     }
                 }
@@ -231,10 +236,10 @@ struct RatingSparkline: View {
 }
 
 /// One finished match (Profile → Recent Matches, History).
-private struct MatchRow: View {
+struct MatchRow: View {
     let match: MatchRecord
-    var hasArchive: Bool = false
     let now: Date
+    var hasArchive: Bool = false
 
     var body: some View {
         HStack(spacing: 12) {
@@ -259,6 +264,12 @@ private struct MatchRow: View {
                     .lineLimit(1)
             }
             .fixedSize()
+            if hasArchive {
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 18, weight: .medium))
+                    .foregroundStyle(Palette.ink2)
+                    .accessibilityHidden(true)
+            }
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 14)
