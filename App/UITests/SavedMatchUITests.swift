@@ -13,9 +13,12 @@ final class SavedMatchUITests: XCTestCase {
     // MARK: Helpers
 
     private func launch(_ arguments: String...) {
-        app.launchArguments = ["-demo", "-uiTestSavedMatch"] + arguments
+        app.launchArguments = ["-demo", "-uiTestSavedMatch"] + (flat ? ["-uiTestFlat"] : []) + arguments
         app.launch()
     }
+
+    /// The top-down board instead of the 3D one.
+    private var flat = false
 
     /// Nothing gets a chance to save: the process is killed.
     private func relaunch() {
@@ -68,21 +71,38 @@ final class SavedMatchUITests: XCTestCase {
 
     private func waitForDraft(line: UInt = #line) {
         let card = app.buttons["draftCard-0"].firstMatch
-        wait(30, "the draft is open", line: line) { card.exists && card.isHittable && !element("matchIntro").exists }
+        // Over the flat board XCTest calls a card in plain sight not hittable; `pickCard` sends a real touch.
+        wait(30, "the draft is open", line: line) {
+            card.exists && (flat || card.isHittable) && !element("matchIntro").exists
+        }
         Thread.sleep(forTimeInterval: 1.2)
     }
 
     private var offers: [String] { (0..<3).map { app.buttons["draftCard-\($0)"].firstMatch.label } }
 
     private func tapSquare(_ file: Int, _ rank: Int) {
+        if flat {
+            let square = CGVector(dx: (Double(file) + 0.5) / 8, dy: (Double(7 - rank) + 0.5) / 8)
+            return element("board2D").coordinate(withNormalizedOffset: square).tap()
+        }
         let board = element("board3D")
         board.coordinate(withNormalizedOffset: normalizedBoardPoint(file: file, rank: rank, in: board.frame)).tap()
     }
 
+    private func pickCard() {
+        let card = app.buttons["draftCard-0"].firstMatch
+        if flat {
+            card.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+        } else {
+            card.tap()
+        }
+    }
+
     /// Picks a card, plays e4 and waits for the bot. Returns the position.
     private func playOneTurn() -> String {
-        app.buttons["draftCard-0"].firstMatch.tap()
-        wait(20, "the draft closes") { !element("draftOverlay").exists }
+        pickCard()
+        // Well before the draft's own 30 seconds are over: the touch must have picked the card.
+        wait(flat ? 10 : 20, "the draft closes") { !element("draftOverlay").exists }
         Thread.sleep(forTimeInterval: 2)
         let start = position
         tapSquare(4, 1)
@@ -119,6 +139,23 @@ final class SavedMatchUITests: XCTestCase {
         assertBoard(before)
         shot("150-board-after-relaunch")
         // It goes on: White moves again.
+        Thread.sleep(forTimeInterval: 1)
+        tapSquare(3, 1)
+        Thread.sleep(forTimeInterval: 0.6)
+        tapSquare(3, 2)
+        wait(10, "the next move is played") { position != before }
+    }
+
+    func testKilledMatchIsBackOnTheFlatBoard() {
+        flat = true
+        launch("-uiTestSavedMatchReset")
+        startMatch()
+        let before = playOneTurn()
+        relaunch()
+        assertBoard(before)
+        XCTAssertTrue(element("board2D").exists, "the top-down board")
+        XCTAssertFalse(element("board3D").exists)
+        shot("155-flat-board-after-relaunch")
         Thread.sleep(forTimeInterval: 1)
         tapSquare(3, 1)
         Thread.sleep(forTimeInterval: 0.6)

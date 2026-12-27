@@ -56,6 +56,9 @@ struct PlayHomeView: View {
 
     @Environment(OnlineSession.self) private var online: OnlineSession?
     @State private var onlineEntry: OnlineEntry?
+    /// The end of the minute whose result was already asked for, so coming back without an answer
+    /// does not ask again by itself.
+    @State private var resultAskedFor: Date?
 
     /// A running online match blocks every new game until it is rejoined or left.
     private var locked: Bool { online?.savedMatch != nil }
@@ -75,11 +78,15 @@ struct PlayHomeView: View {
                 .entrance(0)
                 .offset(y: departed ? -150 : 0)
             if let online, let seat = online.savedMatch {
-                RejoinCard(friendName: seat.friendName,
-                           onRejoin: { onlineEntry = .rejoin },
+                RejoinCard(seat: seat,
+                           isOnTop: visible && onlineEntry == nil && scenePhase == .active,
+                           onRejoin: { rejoin(seat) },
                            onLeave: {
-                               if let record = online.leave()?.recordedMatch { store.record(record) }
-                           })
+                               // The referee's answer comes later, with the result.
+                               let store = store
+                               online.leave { $0.recordIfFinished(into: store) }?.recordIfFinished(into: store)
+                           },
+                           onMinuteOver: { if resultAskedFor != seat.backBy { rejoin(seat) } })
                     .padding(.horizontal, 14)
                     .padding(.top, 8)
             }
@@ -302,11 +309,19 @@ struct PlayHomeView: View {
         coverWhenClear()
     }
 
+    /// Back into the online match, or to its result if the minute is over.
+    private func rejoin(_ seat: SavedSeat) {
+        guard onlineEntry == nil else { return }
+        if let end = seat.backBy, end <= Date() { resultAskedFor = end }
+        onlineEntry = .rejoin
+    }
+
     /// Back to the board that was on the screen when the app was closed. An online match goes first.
     private func reopenAtLaunch() {
         guard !launched else { return }
         launched = true
-        guard !locked, let match = savedMatches.matchToReopen() else { return }
+        if let seat = online?.savedMatch { return rejoin(seat) }
+        guard let match = savedMatches.matchToReopen() else { return }
         withoutAnimation { departed = true }
         open(match, fadesIn: false)
     }

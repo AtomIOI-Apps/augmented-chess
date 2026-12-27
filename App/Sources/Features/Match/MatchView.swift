@@ -34,8 +34,7 @@ struct MatchView: View {
     @State private var confirmClose = false
     @State private var confirmResign = false
     @State private var confirmDraw = false
-    /// The match is being left: an online resignation is recorded, not celebrated, and a local
-    /// match stands still.
+    /// The match is being left: nothing is celebrated any more, and a local match stands still.
     @State private var leaving = false
     @State private var showBoardSettings = false
     @State private var cameraHaptic = 0
@@ -613,7 +612,7 @@ struct MatchView: View {
 
         return HStack(spacing: 10) {
             GlassIconButton(systemImage: "xmark", tint: Palette.ink, size: 42) {
-                // A local match waits on the Play tab; an online one is lost.
+                // A local match waits on the Play tab; an online one waits for a minute.
                 if online == nil { exitMatch() } else { confirmClose = true }
             }
             .accessibilityIdentifier("matchClose")
@@ -642,7 +641,7 @@ struct MatchView: View {
                                   let rank = playerRank(for: color, controller: controller) {
                             compactRankPill(rank: rank)
                         } else {
-                            Text(sideLabel(color, controller: controller))
+                            sideLabel(color, controller: controller)
                                 .font(.system(size: 11.5, weight: .semibold))
                                 .foregroundStyle(Palette.ink2)
                         }
@@ -1156,10 +1155,13 @@ struct MatchView: View {
         )
     }
 
-    private func sideLabel(_ color: PlayerColor, controller: MatchController) -> String {
-        guard let online else { return color == .white ? "White" : "Black" }
-        let theirTurn = !controller.isFinished && controller.state.draft == nil && controller.state.sideToMove == color
-        return OnlineMatchCopy.friendStatus(color, theirTurn: theirTurn, away: online.session.friend == .away)
+    @ViewBuilder
+    private func sideLabel(_ color: PlayerColor, controller: MatchController) -> some View {
+        if let online {
+            OnlineFriendStatus(session: online.session, controller: controller, color: color)
+        } else {
+            Text(color == .white ? "White" : "Black")
+        }
     }
 
     @ViewBuilder
@@ -1294,6 +1296,7 @@ struct MatchView: View {
             savedMatches.finish(controller)
         } else {
             controller.recordIfFinished(into: store)
+            online?.session.noteRecorded()
         }
         let sequence = FinishSequence(reason: reason, steps: controller.animationBatch.events.count,
                                       reduceMotion: reduceMotion, fullEffects: showsFullEffects(controller))

@@ -90,8 +90,26 @@ final class OnlineEntryUITests: XCTestCase {
         shot("94-online-used-code")
     }
 
+    func testAMatchThatIsGoneDoesNotLockPlay() {
+        app = XCUIApplication()
+        app.launchArguments = ["-demo", "-uiTestOnline", "-uiTestOnlineRejoin"]
+        app.launch()
+        let back = app.alerts["That game is gone"].buttons["Back to Play"]
+        appears(back)
+        back.tap()
+        let play = app.buttons["playButton"]
+        appears(play)
+        XCTAssertTrue(play.isEnabled)
+        XCTAssertFalse(app.buttons["leaveMatch"].exists)
+    }
+
+    /// The launch goes back into the match by itself. With no server, the way out is still there.
     func testRejoinCardAndLeave() {
-        launch(["-uiTestOnlineRejoin"])
+        app = XCUIApplication()
+        app.launchArguments = ["-demo", "-uiTestOnline", "-uiTestOnlineRejoin", "-uiTestOnlineOffline"]
+        app.launch()
+        appears(app.descendants(matching: .any)["rejoining"].firstMatch)
+        app.buttons["onlineBack"].tap()
         let leave = app.buttons["leaveMatch"]
         appears(leave)
         XCTAssertFalse(app.buttons["playButton"].isEnabled)

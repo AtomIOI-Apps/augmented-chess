@@ -24,7 +24,7 @@ struct OnlineMatch {
         return reported && session.phase != .loading
     }
 
-    /// Leaving on purpose: a running match is resigned, and what finished is recorded.
+    /// Leaving on purpose: a running match keeps the seat for a minute, and what finished is recorded.
     func leave(into store: AppStore) {
         controller?.recordIfFinished(into: store)
         session.leave()?.recordIfFinished(into: store)
@@ -152,6 +152,26 @@ struct OnlineBannerLayer: View {
         .cardSurface(radius: 20)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("onlineBanner")
+    }
+}
+
+/// The line under the friend's name; while they are away, with the time they have to come back.
+struct OnlineFriendStatus: View {
+    let session: OnlineSession
+    let controller: MatchController
+    let color: PlayerColor
+
+    var body: some View {
+        let theirTurn = !controller.isFinished && controller.state.draft == nil && controller.state.sideToMove == color
+        let away = !controller.isFinished && session.friend == .away
+        TimelineView(.periodic(from: .now, by: away ? 0.25 : 60)) { _ in
+            Text(OnlineMatchCopy.friendStatus(
+                color, theirTurn: theirTurn, away: away,
+                secondsLeft: session.friendBackBy.map { OnlineMatchCopy.secondsLeft(until: $0, now: Date()) }))
+                .monospacedDigit()
+                .lineLimit(1)
+                .accessibilityIdentifier("friendStatus")
+        }
     }
 }
 

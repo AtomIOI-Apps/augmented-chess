@@ -109,7 +109,7 @@ final class RecordedReasonTests: XCTestCase {
     func testEveryReasonSurvivesAndOlderAppsCanReadIt() throws {
         let stand: [EndReason: OldEndReason] = [
             .checkmate: .kingCaptured, .repetition: .drawAgreed, .fiftyMoves: .drawAgreed,
-            .insufficientMaterial: .drawAgreed, .timeoutDraw: .drawAgreed,
+            .insufficientMaterial: .drawAgreed, .timeoutDraw: .drawAgreed, .abandoned: .resignation,
         ]
         for reason in EndReason.allCases {
             let original = record(reason)

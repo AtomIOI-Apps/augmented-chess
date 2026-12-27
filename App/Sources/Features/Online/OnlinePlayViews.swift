@@ -106,11 +106,17 @@ struct SavedMatchCard: View {
 
 /// A match is still running: the way back into it, or out of it.
 struct RejoinCard: View {
-    let friendName: String?
+    let seat: SavedSeat
+    /// The card can be seen and nothing covers it.
+    let isOnTop: Bool
     let onRejoin: () -> Void
     let onLeave: () -> Void
+    /// The minute is over: the referee has the result.
+    let onMinuteOver: () -> Void
 
     @State private var confirming = false
+
+    private var friendName: String? { seat.friendName }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -120,10 +126,16 @@ struct RejoinCard: View {
                     .font(.system(size: 18, weight: .bold))
                     .foregroundStyle(Palette.ink)
                     .accessibilityIdentifier("rejoinTitle")
-                Text(friendName == nil ? "Your game is still open." : "Your clock keeps running while you are away.")
-                    .font(.footnote)
-                    .foregroundStyle(Palette.ink2)
-                    .fixedSize(horizontal: false, vertical: true)
+                TimelineView(.periodic(from: .now, by: 0.25)) { _ in
+                    Text(OnlineMatchCopy.rejoinNote(
+                        hasFriend: friendName != nil,
+                        secondsLeft: seat.backBy.map { OnlineMatchCopy.secondsLeft(until: $0, now: Date()) }))
+                        .font(.footnote)
+                        .monospacedDigit()
+                        .foregroundStyle(Palette.ink2)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .accessibilityIdentifier("rejoinNote")
+                }
             }
             Button("Rejoin Match", action: onRejoin)
                 .buttonStyle(.primary)
@@ -137,6 +149,11 @@ struct RejoinCard: View {
         }
         .padding(14)
         .cardSurface(.gold)
+        .task(id: isOnTop && !confirming ? seat.resultDue : nil) {
+            guard isOnTop, !confirming, let due = seat.resultDue else { return }
+            try? await Task.sleep(for: .seconds(max(0, due.timeIntervalSinceNow)))
+            if !Task.isCancelled { onMinuteOver() }
+        }
         .alert("Leave this match?", isPresented: $confirming) {
             Button("Leave and lose", role: .destructive, action: onLeave)
             Button("Keep playing", role: .cancel) {}

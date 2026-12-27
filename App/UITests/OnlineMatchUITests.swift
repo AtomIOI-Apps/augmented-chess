@@ -33,9 +33,10 @@ final class OnlineMatchUITests: XCTestCase {
         element.tap()
     }
 
-    private func wait(for element: XCUIElement, _ format: String, file: StaticString = #filePath, line: UInt = #line) {
+    private func wait(for element: XCUIElement, _ format: String, timeout: TimeInterval = 30,
+                      file: StaticString = #filePath, line: UInt = #line) {
         let met = XCTNSPredicateExpectation(predicate: NSPredicate(format: format), object: element)
-        XCTAssertEqual(XCTWaiter().wait(for: [met], timeout: 30), .completed, "\(element) \(format)",
+        XCTAssertEqual(XCTWaiter().wait(for: [met], timeout: timeout), .completed, "\(element) \(format)",
                        file: file, line: line)
     }
 
@@ -82,8 +83,32 @@ final class OnlineMatchUITests: XCTestCase {
         app.buttons["Resign"].firstMatch.tap()
     }
 
-    private func result(_ title: String) {
-        wait(for: app.staticTexts["resultTitle"], "exists == true AND label == '\(title)'")
+    private func result(_ title: String, timeout: TimeInterval = 30) {
+        wait(for: app.staticTexts["resultTitle"], "exists == true AND label == '\(title)'", timeout: timeout)
+    }
+
+    /// Straight into the match of an app that was closed, without a tap.
+    private func launchClosed(_ argument: String, _ extra: String...) {
+        app = XCUIApplication()
+        app.launchArguments = ["-demo", "-uiTestOnline", argument] + extra
+        app.launch()
+    }
+
+    private func leave() {
+        tap(app.buttons["matchClose"])
+        tap(app.buttons["Leave"])
+        appears(app.staticTexts["rejoinNote"])
+    }
+
+    /// Home from the result, and the match is in History once.
+    private func homeAndOneInHistory() {
+        tap(app.buttons["resultHome"])
+        wait(for: app.staticTexts["resultTitle"], "exists == false")
+        appears(app.tabBars.buttons["History"])
+        XCTAssertFalse(app.buttons["rejoinMatch"].exists, "nothing to come back to")
+        tap(app.tabBars.buttons["History"])
+        appears(app.staticTexts["vs Alex"].firstMatch)
+        XCTAssertEqual(app.staticTexts.matching(identifier: "vs Alex").count, 1)
     }
 
     func testStartDraftAndFirstMoveWithAnAnswer() {
@@ -166,16 +191,78 @@ final class OnlineMatchUITests: XCTestCase {
         wait(for: status, "label == 'Your Turn'")
     }
 
-    func testLeavingIsAResignationInHistory() {
+    func testLeaveAndComeBackWithinTheMinute() {
         startMatch()
         draft()
         tap(app.buttons["matchClose"])
-        appears(app.buttons["Leave and resign"])
+        appears(app.staticTexts["You have 1 minute to come back. After that you lose. Your clock keeps running."])
+        Thread.sleep(forTimeInterval: 0.6)
         shot("117-online-leave")
-        app.buttons["Leave and resign"].tap()
+        app.buttons["Leave"].firstMatch.tap()
+
+        let note = app.staticTexts["rejoinNote"]
+        appears(note)
+        wait(for: note, "label BEGINSWITH 'Come back within 0:'")
+        let first = note.label
+        wait(for: note, "label BEGINSWITH 'Come back within 0:4'")
+        XCTAssertNotEqual(note.label, first)
+        shot("118-online-rejoin-countdown")
+        tap(app.buttons["rejoinMatch"])
+        wait(for: status, "exists == true AND label == 'Your Turn'")
+        firstMove()
+        wait(for: status, "label BEGINSWITH 'White'")
+        wait(for: status, "label == 'Your Turn'")
+    }
+
+    /// The card asks for the result by itself once the minute is over.
+    func testAMinuteAwayIsALoss() {
+        startMatch(extra: ["-uiTestOnlineClock"])
+        draft()
+        leave()
+        result("You lost", timeout: 90)
+        appears(app.staticTexts["You were away for more than a minute"])
+        Thread.sleep(forTimeInterval: 1)
+        shot("123-online-you-were-away")
+        homeAndOneInHistory()
+        shot("124-online-away-history")
+    }
+
+    func testAlexIsAwayForAMinute() {
+        startMatch(["goAway"], extra: ["-uiTestOnlineClock"])
+        draft()
+        firstMove()
+        let friend = app.staticTexts["friendStatus"]
+        wait(for: friend, "label BEGINSWITH 'Reconnecting… 0:'")
+        wait(for: friend, "label BEGINSWITH 'Reconnecting… 0:4'")
+        shot("125-online-alex-reconnecting")
+        result("You won", timeout: 90)
+        appears(app.staticTexts["Alex was away for a minute"])
+        Thread.sleep(forTimeInterval: 1)
+        shot("126-online-alex-was-away")
+        homeAndOneInHistory()
+    }
+
+    func testAClosedAppOpensInTheMatch() {
+        launchClosed("-uiTestOnlineClosed")
+        appears(app.buttons["draftCard-0"])
+        shot("127-online-reopened")
+        // The colours are drawn at random here, so it may be Alex's turn after the draft.
+        pickFirstCard()
+        draftGone()
+        leave()
+        tap(app.buttons["leaveMatch"])
+        tap(app.alerts.buttons["Leave and lose"])
+        wait(for: app.buttons["playButton"], "exists == true AND enabled == true")
         tap(app.tabBars.buttons["History"])
         appears(app.staticTexts["vs Alex"].firstMatch)
-        shot("118-online-history")
+        XCTAssertEqual(app.staticTexts.matching(identifier: "vs Alex").count, 1)
+    }
+
+    func testAnAppClosedForAMinuteOpensOnTheLoss() {
+        launchClosed("-uiTestOnlineClosedLate")
+        result("You lost")
+        appears(app.staticTexts["You were away for more than a minute"])
+        homeAndOneInHistory()
     }
 
     func testWinAndYourRematch() {

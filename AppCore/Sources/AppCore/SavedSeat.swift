@@ -18,6 +18,9 @@ public struct SavedSeat: Codable, Equatable, Sendable {
     /// When the minute is over by this phone's clock. For display only: the referee decides, and
     /// its minute starts a little later.
     public var backBy: Date? { awaySince?.addingTimeInterval(Double(Room.awayGraceMs) / 1000) }
+
+    /// When to ask the referee for the result: a little after `backBy`, so its own minute is over too.
+    public var resultDue: Date? { backBy?.addingTimeInterval(3) }
 }
 
 @MainActor

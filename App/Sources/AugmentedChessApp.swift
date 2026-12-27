@@ -19,7 +19,7 @@ struct AugmentedChessApp: App {
         // The scripted win records a ranked result: never into the real player's save.
         let demo = args.contains("-demo") || args.contains("-uiTestMate")
         let store = demo ? AppStore.demo() : AppStore.live()
-        if demo, args.contains("-uiTestMatch") { Self.applyUITestOptions(args, to: store) }
+        if demo, args.contains("-uiTestMatch") || args.contains("-uiTestSavedMatch") { Self.applyUITestOptions(args, to: store) }
         _store = State(initialValue: store)
         _savedMatches = State(initialValue: SavedMatchStore.forLaunch(arguments: args, history: store))
         _online = State(initialValue: OnlineService.make(

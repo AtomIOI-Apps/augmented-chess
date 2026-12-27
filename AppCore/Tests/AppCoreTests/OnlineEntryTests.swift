@@ -132,6 +132,21 @@ final class OnlineEntryTests: XCTestCase {
         try await settle { joining.session.controller != nil }
     }
 
+    /// The matches the UI tests open the app into: one still running, and one left for a minute.
+    @MainActor
+    func testTheUITestClosedMatches() throws {
+        for (argument, phase) in [("-uiTestOnlineClosed", OnlinePhase.playing), ("-uiTestOnlineClosedLate", .finished)] {
+            let service = try XCTUnwrap(OnlineService.make(
+                enabled: false, arguments: ["-uiTestOnline", argument], address: nil, settings: GameSettings()))
+            XCTAssertEqual(service.session.savedMatch?.friendName, "Alex")
+            XCTAssertNotNil(service.session.savedMatch?.backBy)
+            service.session.rejoin()
+            service.referee?.run()
+            XCTAssertEqual(service.session.phase, phase)
+            XCTAssertEqual(service.session.controller?.endReason, phase == .finished ? .abandoned : nil)
+        }
+    }
+
     @MainActor
     func testLeaveFromAFreshLaunchWithTheServerUnreachable() {
         let referee = LocalReferee()
