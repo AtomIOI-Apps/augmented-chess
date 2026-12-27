@@ -192,6 +192,23 @@ final class StoreTests: XCTestCase {
         }
     }
 
+    func testAnUndecodableFileIsCopiedAside() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("ac-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let url = dir.appendingPathComponent("augmented-chess.json")
+        let copy = dir.appendingPathComponent("augmented-chess.unreadable.json")
+        try Data("first".utf8).write(to: url)
+        let store = AppStore(fileURL: url)
+        XCTAssertEqual(try Data(contentsOf: copy), Data("first".utf8))
+        XCTAssertTrue(store.save())
+        XCTAssertNotEqual(try Data(contentsOf: url), Data("first".utf8))
+        // An earlier copy is the longer history.
+        try Data("second".utf8).write(to: url)
+        _ = AppStore(fileURL: url)
+        XCTAssertEqual(try Data(contentsOf: copy), Data("first".utf8))
+    }
+
     func testRecordAppliesRatingAndPersists() throws {
         let url = FileManager.default.temporaryDirectory.appendingPathComponent("ac-\(UUID().uuidString).json")
         defer { try? FileManager.default.removeItem(at: url) }

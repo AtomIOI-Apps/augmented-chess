@@ -68,7 +68,8 @@ public final class MatchController {
 
     public let setup: MatchSetup
     public let engine: ChessEngine
-    public let startTime: Date
+    /// Moves on by the time the app spent in the background.
+    public private(set) var startTime: Date
     public private(set) var settings: GameSettings
 
     // MARK: Engine state
@@ -120,6 +121,8 @@ public final class MatchController {
     public private(set) var botThinking: Bool = false
     public internal(set) var manualOutcome: ManualOutcome?
     public private(set) var recordedMatch: MatchRecord?
+    /// The record has reached the disk, so nothing is lost when the saved match goes.
+    @ObservationIgnored private(set) var recordIsOnDisk = false
     /// Set when the human's draft timer expires and auto-picks an augment; cleared on manual draft input.
     public internal(set) var lastAutoPickedAugment: AugmentID?
     /// True while the app is in the background: clocks, draft timers and the bot all stop.
@@ -142,6 +145,19 @@ public final class MatchController {
     var refereeStarted = false
     /// The friend's own draft timer, counted for display.
     var friendDraftElapsedMs = 0
+
+    // MARK: Saving (see MatchController+Saving.swift)
+
+    /// Called after every change of a local match, with everything settled.
+    @ObservationIgnored var onSave: (@MainActor () -> Void)?
+    /// The rules and cards this match was begun with.
+    @ObservationIgnored var rulesNumber = rulesVersion
+    /// Clock and draft time not written yet.
+    @ObservationIgnored var unsavedMs = 0
+    @ObservationIgnored var lastSavedInput: SavedInput?
+    @ObservationIgnored private var pausedAt: Date?
+    /// At most this much clock time is lost when the app is killed.
+    static let saveIntervalMs = 5000
 
     // MARK: Init
 
@@ -324,6 +340,11 @@ public final class MatchController {
 
     public func tapSquare(_ square: Square) {
         guard isHumanTurn, pendingPromotion == nil else { return }
+        handleTap(square)
+        saveInputIfChanged()
+    }
+
+    private func handleTap(_ square: Square) {
         moveNotice = nil
 
         if let pending = pendingConfirmMove {
@@ -398,6 +419,7 @@ public final class MatchController {
               let hint = Self.preferred(pending.hints.filter { $0.promotion == kind }) else { return }
         pendingPromotion = nil
         stage(hint)
+        saveInputIfChanged()
     }
 
     public func cancelPromotion() {
@@ -438,19 +460,33 @@ public final class MatchController {
         guard apply(action, by: mover, elapsedMs: draftElapsedMs) else { return }
         draftElapsedMs = 0
         refreshProjection()
+        save()
     }
 
     // MARK: - Clock
 
     /// Stops (true) or resumes (false) clocks, draft timers and bot turns, e.g. while backgrounded.
-    public func setPaused(_ paused: Bool) {
+    public func setPaused(_ paused: Bool, now: Date = Date()) {
         // The referee's clock runs on whatever this phone does.
-        guard remote == nil else { return }
+        guard remote == nil, paused != isPaused else { return }
         isPaused = paused
+        if paused {
+            pausedAt = now
+            // The app may be killed any time from here.
+            save()
+        } else if let since = pausedAt {
+            startTime += max(0, now.timeIntervalSince(since))
+            pausedAt = nil
+        }
     }
 
-    /// Advances the running clock (play) or the draft timer by `elapsedMs`.
-    public func tick(elapsedMs: Int) {
+    /// Without the time in the background.
+    func playedSeconds(at now: Date) -> Double {
+        max(0, (pausedAt ?? now).timeIntervalSince(startTime))
+    }
+
+    /// Advances the running clock (play) or the draft timer by `elapsedMs`. The app calls `runClock`.
+    func tick(elapsedMs: Int) {
         if remote != nil { return tickRemote(elapsedMs: elapsedMs) }
         guard elapsedMs > 0, !isPaused, !isFinished, !botThinking else { return }
         switch state.phase {
@@ -465,6 +501,7 @@ public final class MatchController {
                     turnElapsedMs = 0
                     clearSelection()
                     refreshProjection()
+                    return save()
                 }
             }
         case .draft(let d):
@@ -485,11 +522,14 @@ public final class MatchController {
                     turnElapsedMs = 0
                     clearSelection()
                     refreshProjection()
+                    return save()
                 }
             }
         case .over:
             return
         }
+        unsavedMs += elapsedMs
+        if unsavedMs >= Self.saveIntervalMs { save() }
     }
 
     // MARK: - Bot
@@ -541,6 +581,7 @@ public final class MatchController {
         }
         guard apply(action, by: color, elapsedMs: elapsed) else { return false }
         refreshProjection()
+        save()
         return true
     }
 
@@ -567,9 +608,11 @@ public final class MatchController {
         clearSelection()
         botThinking = false
         refreshProjection()
+        save()
     }
 
-    /// Writes the finished match into `store` exactly once. Ranked games carry the Elo change.
+    /// Writes the finished match into `store` exactly once: its id is the match's, and the store
+    /// takes every id once. Ranked games carry the Elo change.
     @discardableResult
     public func recordIfFinished(into store: AppStore, now: Date = Date()) -> MatchRecord? {
         guard isFinished, recordedMatch == nil,
@@ -587,15 +630,15 @@ public final class MatchController {
 
         let me = setup.humanColor
         var record = MatchRecord(
-            id: remote?.recordID ?? UUID(), date: now, mode: setup.mode, opponentName: setup.opponentName,
+            id: lastingID, date: now, mode: setup.mode, opponentName: setup.opponentName,
             opponentBotID: setup.opponent?.id, playedWhite: setup.playedWhite, result: result,
             ratingBefore: before, ratingAfter: after, turns: state.fullTurnsCompleted,
-            durationSeconds: max(remoteSecondsPlayed, Int(now.timeIntervalSince(startTime))), endReason: reason,
+            durationSeconds: max(remoteSecondsPlayed, Int(playedSeconds(at: now))), endReason: reason,
             timeControl: setup.timeControl,
             playerAugments: state[player: me].augments.map(\.id.rawValue),
             opponentAugments: state[player: me.opponent].augments.map(\.id.rawValue),
             stageTiers: state.tierPattern, online: remote == nil ? nil : true)
-        store.record(record)
+        recordIsOnDisk = store.record(record)
         // The store is the source of truth for the final rating numbers.
         if let stored = store.matches.first(where: { $0.id == record.id }) { record = stored }
         recordedMatch = record
@@ -645,6 +688,7 @@ public final class MatchController {
             return
         }
         refreshProjection()
+        save()
     }
 
     /// Applies `action` to the engine state. On success resets per-turn timers, clears input

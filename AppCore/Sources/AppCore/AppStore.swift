@@ -29,9 +29,19 @@ public final class AppStore {
             profile = snap.profile
             matches = snap.matches
         } else {
+            // The next save would write over a file that a later version may still read.
+            if let fileURL { Self.keepUnreadable(fileURL) }
             profile = PlayerProfile()
             matches = []
         }
+    }
+
+    /// Copies the file aside. An earlier copy stays: it is the older, longer history.
+    private static func keepUnreadable(_ fileURL: URL) {
+        let fm = FileManager.default
+        let copy = fileURL.deletingPathExtension().appendingPathExtension("unreadable.json")
+        guard fm.fileExists(atPath: fileURL.path), !fm.fileExists(atPath: copy.path) else { return }
+        try? fm.copyItem(at: fileURL, to: copy)
     }
 
     /// Store in Application Support (created if missing).
@@ -79,8 +89,11 @@ public final class AppStore {
 
     /// Records a finished game and applies its rating and XP to the profile. A game that is
     /// already listed (an online match seen again after a rejoin) changes nothing.
-    public func record(_ match: MatchRecord) {
-        guard !matches.contains(where: { $0.id == match.id }) else { return }
+    /// True when it is on disk.
+    @discardableResult
+    public func record(_ match: MatchRecord) -> Bool {
+        // Known already: only the write may be missing.
+        guard !matches.contains(where: { $0.id == match.id }) else { return save() }
         var m = match
         if m.mode == .ranked {
             let opponent = m.opponentBotID.flatMap(BotRoster.bot(id:))?.rating ?? profile.rating
@@ -94,14 +107,16 @@ public final class AppStore {
         }
         profile.xp += PlayerProfile.xp(for: m.result)
         matches.insert(m, at: 0)
-        save()
+        return save()
     }
 
-    public func save() {
-        guard let fileURL else { return }
+    /// True when the data is on disk (always, for a store in memory).
+    @discardableResult
+    public func save() -> Bool {
+        guard let fileURL else { return true }
         let snap = Snapshot(profile: profile, matches: matches)
-        guard let data = try? Self.encoder.encode(snap) else { return }
-        try? data.write(to: fileURL, options: .atomic)
+        guard let data = try? Self.encoder.encode(snap) else { return false }
+        return (try? data.write(to: fileURL, options: .atomic)) != nil
     }
 
     static let encoder: JSONEncoder = {
