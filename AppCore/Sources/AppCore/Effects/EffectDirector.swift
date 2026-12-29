@@ -11,6 +11,8 @@ public protocol EffectHost: AnyObject {
     func effectMarkers() -> [SIMD2<Float>]
     /// The board itself moves a piece without a move (a preview, a selection): looks on pieces have to follow.
     func effectPiecesMove() -> Bool
+    /// Where the toppling King is right now: his foot and the way he is turned. Nil while he stands.
+    func effectFall() -> EffectPlace?
     func show(_ canvas: EffectCanvas, mood: EffectMood)
     func pose(_ pieces: [EffectPiece], open: Set<Square>)
     /// Stone that stands higher or lower for this frame; every other square lies as usual.
@@ -25,6 +27,7 @@ public protocol EffectHost: AnyObject {
 
 extension EffectHost {
     public func effectPiecesMove() -> Bool { false }
+    public func effectFall() -> EffectPlace? { nil }
     public func raise(_ tiles: [Square: Float]) {}
 }
 
@@ -35,6 +38,7 @@ public final class EffectDirector {
     private weak var host: (any EffectHost)?
     private var tracker = EffectTracker()
     private var timeline: EffectTimeline
+    private var marks = CheckMarks()
     private var clock: Double = 0
     private var sequence: Int?
     /// Cues for steps that have not landed, for pieces the board has yet to add, and for finished drafts.
@@ -116,7 +120,7 @@ public final class EffectDirector {
 
     public var isRunning: Bool { timeline.isRunning }
     /// A clip runs or is about to. The next move would end it, so the bot waits (see MatchView).
-    public var isBusy: Bool { frozen == nil && loop == nil && (timeline.isRunning || !waiting.isEmpty || !picks.isEmpty) }
+    public var isBusy: Bool { frozen == nil && loop == nil && (timeline.isRunning || !waiting.isEmpty || !picks.isEmpty || marks.isGrowing(at: clock)) }
 
     // MARK: The board's calls, in the order of a move
 
@@ -137,6 +141,11 @@ public final class EffectDirector {
             end()
         }
         applyLevel()
+        if frozen == nil {
+            marks.update(match: match, batch: batch, checks: projection.checks, outcome: projection.outcome?.reason, at: clock)
+        } else {
+            marks = CheckMarks()
+        }
         switch tracker.update(match: match, batch: batch, projection: projection, shown: shown?.move) {
         case .none: if preview != shown { stopTime(for: preview) }
         case .adopt: end()
@@ -186,8 +195,12 @@ public final class EffectDirector {
     /// The piece of this step touched down.
     public func landed(step: Int) {
         landsAt = 0
+        let began = marks.landed(step: step, at: clock)
         let due = waiting.filter { $0.step == step }
-        guard !due.isEmpty, let stage = host?.effectStage() else { return }
+        guard !due.isEmpty, let stage = host?.effectStage() else {
+            if began { drawFrame() }
+            return
+        }
         waiting.removeAll { $0.step == step }
         for cue in due {
             if cue.piece != nil, stage.index(cue.piece) == nil {
@@ -205,6 +218,7 @@ public final class EffectDirector {
         guard loop == nil else { return drawFrame() }
         self.moving = moving
         if !moving {
+            marks.settled(at: clock)
             waiting.removeAll()
             // Under a draft an ability is simply done; playing it later would take the pieces back again.
             if held { picks.removeAll { $0.from != nil } }
@@ -230,6 +244,7 @@ public final class EffectDirector {
     /// A tap: the looks jump to their end. A piece still in the air lands first, and a pick plays on:
     /// it comes just when the player reaches for the first piece, and it is in nobody's way.
     public func skip() {
+        if marks.skip(at: clock) { drawFrame() }
         guard timeline.isRunning, !timeline.showsPick, clock >= landsAt else { return }
         _ = timeline.finish()
         host?.endMood()
@@ -240,6 +255,7 @@ public final class EffectDirector {
     public func clear() {
         giveLoopBack()
         end()
+        marks = CheckMarks()
         moving = false
         host?.show(EffectCanvas(), mood: EffectMood())
         host?.runClock(false)
@@ -250,6 +266,7 @@ public final class EffectDirector {
         // Whoever shows a loop pauses it.
         guard loop == nil else { return }
         tracker = EffectTracker()
+        marks.standStill(at: clock)
         end()
         drawFrame()
     }
@@ -353,6 +370,8 @@ public final class EffectDirector {
         timeline.disguise(&told, at: clock)
         timeline.drawOwned(on: &canvas, live: told, clock: Float(clock.truncatingRemainder(dividingBy: 600)))
         _ = canvas.takeMood()
+        let drawnMarks = preview == nil ? marks.draw(on: &canvas, stage: live, fall: host.effectFall(), at: clock) : []
+        let mood = canvas.takeMood()
         let frame = timeline.draw(on: &canvas, at: clock)
 
         var known: Set<PieceID> = []
@@ -367,13 +386,15 @@ public final class EffectDirector {
         var before = live
         for cue in picks { cue.holdBack(&canvas, &before) }
         for (rest, old) in zip(live.pieces, before.pieces) where old != rest && known.insert(old.id).inserted { pieces.append(old) }
+        for piece in drawnMarks.compactMap(\.trembling) where known.insert(piece.id).inserted { pieces.append(piece) }
         host.restore(posed.subtracting(known))
         host.pose(pieces, open: frame.openSquares)
         host.raise(frame.tileHeights)
         posed = known
-        host.show(canvas, mood: frame.mood)
-        watcher?(timeline.lookNames(live), timeline.clipNames(at: clock))
-        host.runClock(moving || ((!live.facts.heirs.isEmpty || !live.facts.glass.isEmpty) && host.effectPiecesMove()) || timeline.isRunning || timeline.isAnimated(live.facts))
+        host.show(canvas, mood: frame.mood.strongest(mood))
+        watcher?(timeline.lookNames(live) + drawnMarks.map(\.name), timeline.clipNames(at: clock))
+        host.runClock(moving || ((!live.facts.heirs.isEmpty || !live.facts.glass.isEmpty) && host.effectPiecesMove()) || timeline.isRunning || timeline.isAnimated(live.facts)
+            || (preview == nil && marks.isMoving(at: clock)))
     }
 
     // MARK: The loop
