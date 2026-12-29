@@ -540,14 +540,14 @@ struct MatchView: View {
         .animation(.easeInOut(duration: 0.22), value: isTopDown)
         .animation(.easeOut(duration: 0.22), value: controller.pendingPromotion != nil)
         .animation(.easeOut(duration: 0.22), value: lingeringDraft != nil || controller.draftOnScreen != nil)
-        // Not a confirmationDialog: iOS draws that as a bubble without its cancel button.
+        // Alerts, not confirmationDialogs: iOS draws those as bubbles without their cancel button.
         .alert("Leave Match?", isPresented: $confirmClose) {
             Button("Leave", role: .destructive) { exitMatch() }
             Button("Stay", role: .cancel) {}
         } message: {
             Text(OnlineMatchCopy.leaveMessage)
         }
-        .confirmationDialog("Resign Match?", isPresented: $confirmResign, titleVisibility: .visible) {
+        .alert("Resign Match?", isPresented: $confirmResign) {
             Button(online == nil ? "Resign Match" : "Resign", role: .destructive) {
                 controller.resign()
             }
@@ -555,7 +555,7 @@ struct MatchView: View {
         } message: {
             Text(resignMessage(controller))
         }
-        .confirmationDialog("Offer Draw?", isPresented: $confirmDraw, titleVisibility: .visible) {
+        .alert("Offer Draw?", isPresented: $confirmDraw) {
             Button(online == nil ? "Accept Draw" : "Offer Draw") {
                 controller.agreeDraw()
             }
