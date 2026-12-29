@@ -125,8 +125,9 @@ final class CardBoardUITests: XCTestCase {
         open("doublecheck")
         tap("e4", "f6")
         waitFor("checkLabel", "label == 'CHECK'", timeout: 3)
-        burst("72-doublecheck-3d", count: 4)
+        // Before the pictures: the answer ends the check.
         XCTAssertTrue(element("board3D").value.map { "\($0)" }?.contains("Check. Black king on e8, attacked from") ?? false)
+        burst("72-doublecheck-3d", count: 4)
         waitForReply()
         assertPlaced()
         shot("72-doublecheck-3d-after")
