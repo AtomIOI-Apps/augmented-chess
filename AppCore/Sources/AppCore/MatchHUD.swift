@@ -35,9 +35,10 @@ public struct MatchLayout: Equatable, Sendable {
         let side = max(0, width - 24)
         let middle = GardenSeat.Framing.match.boardCentre(size: size) * height
         flatBoard = CGRect(x: 12, y: middle - side / 2, width: side, height: side)
-        cards = CGRect(x: 12, y: bottom - button - 8 - 64, width: side, height: 64)
+        let cardsTop = bottom - button - 10 - 84
+        cards = CGRect(x: 12, y: cardsTop, width: side, height: 84)
         // Over the cards where a notice has room there, else on them for the short time it is up.
-        let overCards = bottom - button - 8 - 64 - 6, boardEnd = middle + side / 2
+        let overCards = cardsTop - 6, boardEnd = middle + side / 2
         bannerBottom = overCards - 60 > boardEnd ? overCards : bottom - button - 6
         toastBottom = overCards - 34 > boardEnd ? overCards : bottom - button - 18
     }

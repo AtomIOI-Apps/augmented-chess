@@ -22,11 +22,22 @@ struct MatchCards: View {
 
     private var items: [Item] {
         guard AppFeatures.augmentDrafts, controller.setup.augmentsEnabled else { return [] }
-        let usable = Set(controller.hud(for: controller.bottomColor).abilities.map(\.source))
+        let usable = usableCards
         return controller.augmentRows(for: controller.bottomColor, showsNextDraft: false).compactMap { row in
             guard case .card(let stage, let pill, let status) = row else { return nil }
             return Item(id: stage, pill: pill, status: status, usable: usable.contains(pill.id))
         }
+    }
+
+    /// Asks what the buttons below ask, so the green edge and the buttons always agree.
+    private var usableCards: Set<AugmentID> {
+        // Between the two steps of a card nothing else can be used.
+        if let step = controller.twoStep, step.first != nil { return [step.source] }
+        var usable = Set(controller.tapAbilities(for: controller.bottomColor).map(\.source))
+        if let step = controller.twoStep { usable.insert(step.source) }
+        if controller.twinStepAvailable { usable.insert(TwinStep.id) }
+        if controller.swapAvailable { usable.insert(VanguardSwap.id) }
+        return usable
     }
 
     /// Both players of a shared phone count: the sides swap right after a pick.
@@ -37,11 +48,12 @@ struct MatchCards: View {
 
     var body: some View {
         let items = items
+        let size: CGFloat = items.count > 2 ? 11.5 : items.count == 2 ? 12.5 : 14
         HStack(spacing: 6) {
             ForEach(items) { item in
                 // On a shared phone the row already shows the other player's cards.
                 let pops = popped && !controller.isPassAndPlay && item.id == items.last?.id
-                Button { onOpen(item.id) } label: { card(item, glows: pops) }
+                Button { onOpen(item.id) } label: { card(item, size: size, glows: pops) }
                     .buttonStyle(.pressable)
                     .scaleEffect(pops ? 1.08 : 1)
                     .accessibilityLabel(item.pill.name)
@@ -72,21 +84,23 @@ struct MatchCards: View {
         AugmentLibrary.info(pill.id)?.cardText ?? pill.summary
     }
 
-    private func card(_ item: Item, glows: Bool) -> some View {
+    private func card(_ item: Item, size: CGFloat, glows: Bool) -> some View {
         let info = AugmentLibrary.info(item.pill.id)
         let shape = RoundedRectangle(cornerRadius: 14, style: .continuous)
         return VStack(alignment: .leading, spacing: 1) {
             HStack(spacing: 4) {
                 if let info { AugmentArt(info: info).frame(width: 17, height: 17) }
                 Text(info?.slotName ?? item.pill.name)
-                    .font(.system(size: 12, weight: .bold))
+                    .font(.system(size: size + 0.5, weight: .bold))
                     .foregroundStyle(Palette.ink)
                     .lineLimit(1)
                     .minimumScaleFactor(0.75)
             }
             .frame(height: 17)
             rule(item)
-                .lineLimit(3)
+                .font(.system(size: size, weight: .medium))
+                .foregroundStyle(Palette.ink2)
+                .lineLimit(4)
                 .minimumScaleFactor(0.85)
                 .multilineTextAlignment(.leading)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
@@ -101,9 +115,9 @@ struct MatchCards: View {
 
     /// The state leads where there is one to tell; a card that simply works says only what it does.
     private func rule(_ item: Item) -> Text {
-        let rule = Text(text(item.pill)).font(.system(size: 10.5, weight: .medium)).foregroundStyle(Palette.ink2)
+        let rule = Text(text(item.pill))
         guard item.status != AugmentStatus.active else { return rule }
-        let state = Text(item.status).font(.system(size: 10.5, weight: .bold)).foregroundStyle(Palette.sage700)
+        let state = Text(item.status).bold().foregroundStyle(Palette.sage700)
         return Text("\(state) · \(rule)")
     }
 }

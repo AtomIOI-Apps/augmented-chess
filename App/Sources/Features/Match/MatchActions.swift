@@ -93,11 +93,11 @@ struct MatchActions: View {
                     buttons
                 }
             }
-            VStack(alignment: .trailing, spacing: 0) {
+            VStack(alignment: .trailing, spacing: 1) {
                 if let text = prompts.first { prompt(text, id: id, slim: true) }
                 HStack(spacing: 8) { buttons }
             }
-            VStack(alignment: .trailing, spacing: 0) {
+            VStack(alignment: .trailing, spacing: 1) {
                 if let text = prompts.first { prompt(text, id: id, slim: true) }
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 8) { buttons }

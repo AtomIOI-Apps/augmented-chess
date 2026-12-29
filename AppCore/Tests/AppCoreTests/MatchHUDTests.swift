@@ -20,14 +20,14 @@ final class MatchHUDTests: XCTestCase {
         XCTAssertEqual(tall.bar, CGRect(x: 10, y: 59, width: 373, height: 54))
         XCTAssertEqual(tall.menuButton, CGRect(x: 321, y: 770, width: 56, height: 56))
         XCTAssertEqual(tall.actions, CGRect(x: 12, y: 770, width: 297, height: 56))
-        XCTAssertEqual([tall.bannerBottom, tall.toastBottom], [692, 692])
+        XCTAssertEqual([tall.bannerBottom, tall.toastBottom], [670, 670])
         XCTAssertEqual(Double(tall.flatBoard.minY), 239.5, accuracy: 0.01)
         XCTAssertEqual(Double(tall.flatBoard.maxY), 608.5, accuracy: 0.01)
 
-        XCTAssertEqual(tall.cards, CGRect(x: 12, y: 698, width: 369, height: 64))
+        XCTAssertEqual(tall.cards, CGRect(x: 12, y: 676, width: 369, height: 84))
 
         let short = layout(0)
-        XCTAssertEqual(short.cards, CGRect(x: 12, y: 525, width: 351, height: 64))
+        XCTAssertEqual(short.cards, CGRect(x: 12, y: 503, width: 351, height: 84))
         XCTAssertEqual(short.bar, CGRect(x: 10, y: 24, width: 355, height: 54))
         XCTAssertEqual(short.menuButton, CGRect(x: 303, y: 597, width: 56, height: 56))
         XCTAssertEqual([short.bannerBottom, short.toastBottom], [591, 579])
@@ -52,7 +52,7 @@ final class MatchHUDTests: XCTestCase {
                 XCTAssertGreaterThan(top, Double(places.flatBoard.maxY), "\(name), \(phone.size)")
             }
             // Two rows of actions, a slim prompt over the buttons, stay under the cards.
-            XCTAssertGreaterThanOrEqual(places.actions.maxY - 46 - 18, places.cards.maxY, "\(phone.size)")
+            XCTAssertGreaterThanOrEqual(places.actions.maxY - 46 - 1 - 18, places.cards.maxY, "\(phone.size)")
 
             XCTAssertLessThanOrEqual(places.bannerBottom, Double(places.menuButton.minY))
             XCTAssertLessThan(places.actions.maxX, places.menuButton.minX)
