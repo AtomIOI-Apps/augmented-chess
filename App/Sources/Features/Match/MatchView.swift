@@ -32,6 +32,9 @@ struct MatchView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var showResult = false
     @State private var review: MatchRecord?
+    /// What the open review shows on this match's 3D board.
+    @State private var reviewStage = ReviewStage()
+    /// A review was closed: the board and HUD of the match are gone until a rematch.
     @State private var reviewed = false
     @State private var confirmClose = false
     @State private var confirmResign = false
@@ -211,14 +214,15 @@ struct MatchView: View {
             themeGradient(style: style)
             GardenStill(forMatch: true)
                 .equatable()
-                .modifier(TableCloseUp(fall: isFlat || reduceMotion ? nil : controller?.kingFall,
+                .modifier(TableCloseUp(fall: isFlat || reduceMotion || review != nil ? nil : controller?.kingFall,
                                        viewer: controller?.viewerColor ?? .white))
                 .ignoresSafeArea()
-                .modifier(ResultBackdrop(active: showResult))
+                .modifier(ResultBackdrop(active: showResult && review == nil))
             themeGradient(style: style)
                 .opacity(0.4)
+            // A flat review brings its own ground.
             FlatGround()
-                .opacity(isFlat ? 1 : 0)
+                .opacity(isFlat && review == nil ? 1 : 0)
                 .animation(.easeInOut(duration: 0.22), value: isFlat)
         }
     }
@@ -389,13 +393,15 @@ struct MatchView: View {
         let isTopDown = snapshot.boardView == .topDown
         // Only the board stays behind the result.
         let hudOpacity: Double = showResult ? 0 : 1
+        let isReviewing = review != nil
 
         ZStack {
-            if !reviewed, !isTopDown {
+            if let shown = snapshotOnBoard(match: snapshot) {
                 if AppFeatures.showsBoardEffects { EffectDuskVeil(state: effectVeil) }
                 ChessBoard3DView(
-                    snapshot: snapshot,
+                    snapshot: shown,
                     onTap: { square in
+                        guard !isReviewing else { return }
                         lastTappedSquare = square
                         controller.tapSquare(square)
                     },
@@ -407,12 +413,12 @@ struct MatchView: View {
                     veil: effectVeil,
                     onAnyTap: { if controller.isFinished, !showResult { moments.resultRequested = true } }
                 )
-                .modifier(ResultBackdrop(active: showResult))
+                .modifier(ResultBackdrop(active: showResult && !isReviewing))
                 .ignoresSafeArea()
                 .transition(.opacity)
             }
 
-            if !reviewed {
+            if !reviewed, !isReviewing {
                 VStack(spacing: 10) {
                 topBar(controller: controller)
                     .padding(.horizontal, 16)
@@ -511,7 +517,7 @@ struct MatchView: View {
                         var noAnimation = Transaction()
                         noAnimation.disablesAnimations = true
                         withTransaction(noAnimation) {
-                            reviewed = true
+                            reviewStage = ReviewStage()
                             review = recorded
                         }
                     }
@@ -538,7 +544,15 @@ struct MatchView: View {
                 GameReviewView(
                     record: reviewRecord,
                     backButtonTitle: "Back to Result",
-                    onClose: { review = nil }
+                    stage: reviewStage,
+                    onClose: {
+                        var noAnimation = Transaction()
+                        noAnimation.disablesAnimations = true
+                        withTransaction(noAnimation) {
+                            reviewed = true
+                            review = nil
+                        }
+                    }
                 )
             }
         }
@@ -587,6 +601,18 @@ struct MatchView: View {
         return "\(other) taps Accept Draw to agree."
     }
 
+    /// What the 3D board shows: the match, or the open review of it on the same board. Nil: no 3D board.
+    private func snapshotOnBoard(match snapshot: BoardSnapshot) -> BoardSnapshot? {
+        if review != nil {
+            switch reviewStage.board {
+            case .waiting: break
+            case .shows(let step): return step
+            case .hidden: return nil
+            }
+        }
+        return reviewed || snapshot.boardView == .topDown ? nil : snapshot
+    }
+
     private func makeSnapshot(for controller: MatchController) -> BoardSnapshot {
         let inputLocked = !controller.isHumanTurn
             || controller.botThinking
@@ -623,7 +649,7 @@ struct MatchView: View {
 
     /// A board step landed: its sound and haptic, then the check bell after the last step.
     private func land(_ batch: MoveAnimationBatch, step: Int) {
-        noteLanding(batch, step: step)
+        if review == nil { noteLanding(batch, step: step) }
         let landing = SoundCues.landing(batch, step: step)
         sound?.schedule(landing.sounds)
         haptics?.schedule(landing.haptics)

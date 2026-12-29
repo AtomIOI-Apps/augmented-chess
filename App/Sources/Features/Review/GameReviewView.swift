@@ -2,10 +2,28 @@ import SwiftUI
 import AppCore
 import ChessCore
 
+/// What the review wants from the match's own 3D board. A review over a finished match goes on with that
+/// board: one that is torn down while the next is being built can leave the new one undrawn.
+@MainActor
+@Observable
+final class ReviewStage {
+    enum Board: Equatable {
+        /// The game is still loading: the board stays as the match left it.
+        case waiting
+        case shows(BoardSnapshot)
+        /// The review is flat or has nothing to show.
+        case hidden
+    }
+
+    var board: Board = .waiting
+}
+
 /// Read-only playback of a finished game in 3D or 2D, reachable from the result screen and History.
 struct GameReviewView: View {
     let record: MatchRecord
     var backButtonTitle: String = "Back"
+    /// Set when a 3D board and its garden already stand behind this view; it then draws neither.
+    var stage: ReviewStage? = nil
     let onClose: () -> Void
 
     @Environment(AppStore.self) private var store
@@ -39,6 +57,7 @@ struct GameReviewView: View {
                 reviewBody(review)
             case .unavailable(let message):
                 unavailableView(message: message)
+                    .onAppear { stage?.board = .hidden }
             }
         }
         .dynamicTypeSize(...DynamicTypeSize.xxLarge)
@@ -118,9 +137,11 @@ struct GameReviewView: View {
             let boardSide = max(180, min(width - 14, height - 52 - 96 - 6 - 41 - 52 - 56 - panelBottomPadding))
 
             ZStack {
-                reviewBackdrop(style: style, isTopDown: isTopDown)
+                if stage == nil || isTopDown {
+                    reviewBackdrop(style: style, isTopDown: isTopDown)
+                }
 
-                if !isTopDown {
+                if !isTopDown, stage == nil {
                     if AppFeatures.showsBoardEffects {
                         EffectDuskVeil(state: effectVeil)
                     }
@@ -186,6 +207,9 @@ struct GameReviewView: View {
                         .padding(.top, 6)
                 }
             }
+        }
+        .onChange(of: snapshot, initial: true) { _, now in
+            stage?.board = now.boardView == .topDown ? .hidden : .shows(now)
         }
         .onChange(of: review.index) { _, _ in
             let spoken = review.step.kind == .start ? "Start position" : review.step.text.spoken
