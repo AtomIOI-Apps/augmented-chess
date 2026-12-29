@@ -389,8 +389,7 @@ final class DraftOverlayUITests: XCTestCase {
         settle()
         shot("20b-after-pick")
 
-        let menu = app.buttons["matchMenu"].firstMatch
-        XCTAssertEqual(menu.value as? String, "1 augment", "the badge counts the card")
+        XCTAssertTrue(app.buttons["ownCard-0"].firstMatch.waitForExistence(timeout: 5), "the picked card stands under the board")
         openMatchMenu(app)
         XCTAssertTrue(app.descendants(matching: .any)["augmentSlot-0"].firstMatch.waitForExistence(timeout: 5),
                       "the card is in the match menu")
