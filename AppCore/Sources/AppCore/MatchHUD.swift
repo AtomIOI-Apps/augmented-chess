@@ -9,6 +9,8 @@ import CoreGraphics
 /// The places of the match screen's parts, in points from the top left corner of the whole screen.
 public struct MatchLayout: Equatable, Sendable {
     public static let toastMaxWidth: Double = 300
+    /// Between two of the player's cards.
+    public static let cardGap: Double = 6
 
     /// Both players, their clocks and the turn.
     public let bar: CGRect
@@ -41,6 +43,16 @@ public struct MatchLayout: Equatable, Sendable {
         let overCards = cardsTop - 6, boardEnd = middle + side / 2
         bannerBottom = overCards - 60 > boardEnd ? overCards : bottom - button - 6
         toastBottom = overCards - 34 > boardEnd ? overCards : bottom - button - 18
+    }
+}
+
+extension MatchLayout {
+    /// The place of one card in the row of `count`, which share its width.
+    public func card(_ index: Int, of count: Int) -> CGRect {
+        let count = max(1, count), index = min(max(0, index), count - 1)
+        let width = (Double(cards.width) - Self.cardGap * Double(count - 1)) / Double(count)
+        return CGRect(x: Double(cards.minX) + Double(index) * (width + Self.cardGap), y: Double(cards.minY),
+                      width: width, height: Double(cards.height))
     }
 }
 

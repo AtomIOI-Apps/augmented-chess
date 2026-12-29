@@ -52,9 +52,9 @@ final class GardenFlightUITests: XCTestCase {
         let draft = app.descendants(matching: .any)["draftOverlay"].firstMatch
         guard draft.exists else { return }
         for _ in 0..<3 {
-            let card = app.buttons["draftCard-0"].firstMatch
-            guard card.waitForExistence(timeout: 2) else { break }
-            card.tap()
+            let choose = app.buttons["draftChoose"].firstMatch
+            guard choose.waitForExistence(timeout: 2) else { break }
+            choose.tap()
             Thread.sleep(forTimeInterval: 0.9)
         }
         let gone = Date().addingTimeInterval(8)
@@ -173,9 +173,14 @@ final class GardenFlightUITests: XCTestCase {
     /// mark: its first taps come too early, its last ones too soon after another tap. Each try is judged by
     /// its own times, and a try that shows nothing is repeated in a new match.
     ///
+    /// Only "Choose" picks, and such taps can only go to the middle of the screen: for this test it stands there.
+    ///
     /// The taps are sent through SpringBoard, which lands them at the same place on the screen: a tap sent
     /// through the app waits until the app is at rest, and it never is while the match opens.
     func testTappingThroughTheCardPicksNothing() {
+        app.terminate()
+        app.launchArguments.append("-uiTestChooseInMiddle")
+        app.launch()
         let visibleFor = 0.6, quietFor = 0.4, tries = 5
         let screen = XCUIApplication(bundleIdentifier: "com.apple.springboard")
         let span = measureBurst()
@@ -213,11 +218,7 @@ final class GardenFlightUITests: XCTestCase {
             Thread.sleep(forTimeInterval: 1.2)   // a pick by the last tap shows by now
 
             let draft = app.descendants(matching: .any)["draftOverlay"].firstMatch
-            let open = (0..<3).filter {
-                let card = app.buttons["draftCard-\($0)"].firstMatch
-                return card.exists && card.isEnabled
-            }
-            let untouched = draft.exists && open.count == 3
+            let untouched = draft.exists && app.buttons["draftChoose"].firstMatch.exists
 
             // The app counts from the tap on Play, which came after `start`: the draft was not up before this.
             guard let playable = flowReport().first.flatMap({ Int($0) }) else {
@@ -238,7 +239,7 @@ final class GardenFlightUITests: XCTestCase {
             if !untouched {
                 // A first tap after the mark is a fair pick.
                 guard first < visibleFor else { continue }
-                return XCTFail("a card was picked by tapping through; cards still open: \(open); \(seen)")
+                return XCTFail("a card was picked by tapping through; \(seen)")
             }
             guard last > visibleFor else { continue }
             print("GUARD burst=\(ms(span))ms \(seen)")
@@ -248,16 +249,10 @@ final class GardenFlightUITests: XCTestCase {
         XCTFail("proves nothing: no burst went across the \(visibleFor) s mark in \(tries) tries; \(seen)")
     }
 
-    /// The burst was on the middle card, and the same touch, once and after a rest, picks it.
+    /// The burst was on the button, and the same touch, once and after a rest, picks it.
     private func oneTapPicks(_ screen: XCUIApplication, draft: XCUIElement) {
         let touch = CGPoint(x: screen.frame.midX, y: screen.frame.midY)
-        let info = app.buttons["draftInfo-1"].firstMatch.frame
-        let reroll = app.buttons["draftReroll-1"].firstMatch
-        XCTAssertGreaterThan(touch.x, app.buttons["draftInfo-0"].firstMatch.frame.maxX + 24, "right of the left card")
-        XCTAssertLessThan(touch.x, info.maxX, "on the middle card")
-        XCTAssertGreaterThan(touch.y, info.maxY + 4, "below the info button")
-        XCTAssertTrue(reroll.exists, "the middle card has its Reroll button")
-        XCTAssertLessThan(touch.y, reroll.frame.minY - 4, "above the Reroll button")
+        XCTAssertTrue(app.buttons["draftChoose"].firstMatch.frame.contains(touch), "on the button")
         XCTAssertTrue(draft.exists, "the draft is still there")
 
         Thread.sleep(forTimeInterval: 1.2)

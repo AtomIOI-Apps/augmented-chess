@@ -283,9 +283,9 @@ final class FlowUITests: XCTestCase {
     private func clearDraft() {
         let draft = app.descendants(matching: .any)["draftOverlay"].firstMatch
         for _ in 0..<3 {
-            let card = app.buttons["draftCard-0"].firstMatch
-            guard card.waitForExistence(timeout: 2) else { break }
-            card.tap()
+            let choose = app.buttons["draftChoose"].firstMatch
+            guard choose.waitForExistence(timeout: 2) else { break }
+            choose.tap()
             Thread.sleep(forTimeInterval: 0.9)
         }
         let gone = Date().addingTimeInterval(8)
@@ -383,6 +383,9 @@ final class DraftOverlayUITests: XCTestCase {
         shot("20-draft")
 
         card.tap()
+        settle()
+        XCTAssertTrue(overlay.exists, "a tap on a card picks nothing")
+        pickCard(0, app)
         let gone = NSPredicate(format: "exists == false")
         expectation(for: gone, evaluatedWith: overlay)
         waitForExpectations(timeout: 10)
@@ -394,6 +397,53 @@ final class DraftOverlayUITests: XCTestCase {
         XCTAssertTrue(app.descendants(matching: .any)["augmentSlot-0"].firstMatch.waitForExistence(timeout: 5),
                       "the card is in the match menu")
         shot("26-menu-card")
+    }
+
+    /// Swipes only turn the page; "Choose" takes the card they end on.
+    func testSwipesTurnThePageAndChooseTakesTheCardInTheMiddle() {
+        app.terminate()
+        app.launchArguments = ["-demo", "-uiTestMatch", "-uiTestSilver"]
+        app.launch()
+        let cards = (0..<3).map { app.buttons["draftCard-\($0)"].firstMatch }
+        let row = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.45))
+        func swipe(_ dx: CGFloat, to slot: Int) {
+            row.withOffset(CGVector(dx: -dx / 2, dy: 0)).press(forDuration: 0.02, thenDragTo: row.withOffset(CGVector(dx: dx / 2, dy: 0)))
+            let end = Date().addingTimeInterval(5)
+            while !cards[slot].isSelected, Date() < end { Thread.sleep(forTimeInterval: 0.1) }
+            XCTAssertTrue(cards[slot].isSelected, "card \(slot) is in the middle")
+        }
+        XCTAssertTrue(cards[0].waitForExistence(timeout: 20), "the draft offers cards")
+        settle()
+        shot("28-draft-first")
+        swipe(-180, to: 1)
+        settle()
+        shot("28-draft-second")
+        swipe(-180, to: 2)
+        settle()
+        shot("28-draft-last")
+        swipe(180, to: 1)
+        XCTAssertTrue(app.otherElements["draftOverlay"].exists, "swipes pick nothing")
+        let name = String(cards[1].label.prefix { $0 != "," })
+        XCTAssertEqual(app.buttons["draftChoose"].firstMatch.label, "Choose \(name)")
+        reroll(1, app)
+        shot("28-draft-rerolled")
+        let taken = String(cards[1].label.prefix { $0 != "," })
+        XCTAssertNotEqual(name, taken, "another card")
+        XCTAssertFalse(app.buttons["draftReroll-1"].firstMatch.isEnabled, "one reroll for each card")
+        pickCard(1, app)
+        let own = app.buttons["ownCard-0"].firstMatch
+        XCTAssertTrue(own.waitForExistence(timeout: 10))
+        XCTAssertEqual(own.label, taken)
+    }
+
+    func testDraftAtTheLargestText() {
+        app.terminate()
+        app.launchArguments = ["-demo", "-uiTestMatch", "-uiTestDraft", "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"]
+        app.launch()
+        XCTAssertTrue(app.buttons["draftChoose"].firstMatch.waitForExistence(timeout: 20))
+        settle(1.5)
+        shot("28-draft-large-text")
+        XCTAssertTrue(app.frame.contains(app.buttons["draftChoose"].firstMatch.frame), "the button is on the screen")
     }
 
     /// The sheen of a Gold or Prismatic card must not stretch the card over its neighbour.
@@ -427,14 +477,16 @@ final class DraftOverlayUITests: XCTestCase {
             settle(0.4)
         }
         let name = String(cards[slot].label.prefix { $0 != "," })
-        cards[slot].tap()
         let overlay = app.otherElements["draftOverlay"]
+        showCard(slot, app)
+        shot("28-\(style)-\(slot)")
+        pickCard(slot, app)
         let gone = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == false"), object: overlay)
         XCTAssertEqual(XCTWaiter.wait(for: [gone], timeout: 10), .completed, "the draft closes")
         openMatchMenu(app)
         let owned = app.descendants(matching: .any)["augmentSlot-0"].firstMatch
         XCTAssertTrue(owned.waitForExistence(timeout: 5) && owned.label.hasPrefix(name),
-                      "card \(slot), \(name), was tapped; the match has \(owned.exists ? owned.label : "none")")
+                      "card \(slot), \(name), was chosen; the match has \(owned.exists ? owned.label : "none")")
         return cards.count
     }
 
@@ -453,7 +505,7 @@ final class DraftOverlayUITests: XCTestCase {
         settle()
         shot("27-silver-draft")
 
-        app.buttons["draftCard-0"].tap()
+        pickCard(0, app)
         let gone = NSPredicate(format: "exists == false")
         expectation(for: gone, evaluatedWith: overlay)
         waitForExpectations(timeout: 10)

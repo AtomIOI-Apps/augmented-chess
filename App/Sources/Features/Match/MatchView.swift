@@ -98,6 +98,11 @@ struct MatchView: View {
         (controller?.settings ?? store.profile.settings).boardView == .topDown
     }
 
+    /// The dark ground of the draft is up.
+    private var drafting: Bool {
+        controller?.draftOnScreen != nil || lingeringDraft?.flying == false
+    }
+
     private var boardTheme: BoardTheme {
         BoardTheme(rawValue: store.profile.boardTheme) ?? .courtyard
     }
@@ -126,9 +131,9 @@ struct MatchView: View {
             }
             .sensoryFeedback(.selection, trigger: cameraHaptic) { _, _ in hapticsOn }
             .statusBarHidden(false)
-            // Only the status bar goes light over the green ground; the controls keep their light look.
+            // Only the status bar goes light over the green ground and the draft; the controls keep their light look.
             .environment(\.colorScheme, .light)
-            .preferredColorScheme(isFlat && introLifted ? .dark : .light)
+            .preferredColorScheme(introLifted && (isFlat || drafting) ? .dark : .light)
     }
 
     /// Board, HUD and intro cover plus the match/intro loops (split from `body` for the type checker).
@@ -707,7 +712,8 @@ struct MatchView: View {
             .frame(width: layout.actions.width, height: layout.actions.maxY, alignment: .bottomTrailing)
             .offset(x: layout.actions.minX)
 
-        MatchCards(controller: controller) { slot in
+        // Online the card is there once both have picked, as its flight starts.
+        MatchCards(controller: controller, landsAfter: online == nil ? 0.7 : 0.5) { slot in
             menuCard = "augmentSlot-\(slot)"
             showMenu = true
         }
@@ -1018,7 +1024,7 @@ struct MatchView: View {
         }
     }
 
-    /// Keeps the picked draft on screen: pop + glow, hold 0.45 s, fly to the slots, fade.
+    /// Keeps the picked draft on screen: pop + glow, hold 0.2 s, fly to the card row.
     /// Runs before the pick reaches the controller, so the active player is still the picker.
     /// In Same phone the next player's cards follow once it is done.
     private func beginDraftLinger(_ view: DraftView, pick: AugmentID) {
@@ -1026,7 +1032,7 @@ struct MatchView: View {
         lingeringDraft = DraftLinger(view: view, pick: pick, picker: picker)
         let setupID = controller?.setup.id
         Task { @MainActor in
-            try? await Task.sleep(for: .milliseconds(reduceMotion ? 250 : 450))
+            try? await Task.sleep(for: .milliseconds(reduceMotion ? 250 : 200))
             // Online the card stays until the referee has the pick and the friend has chosen.
             while controller?.setup.id == setupID, controller?.draftPickHeld == true {
                 try? await Task.sleep(for: .milliseconds(100))
@@ -1037,10 +1043,10 @@ struct MatchView: View {
                 lingeringDraft = nil
                 return
             }
-            withAnimation(reduceMotion ? Motion.fade : Motion.settle) { lingeringDraft?.flying = true }
-            if !reduceMotion { try? await Task.sleep(for: .milliseconds(320)) }
+            withAnimation(reduceMotion ? Motion.fade : .easeInOut(duration: 0.5)) { lingeringDraft?.flying = true }
+            if !reduceMotion { try? await Task.sleep(for: .milliseconds(500)) }
             guard controller?.setup.id == setupID else { return }
-            withAnimation(.easeOut(duration: 0.2)) { lingeringDraft = nil }
+            withAnimation(.easeOut(duration: reduceMotion ? 0.2 : 0.02)) { lingeringDraft = nil }
         }
     }
 

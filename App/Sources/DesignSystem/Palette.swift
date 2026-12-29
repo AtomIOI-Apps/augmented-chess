@@ -29,6 +29,8 @@ enum Palette {
     static let titleInk = Color(hex: 0x3A342A)
     static let ink2 = Color(hex: 0x6B665A)
     static let ink3 = Color(hex: 0x9C978A)
+    /// Text on the dark ground of the draft.
+    static let draftText = Color(hex: 0xFFFAF0)
 
     // Sage forest
     static let sage900 = Color(hex: 0x304936)

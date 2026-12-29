@@ -174,14 +174,14 @@ struct OnlineDraftWait: View {
         VStack(spacing: 4) {
             Text(OnlineMatchCopy.pickLocked)
                 .font(.system(size: 15, weight: .bold))
-                .foregroundStyle(Palette.ink)
+                .foregroundStyle(Palette.draftText)
             Text(OnlineMatchCopy.waiting(for: controller.setup.opponentName) + (seconds.map { " · \($0)s" } ?? ""))
                 .font(.system(size: 13, weight: .medium))
                 .monospacedDigit()
-                .foregroundStyle(Palette.ink2)
+                .foregroundStyle(Palette.draftText.opacity(0.85))
             Text(OnlineMatchCopy.pickLockedDetail)
                 .font(.footnote)
-                .foregroundStyle(Palette.ink2)
+                .foregroundStyle(Palette.draftText.opacity(0.85))
         }
         .multilineTextAlignment(.center)
         .accessibilityElement(children: .combine)

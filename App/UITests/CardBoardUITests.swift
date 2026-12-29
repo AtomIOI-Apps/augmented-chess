@@ -279,7 +279,7 @@ final class CardBoardUITests: XCTestCase {
         let card = app.buttons["draftCard-0"]
         XCTAssertTrue(card.waitForExistence(timeout: 25), "the draft is open")
         pause(1)
-        card.tap()
+        pickCard(0, app)
         waitFor("uiTestBoardReady", "label == 'ready'")
         pause(3)
         shot("68-shatter-picked")
@@ -320,7 +320,7 @@ final class CardBoardUITests: XCTestCase {
         let card = app.buttons["draftCard-0"]
         XCTAssertTrue(card.waitForExistence(timeout: 20), "the next match opens with a draft")
         pause(0.8)
-        card.tap()
+        pickCard(0, app)
         waitFor("draftOverlay", "exists == false")
         waitFor("uiTestBoardReady", "label == 'ready'")
         pause(1)
@@ -379,12 +379,10 @@ final class CardBoardUITests: XCTestCase {
     func testCardsThatRebuildTheArmy() {
         for name in ["Recombobulator", "Glass Cannon"] {
             open("rebuild", waits: false)
-            let card = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'draftCard' AND label CONTAINS[c] %@", name))
-                .firstMatch
-            XCTAssertTrue(card.waitForExistence(timeout: 20), "\(name) is offered")
+            XCTAssertTrue(app.buttons["draftCard-0"].waitForExistence(timeout: 20), "the draft is open")
             pause(0.8)
             shot("71-\(name.prefix(5).lowercased())-offer")
-            XCTContext.runActivity(named: "Picks \(card.identifier): \(card.label)") { _ in card.tap() }
+            pickCard(named: name, app)
             shot("71-\(name.prefix(5).lowercased())-picked")
             waitFor("draftOverlay", "exists == false")
             let owned = ownAugment(0, app)
@@ -402,10 +400,9 @@ final class CardBoardUITests: XCTestCase {
     func testGlassArmour() {
         open("glass", waits: false)
         func pick(_ name: String) {
-            let card = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'draftCard' AND label CONTAINS[c] %@", name)).firstMatch
-            XCTAssertTrue(card.waitForExistence(timeout: 20), "\(name) is offered")
+            XCTAssertTrue(app.buttons["draftCard-0"].waitForExistence(timeout: 20), "the draft is open")
             pause(2)
-            card.tap()
+            pickCard(named: name, app)
             waitFor("draftOverlay", "exists == false")
             pause(6)
             assertPlaced()

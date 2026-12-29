@@ -35,6 +35,16 @@ final class MatchHUDTests: XCTestCase {
         XCTAssertEqual(Double(short.flatBoard.maxY), 495.5, accuracy: 0.01)
     }
 
+    func testCardsShareTheRow() {
+        let row = layout(2)
+        XCTAssertEqual(row.card(0, of: 1), row.cards)
+        XCTAssertEqual(row.card(0, of: 0), row.cards)
+        let three = (0..<3).map { row.card($0, of: 3) }
+        XCTAssertEqual(three.map(\.width), [119, 119, 119])
+        XCTAssertEqual(three.map(\.minX), [12, 137, 262])
+        XCTAssertEqual(three[2].maxX, row.cards.maxX)
+    }
+
     /// From the top: bar, board, notices, controls. Notices may cover each other.
     func testNothingCoversTheBoardOnAnyPhone() throws {
         for (index, phone) in phones.enumerated() {
