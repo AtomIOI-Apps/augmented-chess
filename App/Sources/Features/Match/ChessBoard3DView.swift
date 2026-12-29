@@ -955,7 +955,8 @@ final class BoardScene {
         defer { effects?.director.settled(moving: isAnimating) }
 
         applyTheme(board: snapshot.boardTheme, piece: snapshot.pieceTheme)
-        applyViewer(snapshot.viewer, animated: true)
+        // Another match (a rematch, a review) starts from its own seat, without a turn.
+        applyViewer(snapshot.viewer, animated: previousSnapshot?.matchID == snapshot.matchID)
         layoutCoordinates(viewer: snapshot.viewer, show: snapshot.showCoordinates)
 
         if snapshot.batch.sequence < lastSequence || (previousSnapshot.map { $0.matchID != snapshot.matchID } ?? false) {

@@ -2,46 +2,13 @@ import XCTest
 
 /// Slice 15f2: Game review flows from History and from the match result screen.
 /// Run via -only-testing:AugmentedChessUITests/GameReviewUITests.
-final class GameReviewUITests: XCTestCase {
+final class GameReviewUITests: ReviewUITestCase {
     private static let reviewRowID = "historyRow-00000000-0000-0000-0000-000000000024"
-
-    private var app: XCUIApplication!
-
-    override func setUp() {
-        continueAfterFailure = false
-    }
 
     // MARK: - Helpers
 
-    private func launch(_ args: [String]) {
-        app = XCUIApplication()
-        app.launchArguments = args
-        app.launch()
-    }
-
-    private func element(_ id: String) -> XCUIElement {
-        app.descendants(matching: .any)[id].firstMatch
-    }
-
     private func boardValue(_ board: XCUIElement) -> String {
         board.value as? String ?? ""
-    }
-
-    private func waitUntil(timeout: TimeInterval = 8, _ condition: () -> Bool) -> Bool {
-        let deadline = Date().addingTimeInterval(timeout)
-        while Date() < deadline {
-            if condition() { return true }
-            Thread.sleep(forTimeInterval: 0.1)
-        }
-        return condition()
-    }
-
-    private func waitForLabel(
-        _ element: XCUIElement,
-        timeout: TimeInterval = 8,
-        _ matches: (String) -> Bool
-    ) -> Bool {
-        waitUntil(timeout: timeout) { element.exists && matches(element.label) }
     }
 
     private func waitUntilGone(_ element: XCUIElement, timeout: TimeInterval = 8) -> Bool {
@@ -63,13 +30,6 @@ final class GameReviewUITests: XCTestCase {
             shot(shotBeforeTap)
         }
         element.tap()
-    }
-
-    private func shot(_ name: String) {
-        let a = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
-        a.name = name
-        a.lifetime = .keepAlways
-        add(a)
     }
 
     private func waitFor3DSlide() {
@@ -298,29 +258,8 @@ final class GameReviewUITests: XCTestCase {
     // MARK: - C. Result to review
 
     func testResultToReview() {
-        launch(["-demo", "-uiTestMatch"])
-
-        let menu = element("matchMenu")
-        XCTAssertTrue(menu.waitForExistence(timeout: 15), "match menu appears")
-        XCTAssertTrue(waitUntil(timeout: 15) { menu.isHittable }, "match menu becomes hittable")
-        menu.tap()
-
-        let resign = app.buttons["Resign"].firstMatch
-        XCTAssertTrue(resign.waitForExistence(timeout: 8), "Resign menu option appears")
-        resign.tap()
-
-        let confirmResign = app.buttons["Resign Match"].firstMatch
-        XCTAssertTrue(confirmResign.waitForExistence(timeout: 8), "Resign Match confirmation appears")
-        confirmResign.tap()
-
+        openReviewFromResult(shotBeforeTap: "review-result-button")
         let resultTitle = element("resultTitle")
-        XCTAssertTrue(resultTitle.waitForExistence(timeout: 15), "result screen appears after resignation")
-
-        let reviewBtn = app.buttons["resultReview"].firstMatch
-        XCTAssertTrue(reviewBtn.waitForExistence(timeout: 8), "Review button appears on result screen")
-        XCTAssertTrue(waitUntil(timeout: 8) { reviewBtn.isHittable }, "Review button becomes hittable")
-        shot("review-result-button")
-        reviewBtn.tap()
 
         let step = element("reviewStep")
         XCTAssertTrue(waitForLabel(step, timeout: 10) { $0 == "White resigned" }, "shows resignation end step")
