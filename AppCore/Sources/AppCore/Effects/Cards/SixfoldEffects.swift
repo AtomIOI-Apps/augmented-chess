@@ -7,13 +7,15 @@ public enum SixfoldEffects {
     public static let id: AugmentID = "sixfoldCheck"
     /// Everything on the stone follows this one size: the whole of it stays free of the player's cards.
     private static let scale: Float = 0.85
-    private static let small: Float = 0.094 * scale, open: Float = 0.82
+    private static let small: Float = 0.094 * scale, open: Float = 1.13
+    /// Narrow enough that no petal on the stone covers its neighbour.
+    private static let slim: Float = 0.55
     /// Middle and outer edge of the stone, from the board's middle.
     static let middle: Float = 0.62, stoneRadius: Float = 0.112 * scale
 
     /// Solid petals under the glass: they must be countable at a glance.
     public static let hues: [SIMD3<Float>] = [[0.98, 0.42, 0.60], [1, 0.70, 0.28], [0.95, 0.90, 0.38], [0.42, 0.86, 0.58], [0.40, 0.72, 1], [0.74, 0.52, 0.98]]
-    public static let unlit: SIMD3<Float> = [0.30, 0.38, 0.35]
+    public static let unlit: SIMD3<Float> = [0.50, 0.60, 0.56]
 
     /// The flower's place on the owner's side of the table.
     private static func home(_ stage: EffectStage) -> SIMD3<Float> { [0, 0.006, -middle * stage.forward] }
@@ -38,9 +40,10 @@ public enum SixfoldEffects {
         glass.wheel = [at.x, at.z]
         for i in 0..<6 {
             let isLit = i < lit, s = small * (i == lit - 1 ? 1 + 0.5 * flash : 1), ry = -Float(i) / 6 * Fx.tau, rx = Fx.lerp(1.38, 0.18, open)
-            let solid = isLit ? EffectStyle.solid(hues[i], alpha, rough: 0.4, emissive: hues[i] * 0.5) : .solid(unlit, 0.55 * alpha, rough: 0.6)
-            k.add(.glasspetal, solid, at.x, at.y, at.z, isLit ? s : 0.8 * s, rx: rx, ry: ry)
-            if isLit { k.add(.glasspetal, glass, at.x, at.y + 0.003, at.z, s, rx: rx, ry: ry) }
+            let solid = isLit ? EffectStyle.solid(hues[i], alpha, rough: 0.4, emissive: hues[i] * 0.5) : .solid(unlit, 0.75 * alpha, rough: 0.6)
+            let size = SIMD3<Float>(slim, 1, 1) * (isLit ? s : 0.88 * s)
+            k.add(.glasspetal, solid, at.x, at.y, at.z, size: size, rx: rx, ry: ry)
+            if isLit { k.add(.glasspetal, glass, at.x, at.y + 0.003, at.z, size: size, rx: rx, ry: ry) }
         }
         if lit > 0 { k.flat(FxLook.rain(.rainbow, (0.55 * Float(lit) / 6 + 0.1) * alpha, add: 0.3), at.x, at.z, small * 2.6, y: at.y - 0.001) }
         k.number(EffectNumber(value: lit, at: [at.x, 0.035, at.z], scale: scale * (1 + 0.25 * flash), alpha: alpha))
@@ -105,7 +108,7 @@ public enum SixfoldEffects {
         let settled = Fx.seg(t, 1.24, 1.44)
         stone(&k, stage, alpha: Fx.seg(t, 0.95, 1.2))
         if !isHidden(stage) || d < 0.9 {
-            flower(&k, at, s, open: 0.62 * Fx.bell(Fx.seg(t, 0.45, 1.25)) + 0.64 * d, lit: 0, spin: (1 - d) * t * 1.3, alpha: 1 - settled)
+            flower(&k, at, s, open: 0.62 * Fx.bell(Fx.seg(t, 0.45, 1.25)) + 0.95 * d, lit: 0, spin: (1 - d) * t * 1.3, alpha: 1 - settled)
         }
         counter(&k, stage, lit: 0, alpha: settled)
         k.halo([0.8, 0.8, 1], 0.6 * Fx.win(t, 0.2, 1.3, 0.3, 0.4), at.x, at.y + 0.05, at.z, 0.7 * g * (1 - 0.8 * d), add: 0.6)

@@ -97,6 +97,7 @@ final class CardBoardUITests: XCTestCase {
         open("sixfold")
         shot("70-sixfold-3d-start")
         tap("f1", "b5")
+        waitFor("checkLabel", "label == 'CHECK'", timeout: 3)
         burst("70-sixfold-3d-check", count: 5)
         waitForReply()
         shot("70-sixfold-3d-after")

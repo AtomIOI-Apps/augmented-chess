@@ -7,6 +7,8 @@ import SwiftUI
 struct CheckMark2D: View {
     let view: CheckView
     let viewer: PlayerColor
+    /// The coil goes when a mated King falls out of it.
+    var hidesCoil = false
     /// Side of a square.
     let side: CGFloat
 
@@ -24,6 +26,7 @@ struct CheckMark2D: View {
             for square in view.attackers where square != view.king {
                 vine(&context, from: Self.centre(square, viewer: viewer, side: side), to: king)
             }
+            guard !hidesCoil else { return }
             context.stroke(ring(king, 0.054), with: .color(Self.green), lineWidth: 0.014 * unit)
             for i in 0..<8 {
                 let angle = CGFloat(i) / 8 * 2 * .pi
@@ -93,7 +96,7 @@ struct CheckRoses2D: View {
             if mark.isMate {
                 ForEach(0..<13, id: \.self) { i in
                     let p = place(i)
-                    FlatRose(radius: (0.030 - 0.004 * CGFloat(i % 3)) * unit)
+                    FlatRose(radius: ((fallsTo == nil ? 0.030 : 0.021) - 0.003 * CGFloat(i % 3)) * unit)
                         .scaleEffect(open || reduceMotion ? 1 : 0.01)
                         .animation(.spring(response: 0.3, dampingFraction: 0.6).delay(0.55 + 0.03 * Double(i)), value: open)
                         .position(x: king.x + p.x, y: king.y + p.y)
@@ -111,7 +114,8 @@ struct CheckRoses2D: View {
     private func place(_ i: Int) -> CGPoint {
         let n = CGFloat(i)
         if let fallsTo {
-            return CGPoint(x: fallsTo * (0.30 + 0.85 * n / 12) * side, y: (0.45 + 0.28 * cos(2.4 * n)) * side)
+            // Along both sides of him, so that he can still be seen.
+            return CGPoint(x: fallsTo * (0.24 + 0.92 * n / 12) * side, y: (0.42 + (i % 2 == 0 ? 0.31 : -0.31) + 0.04 * cos(2.4 * n)) * side)
         }
         let r = (0.045 + 0.012 * CGFloat(i % 3)) * unit
         return CGPoint(x: r * cos(2.4 * n), y: r * sin(2.4 * n))

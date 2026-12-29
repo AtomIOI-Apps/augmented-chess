@@ -115,7 +115,7 @@ struct ChessBoard2DView: View {
 
                     // Vine and coil of a King in check: above the squares, under the pieces.
                     ForEach(standingMarks, id: \.view) { mark in
-                        CheckMark2D(view: mark.view, viewer: snapshot.viewer, side: sqSide)
+                        CheckMark2D(view: mark.view, viewer: snapshot.viewer, hidesCoil: mark.isMate && snapshot.finish != nil && !reduceMotion, side: sqSide)
                             .transition(.opacity)
                     }
 
