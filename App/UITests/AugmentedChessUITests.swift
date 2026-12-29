@@ -74,7 +74,9 @@ final class AugmentedChessUITests: XCTestCase {
         settle(0.6)
 
         let card = app.buttons["card-ricochetBishops"].firstMatch
-        if card.waitForExistence(timeout: 3) { card.tap() } else { app.descendants(matching: .any)["card-ricochetBishops"].firstMatch.tap() }
+        // The grid is lazy: on a small phone this card isn't there until the list scrolls to it.
+        for _ in 0..<5 where !(card.waitForExistence(timeout: 1) && card.isHittable) { app.swipeUp() }
+        card.tap()
         XCTAssertTrue(app.staticTexts["detailTitle"].waitForExistence(timeout: 5), "Augment sheet should open")
         settle(1.6)
         shot("04-augment-detail")
