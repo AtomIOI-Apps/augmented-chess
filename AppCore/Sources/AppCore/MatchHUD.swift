@@ -16,6 +16,8 @@ public struct MatchLayout: Equatable, Sendable {
     public let menuButton: CGRect
     /// The row beside the menu button for actions; higher ones grow upwards from its bottom edge.
     public let actions: CGRect
+    /// The player's own cards, between the board and the actions.
+    public let cards: CGRect
     /// The flat board. The 3D board fills the screen and stands around the same middle.
     public let flatBoard: CGRect
     /// Lower edge of the online banner.
@@ -33,8 +35,11 @@ public struct MatchLayout: Equatable, Sendable {
         let side = max(0, width - 24)
         let middle = GardenSeat.Framing.match.boardCentre(size: size) * height
         flatBoard = CGRect(x: 12, y: middle - side / 2, width: side, height: side)
-        bannerBottom = bottom - button - 6
-        toastBottom = bottom - button - 18
+        cards = CGRect(x: 12, y: bottom - button - 8 - 64, width: side, height: 64)
+        // Over the cards where a notice has room there, else on them for the short time it is up.
+        let overCards = bottom - button - 8 - 64 - 6, boardEnd = middle + side / 2
+        bannerBottom = overCards - 60 > boardEnd ? overCards : bottom - button - 6
+        toastBottom = overCards - 34 > boardEnd ? overCards : bottom - button - 18
     }
 }
 
@@ -96,12 +101,15 @@ public struct TurnStatus: Equatable, Sendable {
 
 /// How a player's card is doing, in a word or two.
 public enum AugmentStatus {
+    /// A card that works by itself, with nothing to count.
+    public static let active = "Active"
+
     public static func text(_ id: AugmentID, counter: String?, progress: HUDProgress?, usable: Bool) -> String {
         if id == SixfoldCheck.id, let progress {
             return "\(progress.value) of \(progress.goal) checks"
         }
         if let counter { return counter }
-        return usable ? "Ready" : "Active"
+        return usable ? "Ready" : active
     }
 }
 

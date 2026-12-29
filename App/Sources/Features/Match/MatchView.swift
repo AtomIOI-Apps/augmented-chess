@@ -43,6 +43,8 @@ struct MatchView: View {
     @State private var leaving = false
     @State private var showBoardSettings = false
     @State private var showMenu = false
+    /// The card the menu opens with, by its row's identifier.
+    @State private var menuCard: String?
     @State private var screenHeight: CGFloat = 667
     /// Picked in the menu; done once the menu has closed.
     @State private var menuChoice: MatchMenuChoice?
@@ -563,11 +565,12 @@ struct MatchView: View {
         } message: {
             Text(drawMessage(controller))
         }
-        .sheet(isPresented: $showMenu, onDismiss: runMenuChoice) {
+        .sheet(isPresented: $showMenu, onDismiss: runMenuChoice) { [menuCard] in
             MatchMenu(
                 controller: controller,
                 canOfferDraw: controller.setup.mode == .duel ? online?.session.canOfferDraw ?? true : nil,
                 maxHeight: screenHeight * 0.92,
+                openRow: menuCard,
                 onBoardView: { view in
                     showBoard(view, controller: controller)
                     showMenu = false
@@ -704,7 +707,16 @@ struct MatchView: View {
             .frame(width: layout.actions.width, height: layout.actions.maxY, alignment: .bottomTrailing)
             .offset(x: layout.actions.minX)
 
-        MatchMenuButton(controller: controller) { showMenu = true }
+        MatchCards(controller: controller) { slot in
+            menuCard = "augmentSlot-\(slot)"
+            showMenu = true
+        }
+        .placed(in: layout.cards)
+
+        MatchMenuButton {
+            menuCard = nil
+            showMenu = true
+        }
             .placed(in: layout.menuButton)
     }
 

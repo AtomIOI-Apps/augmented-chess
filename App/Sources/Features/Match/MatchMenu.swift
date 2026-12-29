@@ -2,24 +2,11 @@ import SwiftUI
 import AppCore
 import ChessCore
 
-/// The round button at the lower right. Its badge counts the player's cards.
+/// The round button at the lower right.
 struct MatchMenuButton: View {
-    let controller: MatchController
     let action: () -> Void
 
-    @State private var popped = false
-    @Environment(\.sound) private var sound
-    @Environment(\.haptics) private var haptics
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-
-    /// Both players of a shared phone count: the sides swap right after a pick.
-    private var picked: Int {
-        let players: [PlayerColor] = controller.isPassAndPlay ? [.white, .black] : [controller.bottomColor]
-        return players.reduce(0) { $0 + controller.ownedAugments(of: $1) }
-    }
-
     var body: some View {
-        let count = controller.ownedAugments(of: controller.bottomColor)
         Button(action: action) {
             Image(systemName: "line.3.horizontal")
                 .font(.system(size: 21, weight: .semibold))
@@ -32,44 +19,12 @@ struct MatchMenuButton: View {
                         .overlay(Circle().strokeBorder(Palette.goldRim, lineWidth: 1))
                         .shadow(color: Palette.shadow.opacity(0.27), radius: 16, y: 6)
                 }
-                .overlay(Circle().strokeBorder(Palette.goldLight, lineWidth: 3).opacity(popped ? 1 : 0))
-                .overlay(alignment: .topTrailing) {
-                    if count > 0 { badge(count) }
-                }
                 .contentShape(Circle())
         }
         .buttonStyle(.pressable)
-        .scaleEffect(popped ? 1.2 : 1)
         .accessibilityLabel("Match menu")
-        .accessibilityValue(count == 0 ? "" : count == 1 ? "1 augment" : "\(count) augments")
         .accessibilityIdentifier("matchMenu")
         .accessibilityShowsLargeContentViewer { Label("Match menu", systemImage: "line.3.horizontal") }
-        .onChange(of: picked) { old, new in
-            guard new > old else { return }
-            // Lands as the drafted card arrives from the overlay.
-            let delay = reduceMotion ? 0.25 : 0.7
-            sound?.schedule([TimedCue(cue: .slotFill, delay: delay)])
-            haptics?.schedule([TimedHaptic(cue: .snap, delay: delay)])
-            guard !reduceMotion else { return }
-            Task { @MainActor in
-                try? await Task.sleep(for: .seconds(delay))
-                withAnimation(Motion.pop) { popped = true }
-                try? await Task.sleep(for: .milliseconds(500))
-                withAnimation(Motion.settle) { popped = false }
-            }
-        }
-    }
-
-    private func badge(_ count: Int) -> some View {
-        Text("\(count)")
-            .font(.system(size: 12, weight: .bold).monospacedDigit())
-            .foregroundStyle(.white)
-            .padding(.horizontal, 6)
-            .frame(minWidth: 21)
-            .frame(height: 21)
-            .background(Capsule().fill(Palette.goldInk))
-            .overlay(Capsule().strokeBorder(Color(hex: 0xFFFDF6), lineWidth: 2))
-            .offset(x: 3, y: -3)
     }
 }
 
@@ -78,18 +33,19 @@ enum MatchMenuChoice {
     case boardSettings, offerDraw, resign, leave
 }
 
-/// Everything about a match that is not needed for the next move: the cards, the view and the way out.
+/// Everything about a match that is not needed for the next move: the full rules of the cards, the view and the way out.
 struct MatchMenu: View {
     let controller: MatchController
     /// Nil where a draw cannot be offered at all.
     let canOfferDraw: Bool?
     let maxHeight: CGFloat
+    /// The card whose rules are open, by its row's identifier.
+    @State var openRow: String?
     let onBoardView: (BoardView) -> Void
     let onChoice: (MatchMenuChoice) -> Void
 
     @Environment(AppStore.self) private var store
     @Environment(\.dynamicTypeSize) private var typeSize
-    @State private var openRow: String?
     @State private var contentHeight: CGFloat = 420
 
     var body: some View {

@@ -82,7 +82,8 @@ struct MatchActions: View {
         }
     }
 
-    /// The prompt beside the buttons, in ever shorter words; where nothing fits, above them.
+    /// The prompt beside the buttons, in ever shorter words; where nothing fits, in a slim line
+    /// above them. The player's cards start right over that line, so the buttons never stack.
     private func row(_ prompts: [String], id: String, @ViewBuilder _ content: () -> some View) -> some View {
         let buttons = content()
         return ViewThatFits(in: .horizontal) {
@@ -92,27 +93,31 @@ struct MatchActions: View {
                     buttons
                 }
             }
-            VStack(alignment: .trailing, spacing: 8) {
-                if let text = prompts.first { prompt(text, id: id) }
+            VStack(alignment: .trailing, spacing: 0) {
+                if let text = prompts.first { prompt(text, id: id, slim: true) }
                 HStack(spacing: 8) { buttons }
             }
-            VStack(alignment: .trailing, spacing: 8) {
-                if let text = prompts.first { prompt(text, id: id) }
-                buttons
+            VStack(alignment: .trailing, spacing: 0) {
+                if let text = prompts.first { prompt(text, id: id, slim: true) }
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 8) { buttons }
+                }
+                .frame(height: 46)
+                .defaultScrollAnchor(.trailing)
             }
         }
         .frame(minHeight: 56)
     }
 
-    private func prompt(_ text: String, id: String) -> some View {
+    private func prompt(_ text: String, id: String, slim: Bool = false) -> some View {
         Text(text)
-            .font(.system(size: 14, weight: .semibold))
+            .font(.system(size: slim ? 12 : 14, weight: .semibold))
             .foregroundStyle(Palette.ink)
             .lineLimit(1)
             .fixedSize()
-            .padding(.horizontal, 14)
-            .padding(.vertical, 7)
-            .background(HUDGlass(radius: 16))
+            .padding(.horizontal, slim ? 10 : 14)
+            .padding(.vertical, slim ? 1.5 : 7)
+            .background(HUDGlass(radius: slim ? 9 : 16))
             .accessibilityIdentifier(id)
     }
 

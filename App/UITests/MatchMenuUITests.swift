@@ -36,7 +36,11 @@ final class MatchMenuUITests: XCTestCase {
 
     func testMenuWithCards() {
         open("-uiTestCards", "hud")
-        XCTAssertEqual(element("matchMenu").value as? String, "3 augments")
+        for slot in 0..<3 {
+            let card = app.buttons["ownCard-\(slot)"].firstMatch
+            XCTAssertTrue(card.isHittable, "card \(slot) is in view during the match")
+            XCTAssertLessThanOrEqual(card.frame.maxY, element("matchMenu").frame.minY)
+        }
         waitForLabel("turnStatus", "Your turn")
         shot("15g1-own-turn")
 
@@ -47,6 +51,11 @@ final class MatchMenuUITests: XCTestCase {
         XCTAssertTrue(element("augmentRules").waitForExistence(timeout: 5), "a tap shows the rules")
         Thread.sleep(forTimeInterval: 0.6)
         shot("15g1-menu-rules")
+        closeMatchMenu(app)
+        app.buttons["ownCard-1"].firstMatch.tap()
+        XCTAssertTrue(element("augmentRules").waitForExistence(timeout: 8), "a card in the match opens its rules")
+        Thread.sleep(forTimeInterval: 0.6)
+        shot("15g1-card-rules")
         app.buttons["boardView2D"].firstMatch.tap()
         XCTAssertTrue(element("board2D").waitForExistence(timeout: 8), "2D board")
         Thread.sleep(forTimeInterval: 0.8)

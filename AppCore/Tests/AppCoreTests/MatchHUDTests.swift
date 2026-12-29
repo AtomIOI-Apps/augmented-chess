@@ -20,11 +20,14 @@ final class MatchHUDTests: XCTestCase {
         XCTAssertEqual(tall.bar, CGRect(x: 10, y: 59, width: 373, height: 54))
         XCTAssertEqual(tall.menuButton, CGRect(x: 321, y: 770, width: 56, height: 56))
         XCTAssertEqual(tall.actions, CGRect(x: 12, y: 770, width: 297, height: 56))
-        XCTAssertEqual([tall.bannerBottom, tall.toastBottom], [764, 752])
+        XCTAssertEqual([tall.bannerBottom, tall.toastBottom], [692, 692])
         XCTAssertEqual(Double(tall.flatBoard.minY), 239.5, accuracy: 0.01)
         XCTAssertEqual(Double(tall.flatBoard.maxY), 608.5, accuracy: 0.01)
 
+        XCTAssertEqual(tall.cards, CGRect(x: 12, y: 698, width: 369, height: 64))
+
         let short = layout(0)
+        XCTAssertEqual(short.cards, CGRect(x: 12, y: 525, width: 351, height: 64))
         XCTAssertEqual(short.bar, CGRect(x: 10, y: 24, width: 355, height: 54))
         XCTAssertEqual(short.menuButton, CGRect(x: 303, y: 597, width: 56, height: 56))
         XCTAssertEqual([short.bannerBottom, short.toastBottom], [591, 579])
@@ -40,14 +43,16 @@ final class MatchHUDTests: XCTestCase {
             XCTAssertLessThan(barEnd, Double(places.flatBoard.minY), "\(phone.size)")
             XCTAssertLessThan(barEnd, try kingsHead(phone.size), "the far King, \(phone.size)")
 
-            let rim = try XCTUnwrap(GardenSeat.rimY(size: phone.size)) * height
+            // The nearest squares end here on the 3D board.
+            let squares = try XCTUnwrap(GardenSeat.screenPoint(boardX: 0, boardZ: 0.48, size: phone.size)).y * height
             // One line of a toast is about 34 high; the banner is 60.
-            for (name, top) in [("toast", places.toastBottom - 34), ("banner", places.bannerBottom - 60)] {
-                XCTAssertGreaterThan(top, rim, "\(name), \(phone.size)")
+            for (name, top) in [("toast", places.toastBottom - 34), ("banner", places.bannerBottom - 60),
+                                ("cards", Double(places.cards.minY))] {
+                XCTAssertGreaterThan(top, squares, "\(name), \(phone.size)")
                 XCTAssertGreaterThan(top, Double(places.flatBoard.maxY), "\(name), \(phone.size)")
             }
-            // Two rows of actions: a prompt over the buttons.
-            XCTAssertGreaterThan(Double(places.actions.maxY) - 46 - 8 - 34, rim, "\(phone.size)")
+            // Two rows of actions, a slim prompt over the buttons, stay under the cards.
+            XCTAssertGreaterThanOrEqual(places.actions.maxY - 46 - 18, places.cards.maxY, "\(phone.size)")
 
             XCTAssertLessThanOrEqual(places.bannerBottom, Double(places.menuButton.minY))
             XCTAssertLessThan(places.actions.maxX, places.menuButton.minX)
