@@ -118,27 +118,16 @@ final class GardenFlightUITests: XCTestCase {
         shot("55-flight-match-garden")
 
         // 2D from the real Play button: light status bar, then what the system draws over it.
-        let toggle = app.buttons["cameraToggle"].firstMatch
-        XCTAssertTrue(toggle.waitForExistence(timeout: 5), "cameraToggle should exist")
-        toggle.tap()
+        matchMenu(app, "boardView2D")
         Thread.sleep(forTimeInterval: 0.8)
         shot("55b-play-2d-status-bar")
         let menuTap = Date()
-        app.buttons["matchMenu"].firstMatch.tap()
-        let resign = app.buttons["Resign"].firstMatch
-        XCTAssertTrue(resign.waitForExistence(timeout: 5), "Resign menu item should exist")
+        openMatchMenu(app)
         // About a minute here means the app never came to rest with the menu open (XCUITest waits 60 s).
         shot("55c-play-2d-menu-after-\(Int(Date().timeIntervalSince(menuTap)))s")
-        // XCUITest can call a row of the system menu not hittable. A touch on the same spot is still a
-        // real one: the confirmation only comes up if it reaches Resign.
-        let hittable = resign.isHittable
-        if hittable {
-            resign.tap()
-        } else {
-            resign.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
-        }
+        app.buttons["menuResign"].firstMatch.tap()
         XCTAssertTrue(app.buttons["Resign Match"].firstMatch.waitForExistence(timeout: 5), "Resign confirmation should appear")
-        shot("55d-play-2d-dialog-\(hittable ? "hittable" : "by-position")")
+        shot("55d-play-2d-dialog")
     }
 
     func testTapSkipsTheFlight() {
@@ -283,9 +272,7 @@ final class GardenFlightUITests: XCTestCase {
         skipFlight()
         XCTAssertTrue(waitForPlayable(timeout: 20), "match reaches the draft or board")
         clearDraft()
-        let close = app.buttons["matchClose"].firstMatch
-        XCTAssertTrue(close.waitForExistence(timeout: 5), "close button")
-        close.tap()
+        matchMenu(app, "matchClose")
 
         let play = app.buttons["playButton"].firstMatch
         let deadline = Date().addingTimeInterval(8)

@@ -109,7 +109,7 @@ final class EffectMatchUITests: XCTestCase {
     }
 
     private func leaveMatch() {
-        app.buttons["matchClose"].firstMatch.tap()
+        matchMenu(app, "matchClose")
         XCTAssertTrue(app.buttons["continueMatch"].firstMatch.waitForExistence(timeout: 5), "the match waits on Play")
         matchWaits = true
     }
@@ -187,11 +187,11 @@ final class EffectMatchUITests: XCTestCase {
     }
 
     private func throughTheFlatBoard(film: String, board: Int, shows look: String, line: UInt = #line) {
-        app.buttons["cameraToggle"].firstMatch.tap()
+        matchMenu(app, "boardView2D")
         XCTAssertTrue(element("board2D").waitForExistence(timeout: 5), "2D board", line: line)
         Thread.sleep(forTimeInterval: 1)
         shot("\(film)-2D")
-        app.buttons["cameraToggle"].firstMatch.tap()
+        matchMenu(app, "boardView3D")
         Thread.sleep(forTimeInterval: 2)
         shot("\(film)-back-in-3D")
         assertRunning(board: board, "after 2D to 3D", line: line)

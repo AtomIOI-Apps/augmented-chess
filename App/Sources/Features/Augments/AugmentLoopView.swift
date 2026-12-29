@@ -78,11 +78,11 @@ struct AugmentLoopView: View {
             .frame(height: Self.height)
             .overlay {
                 ZStack {
-                    GardenStill(forMatch: true)
+                    GardenStill(forMatch: true, framing: .fitted)
                     EffectDuskVeil(state: veil)
                     if let controller {
                         ChessBoard3DView(snapshot: snapshot(controller), onTap: { _ in }, onReady: { boardReady = true },
-                                         dealsIn: false, veil: veil)
+                                         dealsIn: false, veil: veil, framing: .fitted)
                             .opacity(boardReady ? 1 : 0)
                             .animation(.easeOut(duration: 0.25), value: boardReady)
                     }

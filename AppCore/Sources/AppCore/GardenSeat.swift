@@ -6,37 +6,55 @@ import CoreGraphics
 /// Where the player sits during a match. The garden's last flight frame and the 3D board's own camera
 /// both come from here, so the board stands exactly on the drawn table.
 public struct GardenSeat: Equatable, Sendable {
-    /// Every piece of a set-up game can be seen in full from this high.
-    public static let pitchDegrees: Double = 70
-    /// Vertical field of view of the 3D board's camera.
-    public static let fieldOfViewDegrees: Double = 40
+    /// How the seat looks at the table.
+    public enum Framing: Equatable, Sendable {
+        /// A match: high above the table and close, so the table runs off the sides.
+        case match
+        /// The whole table is in view: the review and the loop on a card's page.
+        case fitted
+
+        /// Every piece of a set-up game can be seen in full from this high.
+        public var pitchDegrees: Double { self == .match ? 77 : 70 }
+        /// Vertical field of view of the 3D board's camera.
+        public var fieldOfViewDegrees: Double { self == .match ? 32 : 40 }
+        /// The table's front edge fills this much of the view's width...
+        var tableWidth: Double { self == .match ? 1.10 : 384.0 / 393 }
+        /// ...but no more than this share of the height, so the table clears the HUD on short, wide screens.
+        var tableWidthOfHeight: Double { self == .match ? 0.62 : 0.46 }
+
+        /// Screen height of the board's centre, as a fraction of the view's height.
+        public func boardCentre(size: CGSize) -> Double {
+            guard self == .match else { return 415.0 / 852 }
+            // Between a short and a tall phone; the short one has less room above the board.
+            let short = 667.0 / 375, tall = 852.0 / 393
+            let shape = Double(size.height) / max(1, Double(size.width))
+            return GardenMath.lerp(320.0 / 667, 424.0 / 852, GardenMath.clamp((shape - short) / (tall - short)))
+        }
+    }
+
     /// Garden units per board unit.
     public static let boardScale: Double = 3
-    /// The table's front edge fills this much of the view's width...
-    static let tableWidth: Double = 384.0 / 393
-    /// ...but no more than this share of the height, so the table clears the HUD on short, wide screens.
-    static let tableWidthOfHeight: Double = 0.46
-    /// Screen height of the board's centre.
-    static let boardCentre: Double = 415.0 / 852
 
+    public let framing: Framing
     public let y: Double
     public let z: Double
     /// As drawn by the garden, before `GardenScene.overscan`.
     public let focal: Double
 
-    public var pitch: Double { Self.pitchDegrees * .pi / 180 }
+    public var pitch: Double { framing.pitchDegrees * .pi / 180 }
 
-    public init(size: CGSize) {
-        let pitch = Self.pitchDegrees * .pi / 180
+    public init(size: CGSize, framing: Framing = .match) {
+        self.framing = framing
+        let pitch = framing.pitchDegrees * .pi / 180
         let s = sin(pitch), c = cos(pitch)
         let height = max(1, Double(size.height))
         // Lengths on screen are in units of the view height.
-        let lens = 0.5 / tan(Self.fieldOfViewDegrees * .pi / 360)
-        let width = max(0.01, min(Self.tableWidth * Double(size.width) / height, Self.tableWidthOfHeight))
+        let lens = 0.5 / tan(framing.fieldOfViewDegrees * .pi / 360)
+        let width = max(0.01, min(framing.tableWidth * Double(size.width) / height, framing.tableWidthOfHeight))
         let half = GardenScene.tableHalfWidth
         let lift = GardenScene.boardSurface - GardenScene.tableTop
         let depth = lens * 2 * half / width + half * c - lift * s
-        let up = (0.5 - Self.boardCentre) / lens * depth
+        let up = (0.5 - framing.boardCentre(size: size)) / lens * depth
         y = GardenScene.boardSurface - (up * c - depth * s)
         z = GardenScene.tableZ - (up * s + depth * c)
         focal = lens * GardenScene.referenceHeight / GardenScene.overscan
@@ -55,11 +73,12 @@ public struct GardenSeat: Equatable, Sendable {
 
     /// How the drawn table changes while the 3D camera goes `fraction` of the way to a point on the
     /// squares. Exact for everything level with the squares.
-    public static func closeUp(boardX: Double, boardZ: Double, by fraction: Double, size: CGSize) -> CloseUp {
-        guard let p = screenPoint(boardX: boardX, boardZ: boardZ, size: size) else { return .none }
+    public static func closeUp(boardX: Double, boardZ: Double, by fraction: Double, size: CGSize,
+                               framing: Framing = .match) -> CloseUp {
+        guard let p = screenPoint(boardX: boardX, boardZ: boardZ, size: size, framing: framing) else { return .none }
         let height = Double(size.height)
-        let lens = 0.5 / tan(fieldOfViewDegrees * .pi / 360) * height
-        let pitch = pitchDegrees * .pi / 180
+        let lens = 0.5 / tan(framing.fieldOfViewDegrees * .pi / 360) * height
+        let pitch = framing.pitchDegrees * .pi / 180
         let x = p.x * Double(size.width), y = p.y * height
         // The board's plane as the camera sees it; the camera only moves, it does not turn.
         let slope = -cos(pitch) / lens
@@ -85,13 +104,14 @@ public struct GardenSeat: Equatable, Sendable {
     }
 
     /// The table's front rim on screen, as a fraction of the view's height.
-    public static func rimY(size: CGSize) -> Double? {
-        screenPoint(boardX: 0, boardZ: GardenScene.tableHalfWidth / boardScale, size: size)?.y
+    public static func rimY(size: CGSize, framing: Framing = .match) -> Double? {
+        screenPoint(boardX: 0, boardZ: GardenScene.tableHalfWidth / boardScale, size: size, framing: framing)?.y
     }
 
     /// Where a point on the squares (in the 3D board's space) appears, as fractions of the view.
-    public static func screenPoint(boardX: Double, boardZ: Double, size: CGSize) -> (x: Double, y: Double)? {
-        let camera = GardenFlight.camera(at: GardenFlight.duration, idle: 0, size: size)
+    public static func screenPoint(boardX: Double, boardZ: Double, size: CGSize,
+                                   framing: Framing = .match) -> (x: Double, y: Double)? {
+        let camera = GardenFlight.camera(at: GardenFlight.duration, idle: 0, size: size, framing: framing)
         guard size.width > 0, size.height > 0,
               let p = GardenScene.project(x: boardX * boardScale, y: GardenScene.boardSurface,
                                           z: GardenScene.tableZ - boardZ * boardScale,

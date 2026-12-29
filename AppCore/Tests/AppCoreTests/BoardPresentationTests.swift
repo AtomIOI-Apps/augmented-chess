@@ -138,15 +138,6 @@ final class BoardPresentationTests: XCTestCase {
         }
     }
 
-    func testOnlyCardsWithAPromptKeepTheStrip() throws {
-        for name in ["double", "swap", "hud"] { XCTAssertTrue(try match(name).keepsCardStrip, name) }
-        for name in ["marks", "cracks", "black", "rebuild"] { XCTAssertFalse(try match(name).keepsCardStrip, name) }
-        XCTAssertFalse(MatchController(setup: .uiTest, settings: GameSettings()).keepsCardStrip)
-        let used = try match("hud")
-        tap(used, "g1", "f3")
-        XCTAssertTrue(used.keepsCardStrip)
-    }
-
     func testAnHeirThatHasJustMovedIsTaken() throws {
         let c = try match("marks")
         tap(c, "c2", "c4")

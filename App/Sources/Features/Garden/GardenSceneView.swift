@@ -50,11 +50,13 @@ struct GardenSceneView: View {
 struct GardenStill: View, Equatable {
     /// The table waits for the 3D board: no painted pieces and no arrival light.
     let forMatch: Bool
+    var framing: GardenSeat.Framing = .match
 
     var body: some View {
-        let match = forMatch
+        let match = forMatch, framing = framing
         Canvas(opaque: true) { context, size in
-            let painter = GardenPainter(size: size, flight: GardenFlight.duration, idle: 0, forMatch: match)
+            let painter = GardenPainter(size: size, flight: GardenFlight.duration, idle: 0, forMatch: match,
+                                        framing: framing)
             painter.paint(context)
         }
         .allowsHitTesting(false)
@@ -62,7 +64,7 @@ struct GardenStill: View, Equatable {
     }
 
     nonisolated static func == (lhs: GardenStill, rhs: GardenStill) -> Bool {
-        lhs.forMatch == rhs.forMatch
+        lhs.forMatch == rhs.forMatch && lhs.framing == rhs.framing
     }
 }
 
@@ -117,12 +119,13 @@ private struct GardenPainter {
     let forMatch: Bool
     let camera: GardenCamera
 
-    init(size: CGSize, flight: TimeInterval?, idle: TimeInterval, forMatch: Bool) {
+    init(size: CGSize, flight: TimeInterval?, idle: TimeInterval, forMatch: Bool,
+         framing: GardenSeat.Framing = .match) {
         self.size = size
         self.flight = flight
         self.idle = idle
         self.forMatch = forMatch
-        camera = GardenFlight.camera(at: flight, idle: idle, size: size)
+        camera = GardenFlight.camera(at: flight, idle: idle, size: size, framing: framing)
     }
 
     private var width: Double { Double(size.width) }

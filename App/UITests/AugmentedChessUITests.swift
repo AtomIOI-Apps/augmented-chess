@@ -74,7 +74,9 @@ final class AugmentedChessUITests: XCTestCase {
         settle(0.6)
 
         let card = app.buttons["card-ricochetBishops"].firstMatch
-        if card.waitForExistence(timeout: 3) { card.tap() } else { app.descendants(matching: .any)["card-ricochetBishops"].firstMatch.tap() }
+        // The grid is lazy: on a small phone this card isn't there until the list scrolls to it.
+        for _ in 0..<5 where !(card.waitForExistence(timeout: 1) && card.isHittable) { app.swipeUp() }
+        card.tap()
         XCTAssertTrue(app.staticTexts["detailTitle"].waitForExistence(timeout: 5), "Augment sheet should open")
         settle(1.6)
         shot("04-augment-detail")
@@ -190,26 +192,18 @@ final class LiveMatchUITests: XCTestCase {
         settle(0.55)
         shot("22-after-move")
 
-        // Wait up to 6 s for bot reply (Thinking... disappears and Turn 2 begins).
-        let thinking = app.staticTexts["Thinking..."].firstMatch
+        // Wait up to 6 s for the bot's reply: Turn 2 begins.
         let turnPill = app.descendants(matching: .any)["turnPill"].firstMatch
         let deadline = Date().addingTimeInterval(6.0)
         while Date() < deadline {
-            let stillThinking = thinking.exists
-            let label = turnPill.exists ? turnPill.label : ""
-            if !stillThinking && label.contains("Turn 2") {
-                break
-            }
+            if turnPill.exists, turnPill.label.contains("Turn 2") { break }
             Thread.sleep(forTimeInterval: 0.15)
         }
-        XCTAssertFalse(thinking.exists, "Bot should finish thinking within 6s")
         XCTAssertTrue(turnPill.label.contains("Turn 2"), "Real 3D board taps e2->e4 should advance to Turn 2, got: \(turnPill.label)")
         settle(0.9)
         shot("23-bot-replied")
 
-        let cameraToggle = app.buttons["cameraToggle"].firstMatch
-        XCTAssertTrue(cameraToggle.waitForExistence(timeout: 5), "cameraToggle should exist")
-        cameraToggle.tap()
+        matchMenu(app, "boardView2D")
         let board2D = app.descendants(matching: .any)["board2D"].firstMatch
         XCTAssertTrue(board2D.waitForExistence(timeout: 5), "2D top-down board should appear")
         settle(0.6)
@@ -221,22 +215,12 @@ final class LiveMatchUITests: XCTestCase {
         assertBoard2DTap(board2D, lastTapLabel: lastTap, file: 4, rank: 3, expected: "e4")
 
         // Verify round-trip toggle back to 3D restores board3D.
-        cameraToggle.tap()
+        switchBoard(app)
         XCTAssertTrue(board.waitForExistence(timeout: 5), "3D board should reappear after toggling back")
-        cameraToggle.tap()
+        switchBoard(app)
         XCTAssertTrue(board2D.waitForExistence(timeout: 5), "2D board should reappear")
 
-        let menu = app.buttons["matchMenu"].firstMatch
-        XCTAssertTrue(menu.waitForExistence(timeout: 5), "matchMenu should exist")
-        menu.tap()
-
-        let resignMenu = app.buttons["Resign"].firstMatch
-        XCTAssertTrue(resignMenu.waitForExistence(timeout: 5), "Resign menu item should exist")
-        resignMenu.tap()
-
-        let confirmResign = app.buttons["Resign Match"].firstMatch
-        XCTAssertTrue(confirmResign.waitForExistence(timeout: 5), "Resign confirmation should appear")
-        confirmResign.tap()
+        resignLocalMatch(app)
 
         let resultTitle = app.descendants(matching: .any)["resultTitle"].firstMatch
         XCTAssertTrue(resultTitle.waitForExistence(timeout: 5), "MatchResultView should appear after resign")
@@ -405,10 +389,11 @@ final class DraftOverlayUITests: XCTestCase {
         settle()
         shot("20b-after-pick")
 
-        let slot = app.descendants(matching: .any)["augmentSlot-0"]
-        XCTAssertTrue(slot.waitForExistence(timeout: 5), "owned augment slot should appear in the bottom HUD")
-        settle(0.4)
-        shot("26-hud-slots")
+        XCTAssertTrue(app.buttons["ownCard-0"].firstMatch.waitForExistence(timeout: 5), "the picked card stands under the board")
+        openMatchMenu(app)
+        XCTAssertTrue(app.descendants(matching: .any)["augmentSlot-0"].firstMatch.waitForExistence(timeout: 5),
+                      "the card is in the match menu")
+        shot("26-menu-card")
     }
 
     /// The sheen of a Gold or Prismatic card must not stretch the card over its neighbour.
@@ -443,10 +428,13 @@ final class DraftOverlayUITests: XCTestCase {
         }
         let name = String(cards[slot].label.prefix { $0 != "," })
         cards[slot].tap()
+        let overlay = app.otherElements["draftOverlay"]
+        let gone = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == false"), object: overlay)
+        XCTAssertEqual(XCTWaiter.wait(for: [gone], timeout: 10), .completed, "the draft closes")
+        openMatchMenu(app)
         let owned = app.descendants(matching: .any)["augmentSlot-0"].firstMatch
-        let filled = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label BEGINSWITH %@", name), object: owned)
-        XCTAssertEqual(XCTWaiter.wait(for: [filled], timeout: 10), .completed,
-                       "card \(slot), \(name), was tapped; the match has \(owned.exists ? owned.label : "none")")
+        XCTAssertTrue(owned.waitForExistence(timeout: 5) && owned.label.hasPrefix(name),
+                      "card \(slot), \(name), was tapped; the match has \(owned.exists ? owned.label : "none")")
         return cards.count
     }
 
@@ -579,7 +567,7 @@ final class BigMomentsUITests: XCTestCase {
 
     func testMateOn2DBoard() {
         waitForBoard("scripted match is playable")
-        app.buttons["cameraToggle"].firstMatch.tap()
+        switchBoard(app)
         let board = app.descendants(matching: .any)["board2D"].firstMatch
         XCTAssertTrue(board.waitForExistence(timeout: 5), "2D board should appear")
         Thread.sleep(forTimeInterval: 0.8)

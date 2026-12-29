@@ -120,7 +120,7 @@ final class SavedMatchUITests: XCTestCase {
         }
         XCTAssertFalse(element("matchIntro").exists, "no card before a match that goes on", line: line)
         XCTAssertEqual(position, expected, line: line)
-        wait(10, "the board can be used", line: line) { app.buttons["matchClose"].firstMatch.isHittable }
+        wait(10, "the board can be used", line: line) { app.buttons["matchMenu"].firstMatch.isHittable }
     }
 
     private func assertAsks(_ text: String, line: UInt = #line) {
@@ -183,7 +183,7 @@ final class SavedMatchUITests: XCTestCase {
         launch("-uiTestSavedMatchReset")
         startMatch()
         let before = playOneTurn()
-        tap("matchClose")
+        matchMenu(app, "matchClose")
         XCTAssertTrue(element("continueMatchCard").waitForExistence(timeout: 5), "the match waits")
         wait(5, "the hub is back") { app.buttons["playButton"].isHittable }
         Thread.sleep(forTimeInterval: 0.6)
@@ -195,7 +195,7 @@ final class SavedMatchUITests: XCTestCase {
         tap("continueMatch")
         assertBoard(before)
 
-        tap("matchClose")
+        matchMenu(app, "matchClose")
         wait(5, "the hub is back") { app.buttons["playButton"].isHittable }
         tap("playButton")
         let name = element("continueMatchCard").label
@@ -210,7 +210,7 @@ final class SavedMatchUITests: XCTestCase {
         app.alerts.buttons["Continue match"].firstMatch.tap()
         assertBoard(before)
 
-        tap("matchClose")
+        matchMenu(app, "matchClose")
         wait(5, "the hub is back") { app.buttons["playButton"].isHittable }
         tap("playButton")
         app.alerts.buttons["Start new"].firstMatch.tap()
@@ -226,6 +226,6 @@ final class SavedMatchUITests: XCTestCase {
         Thread.sleep(forTimeInterval: 0.5)
         shot("154-replace-ranked")
         app.alerts.buttons["Start new"].firstMatch.tap()
-        wait(20, "the new match opens") { app.buttons["matchClose"].firstMatch.exists }
+        wait(20, "the new match opens") { app.buttons["matchMenu"].firstMatch.exists }
     }
 }

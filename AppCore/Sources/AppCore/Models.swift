@@ -287,6 +287,15 @@ public struct MatchSetup: Identifiable, Hashable, Sendable {
         return setup
     }
 
+    /// Two long names and more than an hour on the clocks (`-uiTestLongNames`): the fullest top bar.
+    public static var uiTestLongNames: MatchSetup {
+        var setup = uiTestDuel
+        setup.playerName = "Maximiliana"
+        setup.opponentName = "Bartholomew"
+        setup.timeControl = TimeControl(minutes: 90, increment: 0)
+        return setup
+    }
+
     /// Same fixed UI-test match with augment drafts on (`-uiTestDraft`), used by `DraftOverlayUITests`.
     public static var uiTestDraft: MatchSetup {
         var setup = uiTest

@@ -88,18 +88,6 @@ public enum OnlineMatchCopy {
     public static func resignMessage(_ friend: String) -> String { "\(friend) wins the game." }
     public static func drawMessage(_ friend: String) -> String { "\(friend) can accept or decline." }
 
-    public static func friendStatus(_ color: PlayerColor, theirTurn: Bool, away: Bool = false,
-                                    secondsLeft: Int? = nil) -> String {
-        if away { return ["Reconnecting…", secondsLeft.map(countdown)].compactMap { $0 }.joined(separator: " ") }
-        return theirTurn ? "\(name(color)) · Their turn" : name(color)
-    }
-
-    public static func ownStatus(_ color: PlayerColor, yourTurn: Bool, offline: Bool, sending: Bool) -> String {
-        if offline { return "Offline" }
-        if sending { return "\(name(color)) · Sending move" }
-        return yourTurn ? "Your Turn" : name(color)
-    }
-
     /// Whole seconds until `end`, never below zero or above the minute (the phone's clock may be moved).
     public static func secondsLeft(until end: Date, now: Date) -> Int {
         let left = min(max(end.timeIntervalSince(now), 0), Double(Room.awayGraceMs) / 1000)
@@ -153,6 +141,4 @@ public enum OnlineMatchCopy {
         }
         return "\(why) · Friend Duel \(timeControl.label)"
     }
-
-    private static func name(_ color: PlayerColor) -> String { color == .white ? "White" : "Black" }
 }

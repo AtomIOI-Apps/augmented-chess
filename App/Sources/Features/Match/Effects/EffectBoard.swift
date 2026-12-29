@@ -339,7 +339,7 @@ final class EffectBoard: EffectHost {
         }
         let camera = access.camera()
         let jolt = mood.shake * 0.003
-        access.cameraAnchor.position = camera.rotation.act([0, 0, -1]) * (mood.push * 3.77)
+        access.cameraAnchor.position = camera.rotation.act([0, 0, -1]) * (mood.push * simd_length(camera.translation))
             + [jolt * Fx.sine(mood.shake * 91), jolt, 0]
         access.veil?.dusk = Double(mood.dusk)
         access.veil?.warm = Double(mood.warm)

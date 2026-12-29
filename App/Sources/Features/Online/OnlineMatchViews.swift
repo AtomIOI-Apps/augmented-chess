@@ -89,13 +89,23 @@ struct OnlineBannerLayer: View {
     }
 
     var body: some View {
-        VStack {
-            if !atTop { Spacer() }
-            if let shown, shown == banner { card(shown) }
-            if atTop { Spacer() }
+        ZStack {
+            if let shown, shown == banner {
+                if atTop {
+                    card(shown)
+                        .padding(8)
+                        .padding(.horizontal, 4)
+                        .frame(maxHeight: .infinity, alignment: .top)
+                } else {
+                    MatchLayoutReader { layout in
+                        card(shown)
+                            .padding(.horizontal, 12)
+                            .placed(above: layout.bannerBottom)
+                    }
+                }
+            }
         }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 8)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
         .task(id: banner) { await show(banner) }
         .onChange(of: session.draw) { _, draw in
             if draw == .offeredByYou { onToast(OnlineMatchCopy.drawSent) }
@@ -152,54 +162,6 @@ struct OnlineBannerLayer: View {
         .cardSurface(radius: 20)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("onlineBanner")
-    }
-}
-
-/// The line under the friend's name; while they are away, with the time they have to come back.
-struct OnlineFriendStatus: View {
-    let session: OnlineSession
-    let controller: MatchController
-    let color: PlayerColor
-
-    var body: some View {
-        let theirTurn = !controller.isFinished && controller.state.draft == nil && controller.state.sideToMove == color
-        let away = !controller.isFinished && session.friend == .away
-        TimelineView(.periodic(from: .now, by: away ? 0.25 : 60)) { _ in
-            Text(OnlineMatchCopy.friendStatus(
-                color, theirTurn: theirTurn, away: away,
-                secondsLeft: session.friendBackBy.map { OnlineMatchCopy.secondsLeft(until: $0, now: Date()) }))
-                .monospacedDigit()
-                .lineLimit(1)
-                .accessibilityIdentifier("friendStatus")
-        }
-    }
-}
-
-/// The line under your own name; a sent move shows only when the answer is slow.
-struct OnlineOwnStatus: View {
-    let session: OnlineSession
-    let controller: MatchController
-
-    @State private var sending = false
-
-    private var offline: Bool {
-        if case .reconnecting = session.connection { true } else { false }
-    }
-
-    var body: some View {
-        let color = controller.setup.humanColor
-        let yourTurn = !controller.isFinished && controller.state.draft == nil && controller.state.sideToMove == color
-        Text(OnlineMatchCopy.ownStatus(color, yourTurn: yourTurn, offline: offline, sending: sending))
-            .font(.system(size: 12, weight: .semibold))
-            .foregroundStyle(yourTurn && !offline ? Palette.sage700 : Palette.ink3)
-            .lineLimit(1)
-            .accessibilityIdentifier("ownStatus")
-            .task(id: controller.awaitingReferee) {
-                sending = false
-                guard controller.awaitingReferee else { return }
-                try? await Task.sleep(for: .milliseconds(OnlineMatchCopy.sendingDelayMs))
-                if !Task.isCancelled { sending = true }
-            }
     }
 }
 
