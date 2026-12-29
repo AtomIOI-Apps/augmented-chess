@@ -51,19 +51,7 @@ class ReviewUITestCase: XCTestCase {
     }
 
     func resignToReview(shotBeforeTap: String? = nil) {
-        let menu = element("matchMenu")
-        XCTAssertTrue(menu.waitForExistence(timeout: 15), "match menu appears")
-        XCTAssertTrue(waitUntil(timeout: 15) { menu.isHittable }, "match menu becomes hittable")
-        menu.tap()
-
-        let resign = app.buttons["Resign"].firstMatch
-        XCTAssertTrue(resign.waitForExistence(timeout: 8), "Resign menu option appears")
-        resign.tap()
-
-        let confirmResign = app.buttons["Resign Match"].firstMatch
-        XCTAssertTrue(confirmResign.waitForExistence(timeout: 8), "Resign Match confirmation appears")
-        confirmResign.tap()
-
+        resignLocalMatch(app)
         XCTAssertTrue(element("resultTitle").waitForExistence(timeout: 15), "result screen appears after resignation")
         tapReviewOnResult(shotBeforeTap: shotBeforeTap)
     }
@@ -82,7 +70,8 @@ class ReviewUITestCase: XCTestCase {
     static let drawnContrast = 0.2
 
     /// How much brighter the light squares are than the dark ones, over the empty middle of a set-up board.
-    func squareContrast(on board: XCUIElement) -> Double {
+    /// The review sees the whole table; a match looks from higher up.
+    func squareContrast(on board: XCUIElement, framing: GardenSeat.Framing = .fitted) -> Double {
         let frame = board.frame
         guard let image = XCUIScreen.main.screenshot().image.cgImage,
               let space = CGColorSpace(name: CGColorSpace.sRGB) else { return 0 }
@@ -99,7 +88,8 @@ class ReviewUITestCase: XCTestCase {
         for rank in 2...5 {
             for file in 0..<8 {
                 let at = GardenSeat.squareCentre(file: file, rank: rank)
-                guard let p = GardenSeat.screenPoint(boardX: at.x, boardZ: at.z, size: frame.size) else { continue }
+                guard let p = GardenSeat.screenPoint(boardX: at.x, boardZ: at.z, size: frame.size,
+                                                       framing: framing) else { continue }
                 let x = Int(frame.minX + p.x * frame.width), y = Int(frame.minY + p.y * frame.height)
                 for dy in -3...3 {
                     for dx in -3...3 where (0..<width).contains(x + dx) && (0..<height).contains(y + dy) {

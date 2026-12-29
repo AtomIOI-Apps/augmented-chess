@@ -92,6 +92,8 @@ struct ChessBoard3DView: View {
     /// Step `i` of `batch` just landed (sounds and haptics fire here).
     var onLanded: ((MoveAnimationBatch, Int) -> Void)? = nil
     var veil: EffectVeilState? = nil
+    /// Must be the framing of the garden drawn behind the board.
+    var framing: GardenSeat.Framing = .match
     /// Every tap on the board, also while input is locked.
     var onAnyTap: (() -> Void)? = nil
 
@@ -146,6 +148,9 @@ struct ChessBoard3DView: View {
         .onChange(of: size) { _, value in
             scene.fit(value)
         }
+        .onChange(of: framing) { _, value in
+            scene.frame(value)
+        }
         .onChange(of: scenePhase) { _, phase in
             if phase == .background { scene.effects?.director.suspend() }
         }
@@ -170,6 +175,7 @@ struct ChessBoard3DView: View {
     }
 
     private func configureScene() {
+        scene.frame(framing)
         scene.onReady = onReady
         scene.onSettled = onSettled
         scene.onLanded = onLanded
@@ -395,6 +401,7 @@ final class BoardScene {
     @ObservationIgnored private var isReady = false
     @ObservationIgnored private var lastSequence: Int = -1
     @ObservationIgnored private var viewSize = CGSize(width: 393, height: 852)
+    @ObservationIgnored private var framing = GardenSeat.Framing.match
     @ObservationIgnored private var lastViewer: PlayerColor?
     @ObservationIgnored private var lastThemeKey: ThemeKey?
     @ObservationIgnored private var lastSnapshot: BoardSnapshot?
@@ -905,7 +912,7 @@ final class BoardScene {
     }
 
     private func configureCamera() {
-        camera.camera.fieldOfViewInDegrees = Float(GardenSeat.fieldOfViewDegrees)
+        camera.camera.fieldOfViewInDegrees = Float(framing.fieldOfViewDegrees)
         camera.camera.fieldOfViewOrientation = .vertical
         cameraAnchor.addChild(camera)
         camera.transform = restingCamera
@@ -913,7 +920,7 @@ final class BoardScene {
 
     /// The player's seat at the garden table, so the board stands on the drawn table.
     private var restingCamera: Transform {
-        let seat = GardenSeat(size: viewSize)
+        let seat = GardenSeat(size: viewSize, framing: framing)
         let at = seat.boardCamera
         return Transform(
             scale: [1, 1, 1],
@@ -927,6 +934,22 @@ final class BoardScene {
         guard size.width > 0, size.height > 0, size != viewSize else { return }
         viewSize = size
         guard finishing == nil else { return }
+        restCamera()
+    }
+
+    /// The review of a match looks at the same board from another seat: a cut, like the review itself.
+    func frame(_ value: GardenSeat.Framing) {
+        guard value != framing else { return }
+        framing = value
+        camera.camera.fieldOfViewInDegrees = Float(value.fieldOfViewDegrees)
+        restCamera()
+        guard let viewer = lastViewer else { return }
+        for badge in badges.values {
+            if case .shieldTurns = badge.mark { faceSeat(badge.entity, viewer: viewer) }
+        }
+    }
+
+    private func restCamera() {
         shakeTask?.cancel()
         shakeTask = nil
         camera.stopAllAnimations()

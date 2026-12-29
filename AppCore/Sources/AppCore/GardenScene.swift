@@ -60,11 +60,13 @@ public enum GardenFlight {
     ///   - time: seconds since the flight started, or `nil` at rest (slight sway).
     ///   - idle: a running clock that drives the sway at rest; 0 holds the camera still.
     ///   - size: the view; the seat at the end depends on its shape.
-    public static func camera(at time: TimeInterval?, idle: TimeInterval, size: CGSize) -> GardenCamera {
+    ///   - framing: how the seat looks at the table.
+    public static func camera(at time: TimeInterval?, idle: TimeInterval, size: CGSize,
+                              framing: GardenSeat.Framing = .match) -> GardenCamera {
         typealias M = GardenMath
         let resting = (time ?? -1) < 0
         let e = progress(at: time)
-        let seat = GardenSeat(size: size)
+        let seat = GardenSeat(size: size, framing: framing)
         let go = 1 - pow(1 - M.smoothstep(0.04, 1, e), 1.5)
         let sway = resting ? sin(idle * 0.35) * 0.1 : sin(e * .pi * 2) * 0.32 * (1 - e)
         let bob = resting ? sin(idle * 0.5) * 0.03 : sin(e * .pi) * 0.35

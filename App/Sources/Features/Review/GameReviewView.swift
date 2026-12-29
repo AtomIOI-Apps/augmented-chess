@@ -153,7 +153,8 @@ struct GameReviewView: View {
                             revealed: true,
                             dealsIn: false,
                             onLanded: { batch, step in land(batch, step: step) },
-                            veil: effectVeil
+                            veil: effectVeil,
+                            framing: .fitted
                         )
                         .ignoresSafeArea()
                     }
@@ -221,7 +222,7 @@ struct GameReviewView: View {
         ZStack {
             themeGradient(style: style)
             if !isTopDown {
-                GardenStill(forMatch: true)
+                GardenStill(forMatch: true, framing: .fitted)
                     .equatable()
                     .ignoresSafeArea()
                 themeGradient(style: style)

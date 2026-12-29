@@ -12,10 +12,10 @@ final class ReviewAfterMatchUITests: ReviewUITestCase {
                       "\(message): \(placement.exists ? placement.label : "no board")", line: line)
     }
 
-    private func assertDrawn(_ message: String, line: UInt = #line) {
+    private func assertDrawn(_ message: String, framing: GardenSeat.Framing = .fitted, line: UInt = #line) {
         let board = element("board3D")
         XCTAssertTrue(board.waitForExistence(timeout: 12), "\(message): 3D board is mounted", line: line)
-        XCTAssertTrue(waitUntil(timeout: 2) { squareContrast(on: board) >= Self.drawnContrast },
+        XCTAssertTrue(waitUntil(timeout: 2) { squareContrast(on: board, framing: framing) >= Self.drawnContrast },
                       "\(message): board is drawn", line: line)
     }
 
@@ -81,7 +81,7 @@ final class ReviewAfterMatchUITests: ReviewUITestCase {
         again.tap()
         waitForMatch()
         assertPlaced("rematch")
-        assertDrawn("rematch")
+        assertDrawn("rematch", framing: .match)
         shot("after-mate-6-rematch")
     }
 

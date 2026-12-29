@@ -80,7 +80,7 @@ final class CardBoardUITests: XCTestCase {
     }
 
     private func switchBoard() {
-        press("cameraToggle")
+        switchBoard(app)
         pause(0.9)
     }
 
@@ -387,7 +387,8 @@ final class CardBoardUITests: XCTestCase {
             XCTContext.runActivity(named: "Picks \(card.identifier): \(card.label)") { _ in card.tap() }
             shot("71-\(name.prefix(5).lowercased())-picked")
             waitFor("draftOverlay", "exists == false")
-            waitFor("augmentSlot-0", "label CONTAINS[c] '\(name.prefix(5))'", timeout: 5)
+            let owned = ownAugment(0, app)
+            XCTAssertTrue(owned.localizedCaseInsensitiveContains(name.prefix(5)), "\(name) was picked, not \(owned)")
             pause(2)
             assertPlaced()
             let label = name.prefix(5).lowercased()
@@ -470,9 +471,9 @@ final class CardBoardUITests: XCTestCase {
         assertNoOverlap(["doubleTimePrompt", "justOneMove", "undoFirstMove"])
     }
 
-    /// The strip above the player's HUD stays inside the screen, below the board and above the HUD.
+    /// The buttons stay inside the screen, below the board and clear of the menu button.
     private func assertNoOverlap(_ ids: [String], line: UInt = #line) {
-        let flat = element("board2D"), hud = element("hudBottom").frame, screen = app.frame
+        let flat = element("board2D"), menu = app.buttons["matchMenu"].firstMatch.frame, screen = app.frame
         let edge: Double
         if flat.exists {
             edge = flat.frame.maxY
@@ -484,9 +485,9 @@ final class CardBoardUITests: XCTestCase {
         for id in ids where element(id).exists {
             let frame = element(id).frame
             XCTAssertGreaterThanOrEqual(frame.minY, edge - 1, "\(id) covers the board", line: line)
-            XCTAssertLessThanOrEqual(frame.maxY, hud.minY + 1, "\(id) covers the HUD", line: line)
+            XCTAssertFalse(frame.intersects(menu), "\(id) covers the menu button", line: line)
             XCTAssertTrue(screen.contains(frame), "\(id) is cut off", line: line)
         }
-        XCTAssertLessThanOrEqual(app.buttons["cameraToggle"].firstMatch.frame.maxY, screen.maxY, "controls are cut off", line: line)
+        XCTAssertTrue(screen.contains(menu), "the menu button is cut off", line: line)
     }
 }
