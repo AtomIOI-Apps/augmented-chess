@@ -44,10 +44,9 @@ final class OnlineMatchUITests: XCTestCase {
 
     /// Cards that have just come up ignore taps for a moment.
     private func pickFirstCard() {
-        let card = app.buttons["draftCard-0"]
-        appears(card)
+        appears(app.buttons["draftCard-0"])
         Thread.sleep(forTimeInterval: 0.8)
-        card.tap()
+        pickCard(0, app)
     }
 
     /// Locks the first card and waits for Alex to do the same.
@@ -143,17 +142,17 @@ final class OnlineMatchUITests: XCTestCase {
         wait(for: status, "label == 'Your turn'")
     }
 
-    /// The cover is still fading over the first draft: a tap must reach the card, not the cover.
+    /// The cover is still fading over the first draft: a tap must reach the draft, not the cover.
     func testPickWhileTheCoverFades() {
         startMatch(extra: ["-uiTestSlowCover"])
         let fade = app.staticTexts["coverFade"]
-        let card = app.buttons["draftCard-0"]
-        appears(card)
+        let choose = app.buttons["draftChoose"]
+        appears(choose)
         // The card's own entrance is over by now; the slowed fade is not.
         Thread.sleep(forTimeInterval: 1)
         shot("122-online-cover-fading")
         XCTAssertEqual(fade.label, "fading", "proves nothing unless the cover still fades at the tap")
-        card.tap()
+        choose.tap()
         XCTAssertEqual(fade.label, "fading", "the tap was held back until the fade was over")
 
         let waiting = app.descendants(matching: .any)["draftWaiting"].firstMatch
@@ -163,7 +162,7 @@ final class OnlineMatchUITests: XCTestCase {
             locked = waiting.exists || (status.exists && status.label == "Your turn")
             if !locked { Thread.sleep(forTimeInterval: 0.1) }
         }
-        XCTAssertTrue(locked, "the tap during the fade never reached the card")
+        XCTAssertTrue(locked, "the tap during the fade never reached the draft")
     }
 
     func testDrawDeclinedThenAccepted() {

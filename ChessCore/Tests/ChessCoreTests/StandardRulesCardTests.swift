@@ -43,6 +43,22 @@ private func draft(_ s: inout MatchState, white: AugmentID? = nil, black: Augmen
 
 /// Rules 3 with every card (one test per ruling).
 final class StandardRulesCardTests: XCTestCase {
+    // MARK: Who gives check
+
+    func testTheProjectionSaysWhoGivesCheck() throws {
+        func checks(_ fen: String, white: [AugmentID] = []) throws -> [CheckView] {
+            e.projection(try state(fen, white: white), viewer: .white).checks
+        }
+        XCTAssertEqual(try checks("4k3/8/8/8/8/8/8/4K3 w - - 0 1"), [])
+        XCTAssertEqual(try checks("4k3/8/8/8/8/8/8/K3R3 b - - 0 1"), [CheckView(king: sq("e8"), color: .black, attackers: [sq("e1")])])
+        XCTAssertEqual(try checks("4k3/8/8/8/8/5n2/8/4K3 w - - 0 1"), [CheckView(king: sq("e1"), color: .white, attackers: [sq("f3")])])
+        XCTAssertEqual(try checks("4k3/8/3N4/8/8/8/8/K3R3 b - - 0 1").first?.attackers.count, 2)
+        var s = try state("R2N3k/6pp/8/8/8/8/8/K7 w - - 0 1")
+        play(e, &s, "d8e6")
+        XCTAssertEqual(s.outcome?.reason, .checkmate)
+        XCTAssertEqual(e.projection(s, viewer: .black).checks, [CheckView(king: sq("h8"), color: .black, attackers: [sq("a8")])])
+    }
+
     // MARK: Phantom Cavalry
 
     func testAGhostThatIsAboutToGoDoesNotStopAMate() throws {

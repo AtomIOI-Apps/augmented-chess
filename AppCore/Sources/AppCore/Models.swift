@@ -350,6 +350,16 @@ public struct MatchSetup: Identifiable, Hashable, Sendable {
                                      replies: scenario.replies)
             scenario.cards = [double]
         case "swap": scenario.cards = [swap]
+        case "sixfold":
+            // Bf1-b5 is White's third check; Black already has four.
+            scenario = MatchScenario(startFEN: "rnbqkbnr/ppp2ppp/3p4/8/8/8/PPPP1PPP/RNBQKBNR w KQkq - 0 1", replies: ["c7c6", "a7a6", "h7h6"])
+            scenario.cards = [ScenarioCard(id: SixfoldCheck.id, counters: [SixfoldCheck.counterKey: 2]),
+                              ScenarioCard(id: SixfoldCheck.id, owner: .black, counters: [SixfoldCheck.counterKey: 4])]
+        case "doublecheck":
+            // Ne4-f6 opens the Rook's file: two vines, one of them from a Knight.
+            scenario = MatchScenario(startFEN: "r2qk2r/ppp2ppp/8/8/4N3/8/PPPP1PPP/R1BQR1K1 w kq - 0 1", replies: ["e8f8", "a7a6"])
+            // A card at the start keeps the draft away.
+            scenario.cards = [ScenarioCard(id: SixfoldCheck.id)]
         case "cracks":
             // The corners: a Rook, an empty square it can go to, and a King that d4-d5 puts in check.
             scenario = MatchScenario(startFEN: startFEN ?? "r6k/pp3p1p/8/8/3P4/2Q5/PP2KPPP/R7 w - - 0 1",

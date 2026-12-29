@@ -5,6 +5,8 @@ import ChessCore
 /// The player's own cards, always in view under the board: what each one does and how it is doing.
 struct MatchCards: View {
     let controller: MatchController
+    /// Seconds from a new card in the match to its arrival from the draft.
+    let landsAfter: Double
     /// Opens the full rules of the card in this slot.
     let onOpen: (Int) -> Void
 
@@ -49,7 +51,7 @@ struct MatchCards: View {
     var body: some View {
         let items = items
         let size: CGFloat = items.count > 2 ? 11.5 : items.count == 2 ? 12.5 : 14
-        HStack(spacing: 6) {
+        HStack(spacing: MatchLayout.cardGap) {
             ForEach(items) { item in
                 // On a shared phone the row already shows the other player's cards.
                 let pops = popped && !controller.isPassAndPlay && item.id == items.last?.id
@@ -67,7 +69,7 @@ struct MatchCards: View {
         .onChange(of: picked) { old, new in
             guard new > old else { return }
             // Lands as the drafted card arrives from the overlay.
-            let delay = reduceMotion ? 0.25 : 0.7
+            let delay = reduceMotion ? 0.25 : landsAfter
             sound?.schedule([TimedCue(cue: .slotFill, delay: delay)])
             haptics?.schedule([TimedHaptic(cue: .snap, delay: delay)])
             guard !reduceMotion else { return }

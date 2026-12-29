@@ -29,6 +29,12 @@ struct BoardSnapshot: Equatable, Sendable {
     var rejectSequence: Int = 0
     /// The losing king once the match ended by king capture: slow final move, dolly, topple.
     var finish: KingFall? = nil
+    /// A mated King stands this long after the last landing.
+    var fallDelay: Double = 0
+    /// This screen has no room for the player's own Sixfold flower.
+    var hidesOwnFlower = false
+    /// "Your Sixfold flower: 3 of 6 checks", for VoiceOver.
+    var spokenFlowers: [String] = []
     /// The draft panel covers the board: effects of new cards wait.
     var effectsHeld = false
     var effectSetting = EffectSetting.full
@@ -54,7 +60,7 @@ struct BoardSnapshot: Equatable, Sendable {
     var stagedLanding: Square? { preview?.landedOn ?? stagedStep?.to }
 
     var spokenBoard: String {
-        [spokenState, BoardSpeech.marks(drawn)].filter { !$0.isEmpty }.joined(separator: ". ")
+        ([spokenState, BoardSpeech.checks(projection.checks, isMate: projection.outcome?.reason == .checkmate), BoardSpeech.marks(drawn)] + spokenFlowers).filter { !$0.isEmpty }.joined(separator: ". ")
     }
 
     /// The boards have no per-square elements, so this is what VoiceOver hears about marked squares.
@@ -262,7 +268,6 @@ final class BoardScene {
         static let captureDuration: TimeInterval = 0.18
         static let shieldFlashDuration: TimeInterval = 0.40
         static let viewerFlipDuration: TimeInterval = 0.35
-        static let pulseHalfPeriod: TimeInterval = 0.55
         // Deal-in (Phase 7a1): pieces drop onto the board, back ranks first, on a still camera.
         static let dealHeight: Float = 0.35
         static let dealStartScale: Float = 0.85
@@ -293,8 +298,6 @@ final class BoardScene {
         // Phase 7d: check nudge and checkmate.
         static let nudgeFraction: Float = 0.015
         static let nudgeDuration: TimeInterval = 0.25
-        static let kingPulseScale: Float = 0.9
-        static let kingRimScale: Float = 1.08
         static let toppleSlide: Float = 0.55 * 0.12
         static let toppleRadius: Float = 0.035
     }
@@ -409,8 +412,6 @@ final class BoardScene {
     @ObservationIgnored private var hapticsEnabled = true
     @ObservationIgnored private var animationGeneration = 0
     @ObservationIgnored private var animationTask: Task<Void, Never>?
-    @ObservationIgnored private var pulseTask: Task<Void, Never>?
-    @ObservationIgnored private var pulsingSquares: Set<Int> = []
     @ObservationIgnored private var flashTasks: [Int: Task<Void, Never>] = [:]
     @ObservationIgnored private var flashingSquares: Set<Int> = []
 
@@ -433,7 +434,6 @@ final class BoardScene {
     @ObservationIgnored private var fallenKing: Entity?
     @ObservationIgnored private var toppleTask: Task<Void, Never>?
     /// Red rim on the checked king's square; created on the first check.
-    @ObservationIgnored private var kingRim: Entity?
 
     @ObservationIgnored private(set) var isAnimating = false
     @ObservationIgnored private(set) var effects: EffectBoard?
@@ -662,13 +662,6 @@ final class BoardScene {
         animationGeneration &+= 1
         animationTask?.cancel()
         animationTask = nil
-        pulseTask?.cancel()
-        pulseTask = nil
-        for idx in pulsingSquares where idx < overlays.count {
-            overlays[idx].scale = [1, 1, 1]
-        }
-        pulsingSquares.removeAll()
-        kingRim?.isEnabled = false
         for task in flashTasks.values { task.cancel() }
         flashTasks.removeAll()
         flashingSquares.removeAll()
@@ -1312,7 +1305,6 @@ final class BoardScene {
             }
         }
 
-        var newPulsing = Set<Int>()
 
         for sqView in snapshot.drawn {
             let idx = sqView.square.index
@@ -1357,10 +1349,10 @@ final class BoardScene {
             moveDots[idx].isEnabled = false
 
             // Strict priority order: highest wins.
-            if sqView.overlays.contains(.kingCapturable) {
+            // Where effects are drawn, the briar marks a King in check.
+            if effects == nil, sqView.overlays.contains(.kingCapturable) {
                 overlays[idx].model?.materials = [overlayMaterials.kingCapturable]
                 overlays[idx].isEnabled = true
-                newPulsing.insert(idx)
             } else if snapshot.selected == sqView.square || snapshot.stagedOrigin == sqView.square {
                 overlays[idx].model?.materials = [overlayMaterials.selected]
                 overlays[idx].isEnabled = true
@@ -1388,7 +1380,6 @@ final class BoardScene {
         }
 
         updateCardMarks(snapshot)
-        updateKingPulse(newPulsing)
         updateSelectionMotion(snapshot)
     }
 
@@ -1518,55 +1509,6 @@ final class BoardScene {
         return material
     }
 
-    private func updateKingPulse(_ next: Set<Int>) {
-        guard next != pulsingSquares else { return }
-        pulseTask?.cancel()
-        pulseTask = nil
-        for idx in pulsingSquares where idx < overlays.count {
-            overlays[idx].scale = [1, 1, 1]
-        }
-        pulsingSquares = next
-        kingRim?.isEnabled = false
-        guard let first = next.min() else { return }
-        showKingRim(at: first)
-
-        pulseTask = Task { [weak self] in
-            var shrunk = false
-            while !Task.isCancelled {
-                guard let self else { return }
-                let scale: Float = shrunk ? 1.0 : Anim.kingPulseScale
-                let rimScale: Float = shrunk ? 1.0 : Anim.kingRimScale
-                shrunk.toggle()
-                for idx in self.pulsingSquares where idx < self.overlays.count {
-                    let overlay = self.overlays[idx]
-                    let target = Transform(scale: [scale, 1, scale], translation: overlay.position)
-                    overlay.move(to: target, relativeTo: self.boardRoot, duration: Anim.pulseHalfPeriod, timingFunction: .easeInOut)
-                }
-                if let rim = self.kingRim {
-                    let target = Transform(scale: [rimScale, 1, rimScale], translation: rim.position)
-                    rim.move(to: target, relativeTo: self.boardRoot, duration: Anim.pulseHalfPeriod, timingFunction: .easeInOut)
-                }
-                try? await Task.sleep(nanoseconds: UInt64(Anim.pulseHalfPeriod * 1_000_000_000))
-            }
-        }
-    }
-
-    private func showKingRim(at index: Int) {
-        let rim: Entity
-        if let existing = kingRim {
-            rim = existing
-        } else {
-            let red = UIColor(red: 0.90, green: 0.16, blue: 0.12, alpha: 1)
-            rim = Self.makeCaptureRing(material: Self.unlitMaterial(color: red, opacity: 0.9))
-            boardRoot.addChild(rim)
-            kingRim = rim
-        }
-        let center = Self.squarePosition(Square(index: index))
-        rim.stopAllAnimations()
-        rim.transform = Transform(translation: [center.x, Layout.markerY + 0.0004, center.z])
-        rim.isEnabled = true
-    }
-
     private func flashShield(at index: Int) {
         guard effects == nil else { return }
         guard index < overlays.count else { return }
@@ -1643,7 +1585,7 @@ final class BoardScene {
         guard dealAllowed, !Task.isCancelled else { return }
         if let finish = finishing {
             // The king was not taken (mate): it falls where it stands.
-            if fallenKing == nil, let king = pieces[finish.king.id] { topple(king, finish) }
+            if fallenKing == nil, let king = pieces[finish.king.id] { topple(king, finish, after: (latestSnapshot?.fallDelay ?? 0) - Anim.squashDuration) }
         } else if batch.givesCheck {
             nudgeCamera()
         }
@@ -1916,13 +1858,15 @@ final class BoardScene {
     }
 
     /// The king tips over its base, rebounds once and stays down until the next match.
-    private func topple(_ king: Entity, _ fall: KingFall) {
+    private func topple(_ king: Entity, _ fall: KingFall, after delay: Double = 0) {
+        // The briar follows him from the first moment of the fall.
         fallenKing = king
         let base = Self.squarePosition(fall.square)
         let direction = simd_normalize(SIMD3<Float>(Float(fall.fileStep), 0, -Float(fall.rankStep)))
         let axis = SIMD3<Float>(direction.z, 0, -direction.x)
         toppleTask?.cancel()
         toppleTask = Task { [weak self, weak king] in
+            if delay > 0 { try? await Task.sleep(for: .seconds(delay)) }
             for (index, frame) in KingFall.keyframes.enumerated() {
                 guard let self, let king, !Task.isCancelled else { return }
                 let angle = Float(frame.degrees) * .pi / 180
@@ -2191,6 +2135,7 @@ final class BoardScene {
                 return self.lifted != nil || (self.settling?.ends ?? now) > now || self.slides.values.contains { $0.ends > now }
             },
             isAnimating: { [unowned self] in self.isAnimating },
+            fallen: { [unowned self] in self.fallenKing?.transform },
             copy: { [unowned self] kind, color, square in self.makePiece(kind, color, at: square) }
         ), reduceMotion: reduceMotion)
         effects = board

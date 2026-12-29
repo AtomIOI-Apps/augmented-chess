@@ -15,6 +15,41 @@ final class MatchHUDTests: XCTestCase {
         MatchLayout(size: phones[index].size, safeTop: phones[index].top, safeBottom: phones[index].bottom)
     }
 
+    /// The word over a King in check hides neither him nor the bar.
+    /// The flowers touch neither the bar, the board nor the cards. The iPhone SE has no room for the own one.
+    func testSixfoldFlowersHaveRoom() throws {
+        for phone in phones.indices {
+            let layout = layout(phone)
+            let other = try XCTUnwrap(layout.flatFlower(own: false))
+            XCTAssertGreaterThanOrEqual(other.minY, layout.bar.maxY)
+            XCTAssertLessThan(other.maxY, layout.flatBoard.minY)
+            XCTAssertEqual(layout.hidesOwnFlower, phone == 0, "\(phone)")
+            XCTAssertEqual(layout.flatFlower(own: true) == nil, phone == 0, "\(phone)")
+            guard let own = layout.flatFlower(own: true) else { continue }
+            XCTAssertGreaterThan(own.minY, layout.flatBoard.maxY)
+            XCTAssertLessThanOrEqual(own.maxY, layout.cards.minY)
+        }
+    }
+
+    func testTheCheckLabelStaysOnTheBoardOfEveryPhone() {
+        for phone in phones.indices {
+            let layout = layout(phone)
+            for flat in [false, true] {
+                for viewer in PlayerColor.allCases {
+                    for king in Square.all {
+                        let at = layout.checkLabel(over: king, viewer: viewer, flat: flat)
+                        XCTAssertGreaterThan(at.y - 14, layout.bar.maxY, "\(phone) \(king) \(flat)")
+                        XCTAssertLessThan(at.y + 14, layout.cards.minY, "\(phone) \(king) \(flat)")
+                        XCTAssertTrue((76...layout.size.width - 76).contains(at.x), "\(phone) \(king) \(flat)")
+                    }
+                    let near = Square.named(viewer == .white ? "e1" : "e8"), far = Square.named(viewer == .white ? "e8" : "e1")
+                    XCTAssertGreaterThan(layout.checkLabel(over: near, viewer: viewer, flat: flat).y,
+                                         layout.checkLabel(over: far, viewer: viewer, flat: flat).y)
+                }
+            }
+        }
+    }
+
     func testPlacesOfTheApprovedMockUp() {
         let tall = layout(2)
         XCTAssertEqual(tall.bar, CGRect(x: 10, y: 59, width: 373, height: 54))
@@ -33,6 +68,16 @@ final class MatchHUDTests: XCTestCase {
         XCTAssertEqual([short.bannerBottom, short.toastBottom], [591, 579])
         XCTAssertEqual(Double(short.flatBoard.minY), 144.5, accuracy: 0.01)
         XCTAssertEqual(Double(short.flatBoard.maxY), 495.5, accuracy: 0.01)
+    }
+
+    func testCardsShareTheRow() {
+        let row = layout(2)
+        XCTAssertEqual(row.card(0, of: 1), row.cards)
+        XCTAssertEqual(row.card(0, of: 0), row.cards)
+        let three = (0..<3).map { row.card($0, of: 3) }
+        XCTAssertEqual(three.map(\.width), [119, 119, 119])
+        XCTAssertEqual(three.map(\.minX), [12, 137, 262])
+        XCTAssertEqual(three[2].maxX, row.cards.maxX)
     }
 
     /// From the top: bar, board, notices, controls. Notices may cover each other.

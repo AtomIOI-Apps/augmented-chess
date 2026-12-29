@@ -101,6 +101,21 @@ public enum BoardSpeech {
         return parts.joined(separator: ". ")
     }
 
+    /// Who is in check and from where.
+    public static func checks(_ checks: [CheckView], isMate: Bool) -> String {
+        checks.map { check in
+            let from = check.attackers.map(\.name).joined(separator: " and ")
+            return "\(isMate ? "Checkmate" : "Check"). \(check.color == .white ? "White" : "Black") king on \(check.king.name)"
+                + (from.isEmpty ? "" : ", attacked from \(from)")
+        }
+        .joined(separator: ". ")
+    }
+
+    /// `whose`: "Your" or "Elena's".
+    public static func sixfold(_ whose: String, _ progress: HUDProgress) -> String {
+        "\(whose) Sixfold flower: \(progress.value) of \(progress.goal) checks"
+    }
+
     public static func swap(_ squares: [Square]) -> String? {
         squares.isEmpty ? nil : "Can be swapped: " + squares.map(\.name).joined(separator: ", ")
     }

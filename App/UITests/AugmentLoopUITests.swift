@@ -92,11 +92,7 @@ final class AugmentLoopUITests: XCTestCase {
     func testTheDraftHasNoPlayer() {
         app.launchArguments = ["-demo", "-uiTestMatch", "-uiTestDraft"]
         app.launch()
-        let info = app.buttons["draftInfo-0"]
-        XCTAssertTrue(info.waitForExistence(timeout: 25), "the draft offers cards")
-        XCTAssertTrue(wait(8) { info.isHittable })
-        info.tap()
-        XCTAssertTrue(app.staticTexts["detailTitle"].waitForExistence(timeout: 5), "the page opens over the draft")
+        XCTAssertTrue(app.buttons["draftCard-0"].waitForExistence(timeout: 25), "the draft offers cards")
         Thread.sleep(forTimeInterval: 1.5)
         XCTAssertFalse(player.exists, "no second 3D board on top of a match")
     }

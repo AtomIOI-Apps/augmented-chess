@@ -7,7 +7,7 @@ final class EffectPeakTests: XCTestCase {
         "ascendedMonarch:pick": 44, "ascendedMonarch:use": 14, "ricochetBishops:pick": 17, "ricochetBishops:use": 16,
         "flankGuard:pick": 15, "sidestep:pick": 18, "crossover:pick": 18, "bountyHunter:pick": 14,
         "phantomCavalry:pick": 14, "heirApparent:use": 13, "necromancersToll:pick": 17, "necromancersToll:use": 14, "vanguardSwap:use": 13,
-        "sixfoldCheck:pick": 26, "sixfoldCheck:use": 20, "sixfoldCheck:sixth": 20,
+        "sixfoldCheck:pick": 27, "sixfoldCheck:use": 18, "sixfoldCheck:sixth": 24, "sixfoldCheck:echo": 13,
         // Drawn glass pieces (EffectFigure) come on top: two draws each, at most four in the pick, one on a double turn.
         "glassCannon:pick": 13, "recombobulator:pick": 21, "doubleTime:pick": 21, "doubleTime:use": 14, "doubleTime:second": 16,
     ]
@@ -38,8 +38,8 @@ final class EffectPeakTests: XCTestCase {
                 XCTAssertLessThanOrEqual(top.triangles, 15_000, name)
                 XCTAssertLessThanOrEqual(top.flying, tier == .prismatic ? 120 : tier == .gold ? 60 : 24, name)
                 XCTAssertLessThanOrEqual(top.lights, 1, name)
-                // Four squares of two colours in four parts are eight looks, but two draws.
-                XCTAssertLessThanOrEqual(top.looks, name == "shatteredBoard:use" ? 15 : 12, name)
+                // The sixth petal leaves a stone with six colours. Four squares of two colours in four parts are eight looks, but two draws.
+                XCTAssertLessThanOrEqual(top.looks, name == "shatteredBoard:use" ? 15 : name == "sixfoldCheck:sixth" ? 16 : 12, name)
                 // The plan's limit is 12 real draws. A look can take several (cover, glow, one per colour), so these
                 // clips are over it until a phone has been measured. This only keeps them from growing.
                 XCTAssertLessThanOrEqual(top.draws, Self.knownDraws[name] ?? 12, name)

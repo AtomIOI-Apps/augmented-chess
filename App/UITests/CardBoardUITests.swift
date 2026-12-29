@@ -90,6 +90,48 @@ final class CardBoardUITests: XCTestCase {
         pause(1)
     }
 
+    // MARK: Check and Sixfold Check
+
+    /// White's third check, with both flowers on the table and beside the flat board.
+    func testCheckBriarAndSixfoldFlowers() {
+        open("sixfold")
+        shot("70-sixfold-3d-start")
+        tap("f1", "b5")
+        waitFor("checkLabel", "label == 'CHECK'", timeout: 3)
+        burst("70-sixfold-3d-check", count: 5)
+        waitForReply()
+        shot("70-sixfold-3d-after")
+        switchBoard()
+        waitFor("sixfoldFlower-other", "label CONTAINS '4 of 6'")
+        let hasRoom = app.frame.height > 700
+        XCTAssertEqual(element("sixfoldFlower-own").exists, hasRoom, "the small phone shows the count on the card")
+        if hasRoom { waitFor("sixfoldFlower-own", "label CONTAINS 'Your Sixfold flower: 3 of 6'") }
+        shot("70-sixfold-2d")
+    }
+
+    func testCheckOnTheFlatBoard() {
+        open("doublecheck")
+        switchBoard()
+        tap("e4", "f6")
+        waitFor("checkLabel", "label == 'CHECK'", timeout: 3)
+        shot("71-doublecheck-2d")
+        waitForReply()
+        // He stepped out of it.
+        shot("71-doublecheck-2d-after")
+    }
+
+    /// Two vines, one from a Knight; the word over the King comes and goes.
+    func testDoubleCheckInThreeD() {
+        open("doublecheck")
+        tap("e4", "f6")
+        waitFor("checkLabel", "label == 'CHECK'", timeout: 3)
+        burst("72-doublecheck-3d", count: 4)
+        XCTAssertTrue(element("board3D").value.map { "\($0)" }?.contains("Check. Black king on e8, attacked from") ?? false)
+        waitForReply()
+        assertPlaced()
+        shot("72-doublecheck-3d-after")
+    }
+
     // MARK: Double Time
 
     func testDoubleTime() {
@@ -279,7 +321,7 @@ final class CardBoardUITests: XCTestCase {
         let card = app.buttons["draftCard-0"]
         XCTAssertTrue(card.waitForExistence(timeout: 25), "the draft is open")
         pause(1)
-        card.tap()
+        pickCard(0, app)
         waitFor("uiTestBoardReady", "label == 'ready'")
         pause(3)
         shot("68-shatter-picked")
@@ -320,7 +362,7 @@ final class CardBoardUITests: XCTestCase {
         let card = app.buttons["draftCard-0"]
         XCTAssertTrue(card.waitForExistence(timeout: 20), "the next match opens with a draft")
         pause(0.8)
-        card.tap()
+        pickCard(0, app)
         waitFor("draftOverlay", "exists == false")
         waitFor("uiTestBoardReady", "label == 'ready'")
         pause(1)
@@ -379,12 +421,10 @@ final class CardBoardUITests: XCTestCase {
     func testCardsThatRebuildTheArmy() {
         for name in ["Recombobulator", "Glass Cannon"] {
             open("rebuild", waits: false)
-            let card = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'draftCard' AND label CONTAINS[c] %@", name))
-                .firstMatch
-            XCTAssertTrue(card.waitForExistence(timeout: 20), "\(name) is offered")
+            XCTAssertTrue(app.buttons["draftCard-0"].waitForExistence(timeout: 20), "the draft is open")
             pause(0.8)
             shot("71-\(name.prefix(5).lowercased())-offer")
-            XCTContext.runActivity(named: "Picks \(card.identifier): \(card.label)") { _ in card.tap() }
+            pickCard(named: name, app)
             shot("71-\(name.prefix(5).lowercased())-picked")
             waitFor("draftOverlay", "exists == false")
             let owned = ownAugment(0, app)
@@ -402,10 +442,9 @@ final class CardBoardUITests: XCTestCase {
     func testGlassArmour() {
         open("glass", waits: false)
         func pick(_ name: String) {
-            let card = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'draftCard' AND label CONTAINS[c] %@", name)).firstMatch
-            XCTAssertTrue(card.waitForExistence(timeout: 20), "\(name) is offered")
+            XCTAssertTrue(app.buttons["draftCard-0"].waitForExistence(timeout: 20), "the draft is open")
             pause(2)
-            card.tap()
+            pickCard(named: name, app)
             waitFor("draftOverlay", "exists == false")
             pause(6)
             assertPlaced()
