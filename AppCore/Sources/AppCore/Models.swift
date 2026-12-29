@@ -278,6 +278,15 @@ public struct MatchSetup: Identifiable, Hashable, Sendable {
                           augmentsEnabled: false)
     }
 
+    /// The fixed UI-test match for two players on one phone (`-uiTestDuel`): a test plays both sides.
+    public static var uiTestDuel: MatchSetup {
+        var setup = uiTest
+        setup.mode = .duel
+        setup.opponent = nil
+        setup.opponentName = "Guest"
+        return setup
+    }
+
     /// Same fixed UI-test match with augment drafts on (`-uiTestDraft`), used by `DraftOverlayUITests`.
     public static var uiTestDraft: MatchSetup {
         var setup = uiTest
