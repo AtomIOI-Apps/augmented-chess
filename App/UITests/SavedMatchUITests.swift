@@ -71,9 +71,9 @@ final class SavedMatchUITests: XCTestCase {
 
     private func waitForDraft(line: UInt = #line) {
         let card = app.buttons["draftCard-0"].firstMatch
-        // Over the flat board XCTest calls a card in plain sight not hittable; `pickCard` sends real touches.
+        // XCTest can call a card in plain sight not hittable; `pickCard` sends real touches.
         wait(30, "the draft is open", line: line) {
-            card.exists && (flat || card.isHittable) && !element("matchIntro").exists
+            card.exists && !element("matchIntro").exists
         }
         Thread.sleep(forTimeInterval: 1.2)
     }

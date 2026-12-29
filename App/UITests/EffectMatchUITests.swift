@@ -134,7 +134,8 @@ final class EffectMatchUITests: XCTestCase {
 
     private func waitForDraft(line: UInt = #line) {
         let card = app.buttons["draftCard-0"].firstMatch
-        wait(30, "a draft opens", line: line) { card.exists && card.isHittable && !element("matchIntro").exists }
+        // XCTest can call a card in plain sight not hittable; the real touches of `pickCard` show that it is.
+        wait(30, "a draft opens", line: line) { card.exists && !element("matchIntro").exists }
         Thread.sleep(forTimeInterval: 0.8)
     }
 
