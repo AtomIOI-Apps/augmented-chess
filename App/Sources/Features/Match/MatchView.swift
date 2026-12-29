@@ -432,8 +432,8 @@ struct MatchView: View {
                     onSettled: { boardSettled = true },
                     onLanded: { batch, step in land(batch, step: step) },
                     veil: effectVeil,
-                    onAnyTap: { if controller.isFinished, !showResult { moments.resultRequested = true } },
-                    framing: isReviewing ? .fitted : .match
+                    framing: isReviewing ? .fitted : .match,
+                    onAnyTap: { if controller.isFinished, !showResult { moments.resultRequested = true } }
                 )
                 .modifier(ResultBackdrop(active: showResult && !isReviewing))
                 .ignoresSafeArea()
