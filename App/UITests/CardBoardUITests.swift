@@ -90,6 +90,47 @@ final class CardBoardUITests: XCTestCase {
         pause(1)
     }
 
+    // MARK: Check and Sixfold Check
+
+    /// White's third check, with both flowers on the table and beside the flat board.
+    func testCheckBriarAndSixfoldFlowers() {
+        open("sixfold")
+        shot("70-sixfold-3d-start")
+        tap("f1", "b5")
+        burst("70-sixfold-3d-check", count: 5)
+        waitForReply()
+        shot("70-sixfold-3d-after")
+        switchBoard()
+        waitFor("sixfoldFlower-other", "label CONTAINS '4 of 6'")
+        let hasRoom = app.frame.height > 700
+        XCTAssertEqual(element("sixfoldFlower-own").exists, hasRoom, "the small phone shows the count on the card")
+        if hasRoom { waitFor("sixfoldFlower-own", "label CONTAINS 'Your Sixfold flower: 3 of 6'") }
+        shot("70-sixfold-2d")
+    }
+
+    func testCheckOnTheFlatBoard() {
+        open("doublecheck")
+        switchBoard()
+        tap("e4", "f6")
+        waitFor("checkLabel", "label == 'CHECK'", timeout: 3)
+        shot("71-doublecheck-2d")
+        waitForReply()
+        // He stepped out of it.
+        shot("71-doublecheck-2d-after")
+    }
+
+    /// Two vines, one from a Knight; the word over the King comes and goes.
+    func testDoubleCheckInThreeD() {
+        open("doublecheck")
+        tap("e4", "f6")
+        waitFor("checkLabel", "label == 'CHECK'", timeout: 3)
+        burst("72-doublecheck-3d", count: 4)
+        XCTAssertTrue(element("board3D").value.map { "\($0)" }?.contains("Check. Black king on e8, attacked from") ?? false)
+        waitForReply()
+        assertPlaced()
+        shot("72-doublecheck-3d-after")
+    }
+
     // MARK: Double Time
 
     func testDoubleTime() {

@@ -1,16 +1,54 @@
 import ChessCore
 
-/// Sixfold Check: a glass flower on the frame. Every check sends a coloured ray through the enemy King
-/// and lights a petal; at the sixth the flower opens above the board and the King turns to light.
-enum SixfoldEffects {
-    static let id: AugmentID = "sixfoldCheck"
-    private static let small: Float = 0.046
+/// Sixfold Check: a glass flower on a stone at the owner's edge of the table, with the number in its middle.
+/// Every check sends a coloured ribbon from the enemy King that lights a petal; at the sixth the flower
+/// opens above the board and the King turns to light.
+public enum SixfoldEffects {
+    public static let id: AugmentID = "sixfoldCheck"
+    /// Everything on the stone follows this one size: the whole of it stays free of the player's cards.
+    private static let scale: Float = 0.85
+    private static let small: Float = 0.094 * scale, open: Float = 0.82
+    /// Middle and outer edge of the stone, from the board's middle.
+    static let middle: Float = 0.62, stoneRadius: Float = 0.112 * scale
 
-    /// The flower's place on the owner's side of the frame.
-    private static func home(_ stage: EffectStage) -> SIMD3<Float> { [-0.30 * stage.forward, 0.004, -0.511 * stage.forward] }
+    /// Solid petals under the glass: they must be countable at a glance.
+    public static let hues: [SIMD3<Float>] = [[0.98, 0.42, 0.60], [1, 0.70, 0.28], [0.95, 0.90, 0.38], [0.42, 0.86, 0.58], [0.40, 0.72, 1], [0.74, 0.52, 0.98]]
+    public static let unlit: SIMD3<Float> = [0.30, 0.38, 0.35]
+
+    /// The flower's place on the owner's side of the table.
+    private static func home(_ stage: EffectStage) -> SIMD3<Float> { [0, 0.006, -middle * stage.forward] }
+    private static func isHidden(_ stage: EffectStage) -> Bool { stage.facts.hiddenFlowers.contains(stage.owner) }
+
+    private static func stone(_ k: inout EffectCanvas, _ stage: EffectStage, alpha: Float = 1) {
+        guard !isHidden(stage) else { return }
+        let z = home(stage).z
+        func slab(_ r: Float, _ h: Float, _ y: Float, _ color: SIMD3<Float>, _ rough: Float) {
+            k.add(.disc, .solid(color, alpha, rough: rough), 0, y, z, size: [r * scale, h, r * scale])
+        }
+        slab(0.112, 0.05, -0.027, [0.80, 0.735, 0.61], 0.7)
+        slab(0.104, 0.004, -0.001, [0.785, 0.615, 0.22], 0.45)
+        slab(0.099, 0.004, 0.0004, [0.165, 0.235, 0.19], 0.5)
+    }
+
+    /// The flower as it lies on the stone. `flash` 0...1 swells the newest petal and the number.
+    private static func counter(_ k: inout EffectCanvas, _ stage: EffectStage, lit: Int, flash: Float = 0, alpha: Float = 1) {
+        guard alpha > 0.004, !isHidden(stage) else { return }
+        let at = home(stage)
+        var glass = EffectStyle.glass(.one, alpha, rim: 0.75)
+        glass.wheel = [at.x, at.z]
+        for i in 0..<6 {
+            let isLit = i < lit, s = small * (i == lit - 1 ? 1 + 0.5 * flash : 1), ry = -Float(i) / 6 * Fx.tau, rx = Fx.lerp(1.38, 0.18, open)
+            let solid = isLit ? EffectStyle.solid(hues[i], alpha, rough: 0.4, emissive: hues[i] * 0.5) : .solid(unlit, 0.55 * alpha, rough: 0.6)
+            k.add(.glasspetal, solid, at.x, at.y, at.z, isLit ? s : 0.8 * s, rx: rx, ry: ry)
+            if isLit { k.add(.glasspetal, glass, at.x, at.y + 0.003, at.z, s, rx: rx, ry: ry) }
+        }
+        if lit > 0 { k.flat(FxLook.rain(.rainbow, (0.55 * Float(lit) / 6 + 0.1) * alpha, add: 0.3), at.x, at.z, small * 2.6, y: at.y - 0.001) }
+        k.number(EffectNumber(value: lit, at: [at.x, 0.035, at.z], scale: scale * (1 + 0.25 * flash), alpha: alpha))
+    }
 
     /// Six petals, the first `lit` in colour; `open` 0 is a bud.
     private static func flower(_ k: inout EffectCanvas, _ at: SIMD3<Float>, _ s: Float, open: Float, lit: Int, spin: Float = 0, alpha: Float = 1) {
+        guard alpha > 0.004 else { return }
         var on = EffectStyle.glass(.one, alpha, rim: 0.55)
         on.wheel = [at.x, at.z]
         let off = EffectStyle.glass([0.66, 0.76, 0.95], 0.85 * alpha, rim: 0.7)
@@ -31,32 +69,19 @@ enum SixfoldEffects {
         return min(6, progress.value * 6 / progress.goal)
     }
 
-    private static func beam(_ k: inout EffectCanvas, _ a: SIMD3<Float>, _ b: SIMD3<Float>, from u0: Float = 0, to u1: Float, _ alpha: Float, _ width: Float) {
-        guard u1 > u0 else { return }
-        k.ray(FxLook.rain(.spectrum, alpha, add: 0.35), from: Fx.mix(a, b, u0), to: Fx.mix(a, b, u1), width: width)
-        k.ray(FxLook.rain(.streak, alpha, add: 0.7), from: Fx.mix(a, b, u0), to: Fx.mix(a, b, u1), width: width * 0.45)
-    }
-
-    /// The enemy King and the piece that gave check.
-    private static func scene(_ stage: EffectStage, _ cue: EffectCue) -> (king: Int, from: SIMD3<Float>)? {
-        guard let king = stage.index(cue.other) ?? stage.index(at: cue.otherAt), let to = cue.to else { return nil }
-        let p = stage.xz(to)
-        return (king, [p.x, 0.07, p.y])
-    }
+    /// The enemy King.
+    private static func king(_ stage: EffectStage, _ cue: EffectCue) -> Int? { stage.index(cue.other) ?? stage.index(at: cue.otherAt) }
 
     static let card = CardEffects(
         id: id,
         owned: EffectOwnedLook { k, stage, _ in
-            flower(&k, home(stage), small, open: 0.5, lit: lit(stage.facts.counters[stage.owner]?[id]))
+            stone(&k, stage)
+            counter(&k, stage, lit: lit(stage.facts.counters[stage.owner]?[id]))
         },
         clips: [.pick: pick, .use: use, .echo: echo, .extra("sixth"): sixth],
-        still: { k, stage, cue, alpha in
-            guard cue.moment != .pick, let (king, from) = scene(stage, cue) else { return }
-            beam(&k, from, [stage.pieces[king].x, 0.12, stage.pieces[king].z], to: 1, alpha, 0.06)
-        },
         demo: EffectDemo(
             fen: "r1b1k2r/ppp2ppp/2np1n2/8/2B5/2N2N2/PPP2PPP/R1BQR1K1 w - - 0 1",
-            stills: [(.pick, 0.48), (.pick, 1.12), (.owned, 0), (.use, 0.33), (.extra("sixth"), 0.72), (.extra("sixth"), 1.44), (.extra("sixth"), 2.4)],
+            stills: [(.pick, 0.48), (.pick, 1.12), (.owned, 0), (.use, 0.70), (.extra("sixth"), 0.72), (.extra("sixth"), 1.44), (.extra("sixth"), 2.4)],
             cue: { moment in
                 guard moment != .pick else { return EffectCue(id, moment, owner: .white) }
                 let value = moment == .use ? 3 : moment == .echo ? 4 : 6
@@ -76,7 +101,13 @@ enum SixfoldEffects {
                 [at.x + 0.05 * Fx.sine(v * 3), Fx.lerp(-0.01, at.y, v), Fx.lerp(0.52 * m, at.z, v)]
             })
         }
-        flower(&k, at, s, open: 0.62 * Fx.bell(Fx.seg(t, 0.45, 1.25)) + 0.32 * d, lit: 0, spin: (1 - d) * t * 1.3)
+        // On the stone the glass gives way to the solid petals and the number.
+        let settled = Fx.seg(t, 1.24, 1.44)
+        stone(&k, stage, alpha: Fx.seg(t, 0.95, 1.2))
+        if !isHidden(stage) || d < 0.9 {
+            flower(&k, at, s, open: 0.62 * Fx.bell(Fx.seg(t, 0.45, 1.25)) + 0.64 * d, lit: 0, spin: (1 - d) * t * 1.3, alpha: 1 - settled)
+        }
+        counter(&k, stage, lit: 0, alpha: settled)
         k.halo([0.8, 0.8, 1], 0.6 * Fx.win(t, 0.2, 1.3, 0.3, 0.4), at.x, at.y + 0.05, at.z, 0.7 * g * (1 - 0.8 * d), add: 0.6)
         let lamp = EffectStyle.picture(.glow, .one, 0.9, add: 0.6, wheel: [at.x, at.z])
         for i in 0..<6 {
@@ -88,43 +119,39 @@ enum SixfoldEffects {
         k.light([0.8, 0.75, 1], 0.09 * Fx.win(t, 0.2, 1.3, 0.3, 0.4), at.x, 0.35, at.z)
     }
 
-    // On the page the checking move is part of these clips. Here the board makes that move, and the clip
-    // begins when it lands, so each one leaves out the page's first moments (`t` is the page's time).
-
-    private static let use = EffectClip(length: 0.65) { k, stage, cue, seconds in
-        let t = seconds + 0.05, h = home(stage), after = lit(cue.progress), f = Fx.seg(t, 0.56, 0.7)
-        k.dusk = 0.6 * Fx.io(Fx.clamp(Fx.win(t, 0.05, 0.7, 0.15, 0.25)))
-        if let (i, from) = scene(stage, cue) {
-            let c: SIMD3<Float> = [stage.pieces[i].x, 0.12, stage.pieces[i].z], v = Fx.io(Fx.seg(t, 0.30, 0.58)), hit = Fx.seg(t, 0.28, 0.6)
-            beam(&k, from, c, from: Fx.seg(t, 0.34, 0.52), to: Fx.out(Fx.seg(t, 0.16, 0.30)), 1 - Fx.seg(t, 0.42, 0.6), 0.10)
+    private static let use = EffectClip(length: 1.3) { k, stage, cue, t in
+        let h = home(stage), after = lit(cue.progress), flash = Fx.bell(Fx.seg(t, 0.86, 1.2))
+        k.dusk = 0.6 * Fx.io(Fx.clamp(Fx.win(t, 0.2, 1.3, 0.2, 0.35)))
+        if let i = king(stage, cue) {
+            let c: SIMD3<Float> = [stage.pieces[i].x, 0.14, stage.pieces[i].z], v = Fx.io(Fx.seg(t, 0.34, 0.88)), hit = Fx.seg(t, 0.25, 0.70)
+            // He keeps his feet on the ground, or he would leave his briar.
             stage.pieces[i].glow = 0.9 * Fx.bell(hit)
             stage.pieces[i].glowColor = .one
-            stage.pieces[i].y = 0.02 * Fx.bell(hit)
             k.rainbowRing(c.x, c.z, hit, 0.5)
-            k.twinkle(c.x, 0.2, c.z, hit, 0.34)
             func arc(_ w: Float) -> SIMD3<Float> {
-                [Fx.lerp(c.x, h.x, w) - 0.20 * stage.forward * Fx.bell(w), Fx.lerp(c.y, 0.03, w) + 0.22 * Fx.bell(w), Fx.lerp(c.z, h.z, w)]
+                [Fx.lerp(c.x, h.x, w) - 0.20 * stage.forward * Fx.bell(w), Fx.lerp(c.y, 0.04, w) + 0.24 * Fx.bell(w), Fx.lerp(c.z, h.z, w)]
             }
             if v > 0 {
-                let tail = max(0, v - 0.35)
-                k.ribbon(FxLook.rain(.spectrum, 0.95 * (1 - Fx.seg(t, 0.6, 0.7)), add: 0.3), from: tail, to: v, steps: 18,
-                         width: { 0.045 * ($0 - tail) / (v - tail) }, path: arc)
+                let tail = max(0, v - 0.42)
+                k.ribbon(FxLook.rain(.spectrum, 0.95 * (1 - Fx.seg(t, 0.92, 1.08)), add: 0.3), from: tail, to: v, steps: 20,
+                         width: { 0.055 * ($0 - tail) / (v - tail) }, path: arc)
                 let head = arc(v)
-                if v < 1 { k.halo(.one, 0.9, head.x, head.y, head.z, 0.11, add: 0.6) }
+                if v < 1 { k.halo(.one, 0.9, head.x, head.y, head.z, 0.13, add: 0.6) }
             }
         }
-        flower(&k, h, small * (1 + 0.5 * Fx.bell(f)), open: 0.5, lit: f > 0 ? after : after - 1)
-        k.twinkle(h.x, 0.04, h.z, f, 0.18)
+        stone(&k, stage)
+        counter(&k, stage, lit: t >= 0.86 ? after : after - 1, flash: flash)
+        k.twinkle(h.x, 0.05, h.z, Fx.seg(t, 0.86, 1.2), 0.34)
     }
 
     private static let echo = EffectClip(length: 0.27) { k, stage, cue, seconds in
-        let t = seconds + 0.08, after = lit(cue.progress), pulse = Fx.bell(Fx.seg(t, 0.2, 0.35))
-        if let (i, from) = scene(stage, cue) {
-            beam(&k, from, [stage.pieces[i].x, 0.12, stage.pieces[i].z], to: Fx.seg(t, 0.1, 0.18), 1 - Fx.seg(t, 0.2, 0.35), 0.06)
+        let t = seconds + 0.08, after = lit(cue.progress)
+        if let i = king(stage, cue) {
             stage.pieces[i].glow = 0.7 * Fx.bell(Fx.seg(t, 0.15, 0.35))
             stage.pieces[i].glowColor = .one
         }
-        flower(&k, home(stage), small * (1 + 0.4 * pulse), open: 0.5, lit: t > 0.2 ? after : after - 1)
+        stone(&k, stage)
+        counter(&k, stage, lit: t > 0.2 ? after : after - 1, flash: t > 0.2 ? Fx.bell(Fx.seg(t, 0.2, 0.35)) : 0)
     }
 
     /// The win. The match is over and the result opens on its own time, over whatever is left of this.
@@ -134,13 +161,18 @@ enum SixfoldEffects {
         let rise = Fx.io(Fx.seg(t, 0.30, 0.95)), bloom = min(1.1, Fx.back(Fx.seg(t, 0.85, 1.5))), end = Fx.seg(t, 2.0, 2.5)
         let again = Fx.seg(t, 2.3, 2.48), spin = 1.2 * Fx.io(Fx.seg(t, 0.3, 2.3))
         let f: SIMD3<Float> = [Fx.lerp(h.x, 0, rise), Fx.lerp(h.y, 0.30, rise), Fx.lerp(h.z, -0.10 * stage.forward, rise)]
-        let found = scene(stage, cue), king = found.map { stage.pieces[$0.king] }
-        if let found, let king { beam(&k, found.from, [king.x, 0.13, king.z], to: Fx.out(Fx.seg(t, 0.16, 0.30)), 1 - Fx.seg(t, 0.5, 0.8), 0.10) }
-        flower(&k, f, Fx.lerp(Fx.lerp(small, 0.15, rise), 0.30, bloom) * (1 + 0.1 * end), open: Fx.lerp(0.45, 0.80, bloom), lit: t > 0.4 ? 6 : 5,
-               spin: spin, alpha: (1 - 0.85 * Fx.io(end)) * (1 - again))
-        // Back on the frame, all petals lit. (The page simply stops.)
-        if again > 0 { flower(&k, h, small, open: 0.5, lit: 6, alpha: again) }
-        guard let found, let king else { return }
+        // The stone stays; the number goes as the flower leaves it.
+        let leaves = Fx.seg(t, 0.30, 0.45)
+        stone(&k, stage)
+        counter(&k, stage, lit: t > 0.4 ? 6 : 5, alpha: 1 - leaves)
+        if leaves > 0 {
+            flower(&k, f, Fx.lerp(Fx.lerp(small, 0.15, rise), 0.30, bloom) * (1 + 0.1 * end), open: Fx.lerp(open, 0.80, bloom), lit: t > 0.4 ? 6 : 5,
+                   spin: spin, alpha: leaves * (1 - 0.85 * Fx.io(end)) * (1 - again))
+        }
+        // Back on the stone, all petals lit. (The page simply stops.)
+        counter(&k, stage, lit: 6, alpha: again)
+        guard let i = king(stage, cue) else { return }
+        let king = stage.pieces[i]
 
         // Six rays meet in the King.
         let m = Fx.seg(t, 1.0, 1.32), fade = 1 - Fx.seg(t, 1.55, 1.95)
@@ -157,7 +189,7 @@ enum SixfoldEffects {
         }
 
         // He turns to light and rises. The piece itself fades back in under the last glow, as every clip must leave it.
-        let gone = Fx.seg(t, 1.30, 2.05), i = found.king
+        let gone = Fx.seg(t, 1.30, 2.05)
         if again > 0 {
             stage.pieces[i].alpha = again
         } else {

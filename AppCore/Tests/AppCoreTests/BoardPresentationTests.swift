@@ -17,6 +17,15 @@ final class BoardPresentationTests: XCTestCase {
 
     private func view(_ squares: [SquareView]?, _ name: String) -> SquareView? { squares?[Square.named(name).index] }
 
+    func testCheckIsSpoken() {
+        XCTAssertEqual(BoardSpeech.sixfold("Your", HUDProgress(value: 3, goal: 6)), "Your Sixfold flower: 3 of 6 checks")
+        let check = CheckView(king: .named("e1"), color: .white, attackers: [.named("e8"), .named("f3")])
+        XCTAssertEqual(BoardSpeech.checks([check], isMate: false), "Check. White king on e1, attacked from e8 and f3")
+        XCTAssertEqual(BoardSpeech.checks([CheckView(king: .named("h8"), color: .black, attackers: [])], isMate: true),
+                       "Checkmate. Black king on h8")
+        XCTAssertEqual(BoardSpeech.checks([], isMate: false), "")
+    }
+
     func testThePreviewMovesOnlyTheDrawing() throws {
         let c = try match("double")
         XCTAssertNil(c.previewSquares)

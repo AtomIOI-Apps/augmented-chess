@@ -215,6 +215,16 @@ public struct EffectLight: Equatable, Sendable {
     public var at: SIMD3<Float>
 }
 
+/// A gold coin with a number, lying flat and upright for the viewer.
+public struct EffectNumber: Equatable, Sendable {
+    /// Across, at scale 1.
+    public static let width: Float = 0.0613
+    public var value: Int
+    public var at: SIMD3<Float>
+    public var scale: Float = 1
+    public var alpha: Float = 1
+}
+
 /// One frame. A clip draws everything again for its moment `t`; nothing is remembered.
 /// Coordinates: the viewer sits at +z, y is up, the board centre is 0, lengths as on the 3D board.
 public struct EffectCanvas: Sendable {
@@ -224,6 +234,7 @@ public struct EffectCanvas: Sendable {
     public private(set) var lights: [EffectLight] = []
     public private(set) var flyingCount = 0
     public private(set) var figures: [EffectFigure] = []
+    public private(set) var numbers: [EffectNumber] = []
     /// Missing squares whose deep is drawn here.
     public internal(set) var holes: Set<Square> = []
     private var skipped = 0
@@ -291,6 +302,12 @@ public struct EffectCanvas: Sendable {
         var figure = figure
         figure.alpha *= fade
         if figure.alpha >= 0.004, figure.scale > 1e-4 { figures.append(figure) }
+    }
+
+    public mutating func number(_ number: EffectNumber) {
+        var number = number
+        number.alpha *= fade
+        if number.alpha >= 0.004 { numbers.append(number) }
     }
 
     /// A picture that faces the viewer.

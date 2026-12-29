@@ -210,3 +210,52 @@ final class CheckMarksTests: XCTestCase {
         XCTAssertFalse(marks.isMoving(at: 3), "it does not come back")
     }
 }
+
+final class SixfoldFlowerTests: XCTestCase {
+    private func draw(_ change: (inout EffectFacts) -> Void) throws -> EffectCanvas {
+        let look = try XCTUnwrap(SixfoldEffects.card.owned)
+        var stage = EffectStage(owner: .white, viewer: .white, pieces: [], facts: EffectFacts()), canvas = EffectCanvas()
+        for owner in PlayerColor.allCases { stage.facts.counters[owner] = [SixfoldEffects.id: HUDProgress(value: 3, goal: 6)] }
+        change(&stage.facts)
+        for owner in PlayerColor.allCases {
+            stage.owner = owner
+            look.draw(&canvas, stage, 0)
+        }
+        return canvas
+    }
+
+    func testBothPlayersHaveTheirOwnFlower() throws {
+        let canvas = try draw { _ in }
+        XCTAssertEqual(canvas.numbers.map(\.value), [3, 3])
+        XCTAssertEqual(canvas.numbers.map { $0.at.z > 0 }, [true, false])
+        XCTAssertEqual(canvas.batches.filter { $0.mesh == .disc }.reduce(0) { $0 + $1.copies.count }, 6)
+        // Three lit petals under glass and three plain ones for each.
+        XCTAssertEqual(canvas.batches.filter { $0.mesh == .glasspetal }.reduce(0) { $0 + $1.copies.count }, 18)
+    }
+
+    func testAFlowerWithoutRoomStaysAway() throws {
+        let canvas = try draw { $0.hiddenFlowers = [.white] }
+        XCTAssertEqual(canvas.numbers.count, 1)
+        XCTAssertTrue(canvas.batches.allSatisfy { $0.copies.allSatisfy { $0.at.z < 0 } })
+    }
+
+    /// Every clip ends on the look that stays.
+    func testClipsEndOnTheLastingFlower() throws {
+        let card = SixfoldEffects.card
+        for (moment, value) in [(EffectMoment.pick, 0), (.use, 3), (.echo, 4), (.extra("sixth"), 6)] {
+            let clip = try XCTUnwrap(card.clips[moment])
+            var stage = EffectStage(owner: .white, viewer: .white, pieces: [], facts: EffectFacts()), end = EffectCanvas(), rest = EffectCanvas()
+            stage.facts.counters[.white] = [SixfoldEffects.id: HUDProgress(value: value, goal: 6)]
+            card.owned?.draw(&rest, stage, 0)
+            clip.pose(&end, &stage, card.demo.cue(moment), clip.length)
+            XCTAssertEqual(end.numbers.map(\.value), [value], moment.name)
+            XCTAssertEqual(try XCTUnwrap(end.numbers.first).scale, try XCTUnwrap(rest.numbers.first).scale, accuracy: 1e-4, moment.name)
+            for batch in rest.batches {
+                let same = end.batches.first { $0.mesh == batch.mesh && $0.style == batch.style && $0.copies.count == batch.copies.count }
+                for (a, b) in zip(batch.copies, try XCTUnwrap(same, "\(moment.name) \(batch.mesh)").copies) {
+                    XCTAssertEqual(Fx.length(a.basis.x - b.basis.x) + Fx.length(a.at - b.at), 0, accuracy: 1e-4, moment.name)
+                }
+            }
+        }
+    }
+}

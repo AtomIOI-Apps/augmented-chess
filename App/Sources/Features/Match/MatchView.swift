@@ -46,6 +46,7 @@ struct MatchView: View {
     /// The card the menu opens with, by its row's identifier.
     @State private var menuCard: String?
     @State private var screenHeight: CGFloat = 667
+    @State private var hidesOwnFlower = false
     /// Picked in the menu; done once the menu has closed.
     @State private var menuChoice: MatchMenuChoice?
     @State private var cameraHaptic = 0
@@ -150,9 +151,13 @@ struct MatchView: View {
                 }
             }
 
-            CheckStamp(trigger: moments.checks)
-                .padding(.top, 104)
-                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+            if let check = moments.check, !showResult, let controller {
+                MatchLayoutReader { layout in
+                    CheckLabel(check: check)
+                        .position(layout.checkLabel(over: check.king, viewer: controller.viewerColor, flat: isFlat))
+                }
+                .allowsHitTesting(false)
+            }
             FinishFlash(trigger: moments.flashes)
 
             // Covers the backdrop-only frames, the HUD pop-in and the board load (Phase 6 Fast Flow).
@@ -198,6 +203,12 @@ struct MatchView: View {
         .onGeometryChange(for: CGFloat.self) { geo in
             geo.size.height + geo.safeAreaInsets.top + geo.safeAreaInsets.bottom
         } action: { screenHeight = $0 }
+        .onGeometryChange(for: Bool.self) { geo in
+            let inset = geo.safeAreaInsets
+            return MatchLayout(size: CGSize(width: geo.size.width + inset.leading + inset.trailing,
+                                            height: geo.size.height + inset.top + inset.bottom),
+                               safeTop: inset.top, safeBottom: inset.bottom).hidesOwnFlower
+        } action: { hidesOwnFlower = $0 }
         .task(id: introLifted) {
             coverGone = false
             guard introLifted else { return }
@@ -468,6 +479,19 @@ struct MatchView: View {
                         .transition(.opacity.combined(with: .scale(scale: 0.98)))
                         .accessibilitySortPriority(1)
                     }
+                    if isTopDown {
+                        ForEach(flowers(controller), id: \.isOwn) { flower in
+                            if let place = layout.flatFlower(own: flower.isOwn) {
+                                SixfoldFlowerView(count: flower.count)
+                                    .placed(in: place)
+                                    .accessibilityElement()
+                                    .accessibilityHidden(!isUITestLaunch)
+                                    .accessibilityLabel(flower.spoken)
+                                    .accessibilityIdentifier(flower.isOwn ? "sixfoldFlower-own" : "sixfoldFlower-other")
+                            }
+                        }
+                        .opacity(hudOpacity)
+                    }
                     hud(controller: controller, layout: layout)
                         .opacity(hudOpacity)
                 }
@@ -678,6 +702,9 @@ struct MatchView: View {
             inputLocked: inputLocked,
             rejectSequence: controller.rejectedTaps,
             finish: controller.kingFall,
+            fallDelay: finishSequence(controller)?.fallDelay ?? 0,
+            hidesOwnFlower: hidesOwnFlower,
+            spokenFlowers: flowers(controller).map(\.spoken),
             effectsHeld: lingeringDraft != nil || controller.draftOnScreen != nil,
             effectSetting: controller.settings.effects,
             lastingID: controller.lastingID,
@@ -949,28 +976,58 @@ struct MatchView: View {
         }
     }
 
-    /// Check stamp and the start of the checkmate impact follow the board's landings.
+    /// The word "CHECK" and the start of the checkmate impact follow the board's landings.
     private func noteLanding(_ batch: MoveAnimationBatch, step: Int) {
         guard let controller, batch.sequence == controller.animationBatch.sequence else { return }
         if controller.isFinished {
             if step == FinishSequence.impactStep(batch.events) { moments.finalLanding = true }
+            guard controller.endReason == .checkmate, step == batch.events.count - 1 else { return }
+            showCheck(controller, isMate: true)
         } else if batch.givesCheck, step == batch.events.count - 1 {
-            moments.checks += 1
+            showCheck(controller, isMate: false)
         }
+    }
+
+    private struct Flower {
+        let isOwn: Bool
+        let count: Int
+        let spoken: String
+    }
+
+    /// The Sixfold counters of both players.
+    private func flowers(_ controller: MatchController) -> [Flower] {
+        PlayerColor.allCases.compactMap { color in
+            guard let progress = controller.hud(for: color).pills.first(where: { $0.id == SixfoldEffects.id })?.progress else { return nil }
+            let isOwn = color == controller.viewerColor
+            let whose = isOwn && !controller.isPassAndPlay ? "Your" : "\(controller.playerName(for: color))'s"
+            return Flower(isOwn: isOwn, count: progress.value, spoken: BoardSpeech.sixfold(whose, progress))
+        }
+    }
+
+    private func showCheck(_ controller: MatchController, isMate: Bool) {
+        guard let king = controller.projection.checks.first?.king else { return }
+        moments.check = MatchMoments.Check(count: (moments.check?.count ?? 0) + 1, king: king, isMate: isMate)
+    }
+
+    /// How the ending of this match plays; nil while it runs.
+    private func finishSequence(_ controller: MatchController) -> FinishSequence? {
+        guard let reason = controller.endReason else { return nil }
+        let level = EffectLevel.now(setting: controller.settings.effects, reduceMotion: reduceMotion)
+        return FinishSequence(reason: reason, steps: controller.animationBatch.events.count,
+                              reduceMotion: reduceMotion, fullEffects: showsFullEffects(controller),
+                              briar: AppFeatures.showsBoardEffects && controller.settings.boardView == .threeD && level != .still)
     }
 
     private func handleMatchFinished(_ finished: Bool) {
         finishTask?.cancel()
         finishTask = nil
-        guard finished, !leaving, let controller, let reason = controller.endReason else { return }
+        guard finished, !leaving, let controller, let sequence = finishSequence(controller) else { return }
         if online == nil, let savedMatches {
             savedMatches.finish(controller)
         } else {
             controller.recordIfFinished(into: store)
             online?.session.noteRecorded()
         }
-        let sequence = FinishSequence(reason: reason, steps: controller.animationBatch.events.count,
-                                      reduceMotion: reduceMotion, fullEffects: showsFullEffects(controller))
         finishTask = Task { @MainActor in
             await playFinish(sequence, of: controller)
         }

@@ -2,18 +2,18 @@ import ChessCore
 import Foundation
 
 /// The mark of one King in check.
-struct CheckMark: Equatable, Sendable {
-    let view: CheckView
-    let isMate: Bool
+public struct CheckMark: Equatable, Sendable {
+    public let view: CheckView
+    public let isMate: Bool
     /// When the checking piece landed.
     var began: Double
     /// When it starts to go.
-    var ends: Double?
+    public var ends: Double?
 }
 
 /// Decides which check marks stand, since when, and when they go. It reads only who is in check now, so
 /// it is right after a resume, a rejoin and any step of a review.
-struct CheckMarks: Equatable, Sendable {
+public struct CheckMarks: Equatable, Sendable {
     /// How long a mark grows and how long it takes to go.
     static let growth = 1.30, mateGrowth = 3.80, fading = 0.45
     /// From here on the vine has reached the King and the bot may answer.
@@ -22,7 +22,7 @@ struct CheckMarks: Equatable, Sendable {
     static let sixthEnds = 1.05
     private static let sixth = OutcomeReason.augmentWin(SixfoldCheck.id)
 
-    private(set) var shown: [CheckMark] = []
+    public private(set) var shown: [CheckMark] = []
     private var match: UUID?
     private var sequence: Int?
     /// What the marks were last begun for.
@@ -30,10 +30,12 @@ struct CheckMarks: Equatable, Sendable {
     /// Checks of a move that has not landed, and its last step.
     private var waiting: (checks: [CheckView], outcome: OutcomeReason?, step: Int)?
 
-    static func == (a: CheckMarks, b: CheckMarks) -> Bool { a.shown == b.shown && a.sequence == b.sequence }
+    public init() {}
+
+    public static func == (a: CheckMarks, b: CheckMarks) -> Bool { a.shown == b.shown && a.sequence == b.sequence }
 
     /// A new snapshot, before the pieces move.
-    mutating func update(match: UUID, batch: MoveAnimationBatch, checks: [CheckView], outcome: OutcomeReason?, at now: Double) {
+    public mutating func update(match: UUID, batch: MoveAnimationBatch, checks: [CheckView], outcome: OutcomeReason?, at now: Double) {
         let follows = self.match == match && sequence.map { batch.sequence == $0 + 1 } ?? false
         let same = self.match == match && sequence == batch.sequence
         (self.match, sequence) = (match, batch.sequence)
@@ -58,14 +60,15 @@ struct CheckMarks: Equatable, Sendable {
     }
 
     /// True when a new mark began or an old one started to go.
-    mutating func landed(step: Int, at now: Double) -> Bool {
+    @discardableResult
+    public mutating func landed(step: Int, at now: Double) -> Bool {
         guard let waiting, step >= waiting.step else { return false }
         settled(at: now)
         return true
     }
 
     /// The board rests: a cancelled move never lands.
-    mutating func settled(at now: Double) {
+    public mutating func settled(at now: Double) {
         guard let next = waiting else { return }
         waiting = nil
         begin(next.checks, next.outcome, at: now)
@@ -143,7 +146,8 @@ struct CheckMarks: Equatable, Sendable {
             guard mark.ends.map({ now < $0 }) ?? true else { continue }
             var one = Drawn(name: mark.isMate ? "checkmate" : "check")
             let shiver = Fx.seg(t, 0.30, 0.80)
-            if !mark.isMate, !canvas.reduceMotion, shiver > 0, shiver < 1, let king, stage.pieces[king].lift == 0 {
+            // He may be about to move himself: from then on he belongs to the board.
+            if !mark.isMate, waiting == nil, !canvas.reduceMotion, shiver > 0, shiver < 1, let king, stage.pieces[king].lift == 0 {
                 one.trembling = stage.pieces[king]
                 one.trembling?.rz = 0.05 * Fx.sine(14 * shiver) * (1 - shiver)
             }

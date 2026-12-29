@@ -22,9 +22,11 @@ struct AugmentLoopView: View {
     private static let height: CGFloat = 300
     /// The camera is made for a whole match screen. The board is drawn on one of this height, and the
     /// player shows the middle of it, where the table just fits.
-    private static let screenHeight: CGFloat = height / 0.45
+    private var screenHeight: CGFloat { Self.height / (hasStone ? 0.52 : 0.45) }
     /// The table's middle lies a little above the middle of that screen.
-    private static let shift: CGFloat = screenHeight * 0.013
+    private var shift: CGFloat { hasStone ? -21 : screenHeight * 0.013 }
+    /// The Sixfold flower lies in front of the board and needs more of the table.
+    private var hasStone: Bool { loop.card == SixfoldEffects.id }
 
     /// Nil when this card has nothing to show.
     init?(card: String) {
@@ -87,8 +89,8 @@ struct AugmentLoopView: View {
                             .animation(.easeOut(duration: 0.25), value: boardReady)
                     }
                 }
-                .frame(height: Self.screenHeight)
-                .offset(y: Self.shift)
+                .frame(height: screenHeight)
+                .offset(y: shift)
                 // Swipes over the board scroll the sheet.
                 .allowsHitTesting(false)
                 .accessibilityHidden(true)

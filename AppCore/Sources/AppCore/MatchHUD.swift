@@ -12,6 +12,8 @@ public struct MatchLayout: Equatable, Sendable {
     /// Between two of the player's cards.
     public static let cardGap: Double = 6
 
+    /// The whole screen.
+    public let size: CGSize
     /// Both players, their clocks and the turn.
     public let bar: CGRect
     /// The round button that opens the match menu.
@@ -28,6 +30,7 @@ public struct MatchLayout: Equatable, Sendable {
     public let toastBottom: Double
 
     public init(size: CGSize, safeTop: Double, safeBottom: Double) {
+        self.size = size
         let width = Double(size.width), height = Double(size.height)
         let button = 56.0
         let bottom = height - max(14, safeBottom - 8)
@@ -53,6 +56,49 @@ extension MatchLayout {
         let width = (Double(cards.width) - Self.cardGap * Double(count - 1)) / Double(count)
         return CGRect(x: Double(cards.minX) + Double(index) * (width + Self.cardGap), y: Double(cards.minY),
                       width: width, height: Double(cards.height))
+    }
+}
+
+extension MatchLayout {
+    /// Middle of the word over a King in check, clear of the bar and the screen's edges.
+    public func checkLabel(over king: Square, viewer: PlayerColor, flat: Bool) -> CGPoint {
+        let flipped = viewer == .black
+        var x: Double, y: Double
+        if flat {
+            let side = (Double(flatBoard.width) - 14) / 8
+            let column = flipped ? 7 - king.file : king.file, row = flipped ? king.rank : 7 - king.rank
+            x = Double(flatBoard.minX) + 7 + (Double(column) + 0.5) * side
+            y = Double(flatBoard.minY) + 7 + Double(row) * side - 18
+        } else {
+            let at = GardenSeat.squareCentre(file: king.file, rank: king.rank, flipped: flipped)
+            let head = GardenSeat.screenPoint(boardX: at.x, boardZ: at.z, height: 0.2, size: size) ?? (0.5, 0.3)
+            x = head.x * Double(size.width)
+            y = head.y * Double(size.height) - 48
+        }
+        let edge = 76.0
+        x = min(max(x, edge), max(edge, Double(size.width) - edge))
+        y = max(y, Double(bar.maxY) + 24)
+        return CGPoint(x: x, y: y)
+    }
+}
+
+extension MatchLayout {
+    /// The row of cards would lie on the number of the player's own Sixfold flower (iPhone SE).
+    /// The flower stays away there and the card alone counts.
+    public var hidesOwnFlower: Bool {
+        let number = Double(SixfoldEffects.middle) + 0.035
+        guard let at = GardenSeat.screenPoint(boardX: 0, boardZ: number, size: size) else { return false }
+        return at.y * Double(size.height) > Double(cards.minY)
+    }
+
+    /// The Sixfold flower beside the flat board, or nil where it would be too small to read.
+    public func flatFlower(own: Bool) -> CGRect? {
+        let square = (Double(flatBoard.width) - 14) / 8
+        let room = own ? Double(cards.minY) - Double(flatBoard.maxY) : Double(flatBoard.minY) - Double(bar.maxY)
+        let radius = min(0.933 * square, (room - 8) / 2)
+        guard radius >= 20 else { return nil }
+        let y = own ? Double(flatBoard.maxY) + 4 + radius : Double(flatBoard.minY) - 4 - radius
+        return CGRect(x: Double(flatBoard.midX) - radius, y: y - radius, width: 2 * radius, height: 2 * radius)
     }
 }
 

@@ -63,6 +63,8 @@ public struct EffectFacts: Equatable, Sendable {
     public var glass: [PieceID: Int] = [:]
     /// Pieces the Recombobulator changed, as far as this phone has seen it: the position does not tell.
     public var changed: Set<PieceID> = []
+    /// Players whose Sixfold flower has no room on this screen. Their card shows the count.
+    public var hiddenFlowers: Set<PlayerColor> = []
     /// Double Time's first move while it is only previewed.
     public var firstStep: EffectFirstStep?
 
