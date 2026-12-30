@@ -184,8 +184,8 @@ struct ChessBoard3DView: View {
                     }
                 }
         )
-        .simultaneousGesture(BoardLookGesture(control: look, size: size, framing: framing, reduceMotion: reduceMotion,
-                                              isOn: canLook && look != nil))
+        .gesture(BoardLookGesture(control: look, size: size, framing: framing, reduceMotion: reduceMotion,
+                                  isOn: canLook && look != nil))
         .onDisappear {
             look?.reset()
             scene.cancelTasks()

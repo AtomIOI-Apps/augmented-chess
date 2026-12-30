@@ -122,7 +122,7 @@ struct BoardLookGesture: UIGestureRecognizerRepresentable {
     }
 }
 
-final class BoardLookRecognizer: UIGestureRecognizer {
+final class BoardLookRecognizer: UIGestureRecognizer, UIGestureRecognizerDelegate {
     /// A finger that moves less than this is tapping.
     private static let slack = 9.0
 
@@ -138,6 +138,15 @@ final class BoardLookRecognizer: UIGestureRecognizer {
     private var last: (middle: CGPoint, distance: Double) = (.zero, 0)
     private var trail: [(at: CGPoint, time: TimeInterval)] = []
     private var holds = false
+
+    override init(target: Any?, action: Selector?) {
+        super.init(target: target, action: action)
+        delegate = self
+    }
+
+    /// The tap on a square is another recognizer's; it asks `fingersMoved`.
+    func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer,
+                           shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool { true }
 
     override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent) {
         if fingers.isEmpty { control?.fingersMoved = false }
