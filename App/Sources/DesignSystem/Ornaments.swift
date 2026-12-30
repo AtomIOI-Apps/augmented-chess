@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// The small gold crown that sits above every screen title.
+/// The crown of the result screen.
 struct CrownShape: Shape {
     func path(in r: CGRect) -> Path {
         let sx = r.width / 28, sy = r.height / 20
@@ -37,44 +37,6 @@ struct CrownGlyph: View {
     }
 }
 
-/// Crown with hairlines fading out to both sides.
-struct CrownOrnament: View {
-    var width: CGFloat = 160
-    var crown: CGFloat = 24
-    /// One colour for lines and crown; nil keeps the gold.
-    var tint: Color? = nil
-
-    private var line: Color { tint ?? Palette.gold }
-
-    var body: some View {
-        HStack(alignment: .bottom, spacing: 5) {
-            Capsule()
-                .fill(LinearGradient(colors: [line.opacity(0), line], startPoint: .leading, endPoint: .trailing))
-                .frame(height: 1.3)
-                .padding(.bottom, crown * 0.1)
-            glyph.frame(width: crown, height: crown * 0.7)
-            Capsule()
-                .fill(LinearGradient(colors: [line, line.opacity(0)], startPoint: .leading, endPoint: .trailing))
-                .frame(height: 1.3)
-                .padding(.bottom, crown * 0.1)
-        }
-        .frame(width: width)
-        .accessibilityHidden(true)
-    }
-
-    private var glyph: CrownGlyph {
-        guard let tint else { return CrownGlyph() }
-        return CrownGlyph(fill: Gradients.flat(tint), stroke: tint)
-    }
-}
-
-private extension Gradients {
-    /// A single colour where a gradient is expected.
-    static func flat(_ color: Color) -> LinearGradient {
-        LinearGradient(colors: [color, color], startPoint: .top, endPoint: .bottom)
-    }
-}
-
 /// Thin rule with a small diamond in the middle (under a ceremony header).
 struct DiamondRule: View {
     var width: CGFloat = 150
@@ -92,8 +54,8 @@ struct DiamondRule: View {
     }
 }
 
-/// Crown ornament + Playfair title (+ optional sage subtitle). Used as the in-content header
-/// on tab roots.
+/// Playfair title (+ optional sage subtitle). Used as the in-content header on tab roots, on one
+/// line with the round buttons beside it.
 struct ScreenTitle: View {
     let title: String
     var subtitle: String? = nil
@@ -101,20 +63,20 @@ struct ScreenTitle: View {
 
     var body: some View {
         VStack(spacing: 2) {
-            CrownOrnament(width: size * 5.6, crown: size * 0.8)
             Text(title)
                 .font(Typo.title(size))
                 .foregroundStyle(LinearGradient(colors: [Color(hex: 0x4A3B26), Palette.titleInk],
                                                 startPoint: .top, endPoint: .bottom))
                 .lineLimit(1)
                 .minimumScaleFactor(0.7)
+                .frame(minHeight: 46)
             if let subtitle {
                 Text(subtitle)
                     .font(.system(.title3, weight: .medium))
                     .foregroundStyle(Palette.sage600)
-                    .padding(.top, 2)
             }
         }
+        .padding(.top, 12)
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits(.isHeader)
     }
@@ -125,15 +87,11 @@ struct NavTitle: View {
     let title: String
 
     var body: some View {
-        VStack(spacing: 0) {
-            CrownOrnament(width: 120, crown: 17)
-            Text(title)
-                .font(Typo.title(23))
-                .foregroundStyle(Palette.titleInk)
-                .lineLimit(1)
-        }
-        .accessibilityElement(children: .combine)
-        .accessibilityAddTraits(.isHeader)
+        Text(title)
+            .font(Typo.title(23))
+            .foregroundStyle(Palette.titleInk)
+            .lineLimit(1)
+            .accessibilityAddTraits(.isHeader)
     }
 }
 
