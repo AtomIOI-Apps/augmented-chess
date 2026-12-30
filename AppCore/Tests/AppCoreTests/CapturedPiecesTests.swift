@@ -12,7 +12,7 @@ final class CapturedPiecesTests: XCTestCase {
 
     func testOnlyTheLeaderHasANumber() {
         XCTAssertEqual(CaptureCount(captured: [.pawn], lead: -4).lead, 0)
-        XCTAssertEqual(CaptureCount(captured: [.pawn], lead: -4).spoken("Sam"), "Sam took 1 pawn")
+        XCTAssertEqual(CaptureCount(captured: [.pawn], lead: -4).spoken("Sam"), "Sam took 1 pawn. 4 points behind")
         XCTAssertEqual(CaptureCount(captured: [], lead: 1).spoken("Sam"), "Sam took nothing. 1 point ahead")
         XCTAssertTrue(CaptureCount(captured: [], lead: 0).isEmpty)
     }
@@ -33,7 +33,7 @@ final class CapturedPiecesTests: XCTestCase {
         let fen = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPP1/RNBQKBNQ w Qkq - 0 1"
         let c = MatchController(setup: try XCTUnwrap(MatchSetup.uiTestCards("swap", startFEN: fen)), settings: GameSettings())
         XCTAssertEqual(c.projection.captureCount(of: .white), CaptureCount(captured: [], lead: 3))
-        XCTAssertTrue(c.projection.captureCount(of: .black).isEmpty)
+        XCTAssertEqual(c.projection.captureCount(of: .black).signed, "\u{2212}3")
     }
 
     @MainActor

@@ -1,0 +1,27 @@
+/// Where the pieces a player has taken stand on the table: in a row along that player's edge of the
+/// board, in the order they were taken. In the 3D board's space.
+public enum CapturedRow {
+    /// Small enough for the strip of stone between the board's frame and the table's edge.
+    public static let scale = 0.55
+    /// Middle of the strip: the frame ends at 0.54, the table at 0.59.
+    public static let distance = 0.566
+    /// Height of the table's stone.
+    public static let height = (GardenScene.tableTop - GardenScene.boardSurface) / GardenSeat.boardScale
+    /// Every piece but the King.
+    public static let room = 15
+
+    private static let end = 0.51
+    /// Half the width of a Sixfold flower, which lies in the middle of the strip, with a piece's foot.
+    private static let flower = 0.115
+
+    /// Sideways places, from the player's left to right.
+    public static func places(_ count: Int, leavesMiddle: Bool) -> [Double] {
+        let count = min(max(0, count), room)
+        guard leavesMiddle else {
+            // From the left end, so that a new piece never moves the others.
+            return (0..<count).map { -end + Double($0) * (2 * end / Double(room - 1)) }
+        }
+        let left = 8, gap = (end - flower) / Double(left - 1)
+        return (0..<count).map { $0 < left ? -end + Double($0) * gap : flower + Double($0 - left) * gap }
+    }
+}

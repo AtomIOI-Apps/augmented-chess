@@ -4,9 +4,8 @@ import SwiftUI
 import UIKit
 import simd
 import AppCore
-import ChessCore
 
-/// The table and the garden around the 3D board as real objects, for every place but the seat. From the
+/// The table on its pedestal, with the ground and the flowers around it, as real objects, for every place but the seat. From the
 /// seat the drawn garden is seen instead (`GardenStill`), and the change between them must not show: the
 /// parts in view from there have the drawing's sizes, places and colours.
 ///
@@ -26,11 +25,6 @@ final class GardenSurround {
     private enum Layout {
         static let ground: Float = 60
         static let pathHalf: Float = 1.6
-        static let figureRing: Float = 7.8
-        static let hedgeRing: Float = 11
-        static let hedgeSize = V(8.4, 2.2, 1.3)
-        static let treeRing: Float = 30
-        static let treeHeight: Float = 9.5
         /// Rows of flowers this far from the table are not worth drawing.
         static let borderReach = 10.5
     }
@@ -77,10 +71,7 @@ final class GardenSurround {
         let stone: CGImage
         let path: CGImage
         let lawn: CGImage
-        let hedge: CGImage
-        let hedgeTop: CGImage
         let border: CGImage
-        let trees: CGImage
         let shadow: CGImage
     }
 
@@ -99,13 +90,9 @@ final class GardenSurround {
             return UIGraphicsImageRenderer(size: size, format: format).image { body($0.cgContext, CGRect(origin: .zero, size: size)) }.cgImage
         }
         func veiled(_ image: CGImage, crop: CGRect? = nil, size: CGSize? = nil, hazy: Bool = false, clear: Bool = false,
-                    ground: UIColor? = nil, extra: ((CGContext, CGRect) -> Void)? = nil) -> CGImage? {
+                    extra: ((CGContext, CGRect) -> Void)? = nil) -> CGImage? {
             guard let part = crop.map({ image.cropping(to: $0) }) ?? image else { return nil }
             return draw(size ?? CGSize(width: part.width, height: part.height), clear: clear) { context, area in
-                if let ground {
-                    ground.setFill()
-                    context.fill(area)
-                }
                 UIImage(cgImage: part).draw(in: area)
                 extra?(context, area)
                 context.setBlendMode(clear ? .sourceAtop : .normal)
@@ -119,7 +106,7 @@ final class GardenSurround {
         }
         func tile(_ tile: GardenAtlas.Tile) -> CGRect { CGRect(x: tile.x, y: tile.y, width: tile.width, height: tile.height) }
 
-        guard let floor = load("garden-floor"), let hedgeImage = load("garden-hedge"),
+        guard let floor = load("garden-floor"),
               let table = load("garden-table").flatMap({ veiled($0, size: CGSize(width: 1024, height: 1024)) { context, area in
                   // The joint around the board, as the drawing has it: dark under the frame, soft outside.
                   let ink = UIColor(red: 0.227, green: 0.188, blue: 0.094, alpha: 1)
@@ -136,13 +123,7 @@ final class GardenSurround {
               let stone = load("garden-stone").flatMap({ veiled($0) }),
               let path = veiled(floor, crop: tile(GardenAtlas.path), size: CGSize(width: 512, height: 1024), hazy: true),
               let lawn = veiled(floor, crop: tile(GardenAtlas.lawn), size: CGSize(width: 512, height: 512), hazy: true),
-              // Without the ragged edges of the cut-out.
-              let hedge = veiled(hedgeImage, crop: CGRect(x: 60, y: 34, width: 1280, height: 336), size: CGSize(width: 1024, height: 256),
-                                 ground: UIColor(red: 0.24, green: 0.33, blue: 0.17, alpha: 1)),
-              let hedgeTop = veiled(hedgeImage, crop: CGRect(x: 60, y: 34, width: 1280, height: 120), size: CGSize(width: 1024, height: 128),
-                                    ground: UIColor(red: 0.42, green: 0.52, blue: 0.24, alpha: 1)),
               let border = load("garden-border").flatMap({ veiled($0, clear: true) }),
-              let trees = load("garden-trees").flatMap({ veiled($0, hazy: true, clear: true) }),
               let shadow = draw(CGSize(width: 128, height: 128), clear: true, { context, area in
                   let dark = UIColor(red: 0.133, green: 0.173, blue: 0.102, alpha: 1)
                   let colors = [0.6, 0.3, 0].map { dark.withAlphaComponent($0).cgColor } as CFArray
@@ -151,14 +132,12 @@ final class GardenSurround {
                   context.drawRadialGradient(fade, startCenter: centre, startRadius: 0, endCenter: centre, endRadius: area.midX, options: [])
               })
         else { return nil }
-        return Pictures(table: table, apron: apron, stone: stone, path: path, lawn: lawn, hedge: hedge, hedgeTop: hedgeTop,
-                        border: border, trees: trees, shadow: shadow)
+        return Pictures(table: table, apron: apron, stone: stone, path: path, lawn: lawn, border: border, shadow: shadow)
     }
 
     // MARK: - Building
 
-    /// `figures`: the piece models, which also stand in the garden as clipped bushes.
-    static func make(theme: BoardTheme, figures: [PieceKind: Entity]) async -> GardenSurround? {
+    static func make(theme: BoardTheme) async -> GardenSurround? {
         let style = BoardThemeStyle.forTheme(theme)
         let veil = UIColor(style.backgroundMid)
         guard let pictures = await Task.detached(priority: .utility, operation: { GardenSurround.paint(veil: veil) }).value,
@@ -175,9 +154,8 @@ final class GardenSurround {
         }
         guard let table = await texture(pictures.table), let apron = await texture(pictures.apron),
               let stone = await texture(pictures.stone), let path = await texture(pictures.path),
-              let lawn = await texture(pictures.lawn), let hedge = await texture(pictures.hedge),
-              let hedgeTop = await texture(pictures.hedgeTop), let border = await texture(pictures.border),
-              let trees = await texture(pictures.trees), let shadow = await texture(pictures.shadow),
+              let lawn = await texture(pictures.lawn), let border = await texture(pictures.border),
+              let shadow = await texture(pictures.shadow),
               !Task.isCancelled else { return nil }
 
         let garden = GardenSurround()
@@ -186,12 +164,7 @@ final class GardenSurround {
         garden.root.position.y = -Float(GardenScene.boardSurface / GardenSeat.boardScale)
         garden.addGround(path: path, lawn: lawn, shadow: shadow)
         garden.addTable(top: table, apron: apron, stone: stone)
-        await Task.yield()
-        garden.addHedges(side: hedge, top: hedgeTop, shadow: shadow)
         garden.addBorders(border)
-        garden.addTrees(trees)
-        await Task.yield()
-        garden.addFigures(figures, stone: stone, shadow: shadow, veil: veil)
         garden.root.components.set(OpacityComponent(opacity: 0))
         garden.root.isEnabled = false
         garden.leaveShadowsToTheBoard(garden.root)
@@ -285,52 +258,21 @@ final class GardenSurround {
         box([1.58, 0.97, 1.58], [1.58, 1.105, 1.58], stone, tone: 0.82)
     }
 
-    /// A box around the axis of `at`: half sizes with the lower and the upper height as y.
-    private func box(_ low: V, _ high: V, _ texture: MaterialParameters.Texture, tone: Float, at: V = .zero, turn: Float = 0) {
-        let facing = simd_quatf(angle: turn, axis: [0, 1, 0])
+    /// A box under the table: half sizes with the lower and the upper height as y.
+    private func box(_ low: V, _ high: V, _ texture: MaterialParameters.Texture, tone: Float) {
         let w = low.x, d = low.z, y0 = low.y, y1 = high.y
         func wall(_ corners: [V], _ tint: Float) {
             var sheet = Sheet()
             let across = simd_distance(corners[0], corners[1]) * 0.42, up = simd_distance(corners[1], corners[2]) * 0.42
-            sheet.quad(corners.map { facing.act($0) + at }, uvs: [[0, 0], [across, 0], [across, up], [0, up]])
+            sheet.quad(corners, uvs: [[0, 0], [across, 0], [across, up], [0, up]])
             paint(sheet, texture, tint: V(repeating: tint))
         }
         let sides: [(V, V)] = [([-w, 0, d], [w, 0, d]), ([w, 0, d], [w, 0, -d]), ([w, 0, -d], [-w, 0, -d]), ([-w, 0, -d], [-w, 0, d])]
         for (a, b) in sides {
-            let out = facing.act(simd_normalize(simd_cross(b - a, [0, 1, 0])))
+            let out = simd_normalize(simd_cross(b - a, [0, 1, 0]))
             wall([a + [0, y0, 0], b + [0, y0, 0], b + [0, y1, 0], a + [0, y1, 0]], tone * (0.92 + 0.10 * simd_dot(out, simd_normalize(V(-0.55, 0, 0.45)))))
         }
         wall([[-w, y1, d], [w, y1, d], [w, y1, -d], [-w, y1, -d]], min(1, tone * 1.14))
-    }
-
-    /// An octagon of hedges with a way out where the path runs.
-    private func addHedges(side: MaterialParameters.Texture, top: MaterialParameters.Texture, shadow: MaterialParameters.Texture) {
-        func hedge(at: V, turn: Float, length: Float) {
-            let facing = simd_quatf(angle: turn, axis: [0, 1, 0])
-            let w = length / 2, h = Layout.hedgeSize.y, d = Layout.hedgeSize.z / 2, repeats = length / 8.4
-            let corners: [(V, V, Float)] = [([-w, 0, d], [w, 0, d], repeats), ([w, 0, d], [w, 0, -d], 0.16),
-                                            ([w, 0, -d], [-w, 0, -d], repeats), ([-w, 0, -d], [-w, 0, d], 0.16)]
-            for (a, b, share) in corners {
-                let out = facing.act(simd_normalize(simd_cross(b - a, [0, 1, 0])))
-                var wall = Sheet()
-                // Leaning in a little, like a clipped hedge.
-                let lean = V(0, h, 0) - simd_normalize(simd_cross(b - a, [0, 1, 0])) * 0.1
-                wall.quad(([a, b, b + lean, a + lean] as [V]).map { facing.act($0) + at }, uvs: [[0, 0], [share, 0], [share, 1], [0, 1]])
-                paint(wall, side, tint: V(repeating: 0.90 + 0.10 * simd_dot(out, simd_normalize(V(-0.55, 0, 0.45)))))
-            }
-            var roof = Sheet()
-            roof.quad(([[-w + 0.1, h, d - 0.1], [w - 0.1, h, d - 0.1], [w - 0.1, h, -d + 0.1], [-w + 0.1, h, -d + 0.1]] as [V]).map { facing.act($0) + at },
-                      uvs: [[0, 0], [repeats, 0], [repeats, 1], [0, 1]])
-            paint(roof, top)
-            blot(at: at + [0.2, 0.008, 0.1], size: [length * 1.12, Layout.hedgeSize.z * 2.4], turn: turn, shadow)
-        }
-        for step in [-3, -2, -1, 1, 2, 3] {
-            let angle = Float(step) * .pi / 4
-            hedge(at: [sin(angle) * Layout.hedgeRing, 0, cos(angle) * Layout.hedgeRing], turn: angle, length: Layout.hedgeSize.x)
-        }
-        for z in [Layout.hedgeRing, -Layout.hedgeRing] {
-            for side in [Float(-1), 1] { hedge(at: [side * 3.25, 0, z], turn: 0, length: 2.1) }
-        }
     }
 
     /// The flowers along the path stand exactly where the drawing has them, and look up like it.
@@ -342,50 +284,6 @@ final class GardenSurround {
             let flower = paint(sheet, texture, cutOut: true)
             flower.position = [Float(prop.x), 0.03, Float(GardenScene.tableZ - prop.z)]
             flower.components.set(BillboardComponent())
-        }
-    }
-
-    private func addTrees(_ texture: MaterialParameters.Texture) {
-        let sides = 12
-        for i in 0..<sides {
-            func at(_ k: Int, _ y: Float) -> V {
-                let angle = Float(k) / Float(sides) * 2 * .pi
-                return [sin(angle) * Layout.treeRing, y, cos(angle) * Layout.treeRing]
-            }
-            // Seen from inside. Every other panel is mirrored, so the picture closes.
-            let u: (Float, Float) = i % 2 == 0 ? (0.05, 0.30) : (0.30, 0.05)
-            var panel = Sheet()
-            panel.quad([at(i + 1, -0.3), at(i, -0.3), at(i, Layout.treeHeight), at(i + 1, Layout.treeHeight)],
-                       uvs: [[u.0, 0], [u.1, 0], [u.1, 1], [u.0, 1]])
-            paint(panel, texture, cutOut: true)
-        }
-    }
-
-    /// Chess pieces clipped from bushes, on stone blocks, around the table.
-    private func addFigures(_ figures: [PieceKind: Entity], stone: MaterialParameters.Texture,
-                            shadow: MaterialParameters.Texture, veil: UIColor) {
-        var green = PhysicallyBasedMaterial()
-        green.baseColor = .init(tint: Self.color(V(0.40, 0.53, 0.27) * 0.68 + Self.rgb(veil) * 0.32))
-        green.roughness = 1.0
-        green.metallic = 0.0
-        green.specular = 0.0
-        let kinds: [PieceKind] = [.knight, .rook, .king, .bishop, .bishop, .queen, .rook, .knight]
-        for (i, kind) in kinds.enumerated() {
-            guard let model = figures[kind]?.clone(recursive: true) else { continue }
-            let angle = (Float(i) + 0.5) * .pi / 4
-            let at = V(sin(angle) * Layout.figureRing, 0, cos(angle) * Layout.figureRing)
-            box([0.55, 0, 0.55], [0.55, 0.8, 0.55], stone, tone: 0.9, at: at, turn: angle)
-            blot(at: at + [0.1, 0.009, 0.05], radius: 1.25, shadow)
-            Self.dress(model, green)
-            let bounds = model.visualBounds(relativeTo: nil)
-            let size = 1.9 / max(0.01, max(bounds.extents.y, 0.75 * PieceKind.tallest(figures)))
-            let holder = Entity()
-            holder.addChild(model)
-            holder.scale = V(repeating: size)
-            holder.position = at + [0, 0.8 - bounds.min.y * size, 0]
-            // Facing the table.
-            holder.orientation = simd_quatf(angle: angle + .pi, axis: [0, 1, 0])
-            root.addChild(holder)
         }
     }
 
@@ -435,38 +333,14 @@ final class GardenSurround {
         return entity
     }
 
-    private func blot(at: V, radius: Float, _ texture: MaterialParameters.Texture) {
-        blot(at: at, size: [2 * radius, 2 * radius], turn: 0, texture)
-    }
-
-    private func blot(at: V, size: SIMD2<Float>, turn: Float, _ texture: MaterialParameters.Texture) {
-        let facing = simd_quatf(angle: turn, axis: [0, 1, 0]), w = size.x / 2, d = size.y / 2
+    /// A soft shade on the ground.
+    private func blot(at: V, radius r: Float, _ texture: MaterialParameters.Texture) {
         var sheet = Sheet()
-        sheet.quad(([[-w, 0, d], [w, 0, d], [w, 0, -d], [-w, 0, -d]] as [V]).map { facing.act($0) + at }, uvs: [[0, 0], [1, 0], [1, 1], [0, 1]])
+        sheet.quad([at + [-r, 0, r], at + [r, 0, r], at + [r, 0, -r], at + [-r, 0, -r]], uvs: [[0, 0], [1, 0], [1, 1], [0, 1]])
         paint(sheet, texture, soft: true)
-    }
-
-    private static func dress(_ entity: Entity, _ material: PhysicallyBasedMaterial) {
-        if var model = entity.components[ModelComponent.self] {
-            model.materials = model.materials.map { _ in material }
-            entity.components.set(model)
-        }
-        for child in entity.children { dress(child, material) }
     }
 
     private static func color(_ c: V) -> UIColor {
         UIColor(red: CGFloat(min(1, c.x)), green: CGFloat(min(1, c.y)), blue: CGFloat(min(1, c.z)), alpha: 1)
-    }
-
-    private static func rgb(_ color: UIColor) -> V {
-        var (r, g, b): (CGFloat, CGFloat, CGFloat) = (0, 0, 0)
-        color.getRed(&r, green: &g, blue: &b, alpha: nil)
-        return [Float(r), Float(g), Float(b)]
-    }
-}
-
-private extension PieceKind {
-    @MainActor static func tallest(_ figures: [PieceKind: Entity]) -> Float {
-        figures.values.map { $0.visualBounds(relativeTo: nil).extents.y }.max() ?? 1
     }
 }

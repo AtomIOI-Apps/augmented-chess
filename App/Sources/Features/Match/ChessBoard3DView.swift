@@ -169,7 +169,6 @@ struct ChessBoard3DView: View {
             guard revealed else { return }
             // Not while the pieces drop.
             try? await Task.sleep(for: .milliseconds(700))
-            await scene.loadTemplates()
             guard !Task.isCancelled else { return }
             look.isReady = await scene.buildSurround(theme: snapshot.boardTheme)
         }
@@ -405,6 +404,8 @@ final class BoardScene {
     @ObservationIgnored private var rankLabels: [ModelEntity] = []
 
     @ObservationIgnored private var pieces: [PieceID: Entity] = [:]
+    /// The taken pieces on the table, by the player who took them.
+    @ObservationIgnored private var captured: [PlayerColor: [(kind: PieceKind, entity: Entity)]] = [:]
     /// The first step of this batch already stood on the board as a preview.
     @ObservationIgnored private var firstStepShown = false
     /// Pieces sliding without a move (a preview, its undo, a swap), until they stand.
@@ -712,6 +713,7 @@ final class BoardScene {
             entity.removeFromParent()
         }
         pieces.removeAll()
+        clearCaptured()
         pieceMeta.removeAll()
         slides.removeAll()
         badges.removeAll()
@@ -974,8 +976,7 @@ final class BoardScene {
         surroundTheme = theme
         surround?.root.removeFromParent()
         surround = nil
-        guard templates.count == PieceKind.allCases.count,
-              let made = await GardenSurround.make(theme: theme, figures: templates),
+        guard let made = await GardenSurround.make(theme: theme),
               surroundTheme == theme, !Task.isCancelled else { return false }
         root.addChild(made.root)
         surround = made
@@ -1153,6 +1154,8 @@ final class BoardScene {
                     Self.applyMaterial(mat, to: entity)
                 }
             }
+            clearCaptured()
+            if !isAnimating { placeCaptured() }
         }
     }
 
@@ -1266,7 +1269,62 @@ final class BoardScene {
             pieceMeta.removeValue(forKey: id)
             slides.removeValue(forKey: id)
         }
+        if !isAnimating { placeCaptured() }
         effects?.didRepaint()
+    }
+
+    /// The pieces each player has taken stand along that player's edge of the table. A new one joins once
+    /// the move that took it is over.
+    private func placeCaptured() {
+        guard isBuilt, templatesLoaded, let snapshot = latestSnapshot, snapshot.loop == nil else { return }
+        for color in PlayerColor.allCases {
+            let player = snapshot.projection.players[color.rawValue]
+            let kinds = Array(player.captured.prefix(CapturedRow.room))
+            let leavesMiddle = player.pills.contains { $0.id == SixfoldEffects.id }
+            let places = CapturedRow.places(kinds.count, leavesMiddle: leavesMiddle)
+            var row = captured[color] ?? []
+            // Up to the first difference the row stays as it is.
+            let kept = zip(row, kinds).prefix { $0.kind == $1 }.count
+            for piece in row[kept...] { piece.entity.removeFromParent() }
+            row.removeSubrange(kept...)
+            let near: Float = color == .white ? 1 : -1
+            for index in kinds.indices {
+                let position = SIMD3<Float>(near * Float(places[index]), Float(CapturedRow.height), near * Float(CapturedRow.distance))
+                if index < kept {
+                    row[index].entity.position = position
+                    continue
+                }
+                let entity = capturedPiece(kinds[index], of: color.opponent)
+                boardRoot.addChild(entity)
+                let stands = Transform(scale: [1, 1, 1], rotation: simd_quatf(angle: 0, axis: [0, 1, 0]), translation: position)
+                entity.transform = stands
+                if isReady, dealAllowed, !snapshot.setsPosition {
+                    entity.scale = [0.01, 0.01, 0.01]
+                    entity.move(to: stands, relativeTo: boardRoot, duration: 0.24, timingFunction: .easeOut)
+                }
+                row.append((kinds[index], entity))
+            }
+            captured[color] = row
+        }
+    }
+
+    private func capturedPiece(_ kind: PieceKind, of color: PlayerColor) -> Entity {
+        // Any square does: only a knight looks at it, to face the middle.
+        let piece = makePiece(kind, color, at: .named(color == .white ? "e1" : "e8"))
+        let size = Float(CapturedRow.scale)
+        for child in piece.children { child.scale *= size }
+        let shade = ModelEntity(mesh: Self.capturedShadowMesh, materials: [Self.contactShadowMaterial()])
+        shade.position.y = 0.002
+        piece.addChild(shade)
+        return piece
+    }
+
+    private static let capturedShadowMesh = MeshResource.generatePlane(
+        width: Layout.contactShadowDiameter * Float(CapturedRow.scale), depth: Layout.contactShadowDiameter * Float(CapturedRow.scale))
+
+    private func clearCaptured() {
+        for piece in captured.values.joined() { piece.entity.removeFromParent() }
+        captured.removeAll()
     }
 
     private func slide(_ entity: Entity, id: PieceID, to target: SIMD3<Float>) {

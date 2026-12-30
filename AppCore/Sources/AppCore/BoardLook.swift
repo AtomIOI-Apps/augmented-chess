@@ -3,8 +3,8 @@ import Foundation
 import CoreGraphics
 #endif
 
-// Panning and zooming the 3D board. Two fingers hold the board: what is under them stays there.
-// One finger swings the camera around it. Lengths are in the 3D board's space (a square is 0.12 wide).
+// Panning and zooming the 3D board. Every movement takes two fingers: a swipe swings the camera
+// around the board, a pinch zooms to what is between the fingers, a twist turns it. Lengths are in the 3D board's space (a square is 0.12 wide).
 
 /// Where the player has moved the camera to from the seat.
 public struct BoardLook: Equatable, Sendable {
@@ -39,29 +39,28 @@ public struct BoardLookFeel: Equatable, Sendable {
     public var maxZoom = 3.0
     /// The squares end at 0.48, the frame at 0.54.
     public var reach = 0.54
-    /// The camera looks down between these angles. Lower, hedges and pieces would stand in the way.
+    /// The camera looks down between these angles. Lower, the pieces hide each other.
     public var lowest = 28 * Double.pi / 180
     public var highest = 88 * Double.pi / 180
     /// How far a pull goes past the limits: a share of the zoom, board lengths at zoom 1, radians.
     public var zoomGive = 0.18
     public var panGive = 0.14
     public var leanGive = 0.10
-    /// Radians for a finger that crosses the width of the view, and for one that goes as far up.
+    /// Radians for a swipe across the width of the view, and for one as long up or down.
     public var turnPerWidth = 2.6
     public var leanPerWidth = 1.5
     /// How quickly a flick runs out, per second.
     public var friction = 3.6
     /// How quickly the view springs back inside its limits.
     public var spring = 14.0
-    /// Fastest flicks: board lengths per second at zoom 1, radians per second.
-    public var topSpeed = 4.0
+    /// Fastest flick, in radians per second.
     public var topTurn = 7.0
     public var glide: TimeInterval = 0.7
 
     public init() {}
 
-    /// Furthest place of the look at a zoom.
-    public func limit(zoom: Double) -> Double { reach * max(0, 1 - 0.6 / zoom) }
+    /// Furthest place of the look at a zoom; at the seat's distance and further off the board is in the middle.
+    public func limit(zoom: Double) -> Double { reach * max(0, 1 - 1 / zoom) }
 }
 
 /// The camera above the board as a function of the look.
@@ -155,7 +154,14 @@ public struct BoardLookMotion: Sendable {
         speed = BoardLook(zoom: 0)
     }
 
-    /// One finger went from `a` to `b`: the near side of the board goes along with it.
+    /// Puts a held view somewhere, for UI tests.
+    public mutating func set(_ value: BoardLook) {
+        guard phase == .held else { return }
+        look = value
+        phase = .still
+    }
+
+    /// A swipe from `a` to `b`: the near side of the board goes along with it.
     public mutating func swing(from a: CGPoint, to b: CGPoint, size: CGSize, framing: GardenSeat.Framing = .match) {
         guard phase == .held else { return }
         let way = swung(CGPoint(x: b.x - a.x, y: b.y - a.y), size)
@@ -163,8 +169,8 @@ public struct BoardLookMotion: Sendable {
         look.lean = resisted(look.lean, to: look.lean + way.lean, leans(framing), give: feel.leanGive)
     }
 
-    /// The middle of two fingers went from `a` to `b`, their distance changed by the factor `spread`
-    /// and the line between them by `twist` (radians, clockwise on screen).
+    /// The distance of the fingers changed by the factor `spread` and the line between them by `twist` (radians,
+    /// clockwise on screen); what was under their middle at `a` goes to `b`.
     public mutating func drag(from a: CGPoint, to b: CGPoint, spread: Double = 1, twist: Double = 0, size: CGSize,
                               framing: GardenSeat.Framing = .match) {
         guard phase == .held, spread.isFinite, spread > 0 else { return }
@@ -180,8 +186,8 @@ public struct BoardLookMotion: Sendable {
         look = next
     }
 
-    /// The fingers left the glass at `p`, moving by `flick` points a second; `swings` for a single finger.
-    public mutating func release(at p: CGPoint, flick: CGPoint = .zero, swings: Bool = false, size: CGSize,
+    /// The fingers left the glass, moving by `flick` points a second.
+    public mutating func release(flick: CGPoint = .zero, size: CGSize,
                                  framing: GardenSeat.Framing = .match, reduceMotion: Bool = false) {
         guard phase == .held else { return }
         self.framing = framing
@@ -190,19 +196,9 @@ public struct BoardLookMotion: Sendable {
             phase = .still
             return
         }
-        if swings {
-            let way = swung(flick, size)
-            speed.turn = GardenMath.clamp(way.turn, -feel.topTurn, feel.topTurn)
-            speed.lean = GardenMath.clamp(way.lean, -feel.topTurn, feel.topTurn)
-        } else {
-            let lens = BoardLens(size: size, framing: framing)
-            let moment = 0.01
-            let ahead = CGPoint(x: Double(p.x) + Double(flick.x) * moment, y: Double(p.y) + Double(flick.y) * moment)
-            let now = lens.boardPoint(p, look: look), then = lens.boardPoint(ahead, look: look)
-            let x = (now.x - then.x) / moment, z = (now.z - then.z) / moment
-            let slower = min(1, feel.topSpeed / look.zoom / max(1e-9, (x * x + z * z).squareRoot()))
-            (speed.x, speed.z) = (x * slower, z * slower)
-        }
+        let way = swung(flick, size)
+        speed.turn = GardenMath.clamp(way.turn, -feel.topTurn, feel.topTurn)
+        speed.lean = GardenMath.clamp(way.lean, -feel.topTurn, feel.topTurn)
         phase = .coasting
     }
 
@@ -318,5 +314,64 @@ extension GardenSeat {
         -> (x: Double, y: Double, z: Double, pitch: Double, turn: Double) {
         let lens = BoardLens(size: size, framing: framing), at = lens.camera(look)
         return (at.x, at.y, at.z, lens.pitch(look), look.turn)
+    }
+}
+
+/// Two fingers never move cleanly: a pinch drifts and a swipe spreads a little. The movement they start
+/// with counts at once; the other one joins only when it is clearly meant.
+public struct BoardLookFingers: Sendable {
+    public struct Step: Equatable, Sendable {
+        /// Way of the middle, in points: turns and tilts.
+        public var swipe = CGPoint.zero
+        public var spread = 1.0
+        public var twist = 0.0
+
+        public init(swipe: CGPoint = .zero, spread: Double = 1, twist: Double = 0) {
+            (self.swipe, self.spread, self.twist) = (swipe, spread, twist)
+        }
+    }
+
+    /// What starts a movement, and what joins one that already runs.
+    private static let starts = (swipe: 10.0, spread: 0.06, twist: 0.10)
+    private static let joins = (swipe: 44.0, spread: 0.22, twist: 0.30)
+
+    public private(set) var swipes = false
+    /// A twist can only be made with two fingers apart, like a pinch, so these two go together.
+    public private(set) var pinches = false
+    private var way = CGPoint.zero
+    private var depth = 0.0
+    private var angle = 0.0
+
+    public init() {}
+
+    /// What of this step moves the view.
+    public mutating func take(_ step: Step) -> Step {
+        guard step.spread > 0, step.spread.isFinite else { return Step() }
+        // Not counted up to here, so nothing jumps when a movement begins.
+        let ran = (swipes: swipes, pinches: pinches)
+        if !swipes {
+            way = CGPoint(x: way.x + step.swipe.x, y: way.y + step.swipe.y)
+        }
+        if !pinches {
+            depth += log(step.spread)
+            angle += step.twist
+        }
+        let far = Double(way.x * way.x + way.y * way.y).squareRoot()
+        let asked = (swipe: ran.pinches ? Self.joins.swipe : Self.starts.swipe,
+                     spread: ran.swipes ? Self.joins.spread : Self.starts.spread,
+                     twist: ran.swipes ? Self.joins.twist : Self.starts.twist)
+        let swipe = swipes ? 1 : far / asked.swipe
+        let pinch = pinches ? 1 : max(abs(depth) / asked.spread, abs(angle) / asked.twist)
+        if !ran.swipes, !ran.pinches {
+            // The one that is further along wins.
+            if max(swipe, pinch) >= 1 { if swipe >= pinch { swipes = true } else { pinches = true } }
+            // The other starts again from here.
+            if swipes { (depth, angle) = (0, 0) } else if pinches { way = .zero }
+        } else {
+            if swipe >= 1 { swipes = true }
+            if pinch >= 1 { pinches = true }
+        }
+        return Step(swipe: ran.swipes ? step.swipe : .zero, spread: ran.pinches ? step.spread : 1,
+                    twist: ran.pinches ? step.twist : 0)
     }
 }

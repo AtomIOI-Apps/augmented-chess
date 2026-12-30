@@ -752,9 +752,10 @@ struct MatchView: View {
             .placed(in: layout.bar)
             .accessibilitySortPriority(2)
 
-        CaptureCounter(controller: controller, color: controller.topColor, pieceTheme: pieceTheme)
+        CaptureCounter(controller: controller, color: controller.topColor, pieceTheme: pieceTheme, showsPieces: isFlat)
             .placed(in: layout.topCaptures)
-        CaptureCounter(controller: controller, color: controller.bottomColor, pieceTheme: pieceTheme)
+        CaptureCounter(controller: controller, color: controller.bottomColor, pieceTheme: pieceTheme,
+                       showsPieces: isFlat || layout.coversFrontRow)
             .placed(in: layout.bottomCaptures)
 
         testControls(controller: controller)

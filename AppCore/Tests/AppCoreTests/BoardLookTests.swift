@@ -105,7 +105,7 @@ final class BoardLookTests: XCTestCase {
             var motion = BoardLookMotion()
             motion.grab()
             for _ in 0..<200 { motion.drag(from: on(size, 0.5, 0.5), to: on(size, 0.6, 0.6), size: size, framing: framing) }
-            XCTAssertLessThan(motion.look.x, -feel.limit(zoom: 1))
+            XCTAssertLessThan(motion.look.x, -0.05)
             XCTAssertGreaterThanOrEqual(motion.look.x, -feel.limit(zoom: 1) - feel.panGive)
             for _ in 0..<200 { motion.drag(from: on(size, 0.5, 0.5), to: on(size, 0.5, 0.5), spread: 1.2, size: size, framing: framing) }
             XCTAssertGreaterThan(motion.look.zoom, feel.maxZoom)
@@ -119,7 +119,7 @@ final class BoardLookTests: XCTestCase {
                 XCTAssertEqual(pitch, end, accuracy: feel.leanGive + 1e-9)
                 XCTAssertGreaterThan((pitch - end) * way, 0, "a little past the end")
             }
-            motion.release(at: on(size, 0.5, 0.5), size: size, framing: framing)
+            motion.release(size: size, framing: framing)
             settle(&motion)
             XCTAssertEqual(motion.look.zoom, feel.minZoom, accuracy: 1e-9)
             XCTAssertEqual(motion.look.x, 0, accuracy: 1e-9)
@@ -132,21 +132,13 @@ final class BoardLookTests: XCTestCase {
         for rate in [60.0, 120] {
             var motion = zoomed(2.5, size: size)
             let before = motion.look
-            motion.release(at: on(size, 0.5, 0.5), flick: CGPoint(x: -300, y: 0), size: size)
+            motion.release(flick: CGPoint(x: -300, y: 0), size: size)
             settle(&motion, rate: rate)
-            XCTAssertGreaterThan(motion.look.x, before.x + 0.02, "the board runs on to the left")
-            for _ in 0..<3 {
-                motion.grab()
-                motion.release(at: on(size, 0.5, 0.5), flick: CGPoint(x: -90_000, y: 90_000), size: size)
-                settle(&motion, rate: rate)
-            }
-            let limit = feel.limit(zoom: motion.look.zoom)
-            XCTAssertEqual(motion.look.x, limit, accuracy: 1e-9)
-            XCTAssertEqual(motion.look.z, -limit, accuracy: 1e-9)
+            XCTAssertGreaterThan(motion.look.turn, before.turn + 0.2, "the board turns on")
+            XCTAssertEqual(motion.look.zoom, 2.5, accuracy: 1e-9)
             motion.grab()
-            motion.release(at: on(size, 0.5, 0.5), flick: CGPoint(x: 600, y: -90_000), swings: true, size: size)
+            motion.release(flick: CGPoint(x: 600, y: -90_000), size: size)
             settle(&motion, rate: rate)
-            XCTAssertLessThan(motion.look.turn, -0.5)
             XCTAssertEqual(GardenSeat.boardCamera(motion.look, size: size, framing: .match).pitch, feel.lowest, accuracy: 1e-9)
         }
     }
@@ -166,21 +158,53 @@ final class BoardLookTests: XCTestCase {
         }
     }
 
-    /// The camera stays over the garden: clear of the pieces and inside the ring of trees.
-    func testTheCameraStaysInTheGarden() {
+    /// The camera stays clear of the pieces.
+    func testTheCameraStaysOverThePieces() {
         let feel = BoardLookFeel.standard
         for size in phones {
             for framing in framings {
-                let seat = GardenSeat(size: size, framing: framing).pitch
-                for zoom in [feel.minZoom, 1, feel.maxZoom] {
-                    for pitch in [feel.lowest, feel.highest] {
-                        let at = GardenSeat.boardCamera(BoardLook(zoom: zoom, lean: pitch - seat), size: size, framing: framing)
-                        XCTAssertGreaterThan(at.y, 0.4)
-                        XCTAssertLessThan(abs(at.z) * GardenSeat.boardScale, 29)
-                    }
-                }
+                let lean = feel.lowest - GardenSeat(size: size, framing: framing).pitch
+                XCTAssertGreaterThan(GardenSeat.boardCamera(BoardLook(zoom: feel.maxZoom, lean: lean), size: size, framing: framing).y, 0.4)
             }
         }
+    }
+
+    // MARK: Two fingers
+
+    func testASwipeWithUnsteadyFingersOnlyTurns() {
+        var fingers = BoardLookFingers(), moved = 0.0
+        for i in 0..<20 {
+            let step = fingers.take(.init(swipe: CGPoint(x: 6, y: 1), spread: i % 2 == 0 ? 1.01 : 0.995, twist: 0.004))
+            XCTAssertEqual(step.spread, 1)
+            XCTAssertEqual(step.twist, 0)
+            moved += Double(step.swipe.x)
+        }
+        XCTAssertTrue(fingers.swipes)
+        XCTAssertFalse(fingers.pinches)
+        XCTAssertEqual(moved, 108, accuracy: 0.001, "all but the first 12 points")
+    }
+
+    func testAPinchThatDriftsOnlyZooms() {
+        var fingers = BoardLookFingers()
+        for _ in 0..<20 { XCTAssertEqual(fingers.take(.init(swipe: CGPoint(x: 1.5, y: 1), spread: 1.03)).swipe, .zero) }
+        XCTAssertTrue(fingers.pinches)
+        XCTAssertFalse(fingers.swipes)
+    }
+
+    /// Without lifting the fingers, a pinch can go over into a swipe and the other way round.
+    func testBothTogether() {
+        var fingers = BoardLookFingers()
+        for _ in 0..<10 { _ = fingers.take(.init(spread: 1.03)) }
+        for _ in 0..<10 { _ = fingers.take(.init(swipe: CGPoint(x: 8, y: 0))) }
+        XCTAssertTrue(fingers.swipes && fingers.pinches)
+        XCTAssertEqual(fingers.take(.init(swipe: CGPoint(x: 8, y: 2), spread: 1.02, twist: 0.01)),
+                       .init(swipe: CGPoint(x: 8, y: 2), spread: 1.02, twist: 0.01))
+    }
+
+    func testATwistTurns() {
+        var fingers = BoardLookFingers(), turned = 0.0
+        for _ in 0..<20 { turned += fingers.take(.init(twist: 0.03)).twist }
+        XCTAssertGreaterThan(turned, 0.4)
     }
 
     func testGoingHome() {
@@ -188,7 +212,7 @@ final class BoardLookTests: XCTestCase {
         var motion = zoomed(2.5, size: size)
         for _ in 0..<5 { motion.swing(from: .zero, to: CGPoint(x: -390, y: -30), size: size) }
         XCTAssertGreaterThan(motion.look.turn, 2 * .pi)
-        motion.release(at: on(size, 0.5, 0.5), size: size)
+        motion.release(size: size)
         settle(&motion)
         var calm = motion
         calm.goHome(reduceMotion: true)
@@ -203,7 +227,7 @@ final class BoardLookTests: XCTestCase {
     func testAFingerStopsTheView() {
         let size = phones[0]
         var motion = zoomed(2, size: size)
-        motion.release(at: on(size, 0.5, 0.5), flick: CGPoint(x: 800, y: 0), swings: true, size: size)
+        motion.release(flick: CGPoint(x: 800, y: 0), size: size)
         motion.step(1.0 / 60)
         motion.grab()
         let held = motion.look

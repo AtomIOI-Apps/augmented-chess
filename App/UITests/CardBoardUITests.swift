@@ -99,7 +99,7 @@ final class CardBoardUITests: XCTestCase {
             let board = flat ? "2d" : "3d"
             if flat { open("captured", "-uiTestFlat") } else { open("captured") }
             waitFor("capturesBottom", "label == '\(taken), 7 pawns. 3 points ahead'")
-            waitFor("capturesTop", "label == 'Elena took 1 queen, 2 rooks, 2 bishops, 1 knight, 7 pawns'")
+            waitFor("capturesTop", "label == 'Elena took 1 queen, 2 rooks, 2 bishops, 1 knight, 7 pawns. 3 points behind'")
             let top = element("capturesTop").frame, bottom = element("capturesBottom").frame
             XCTAssertTrue(app.frame.contains(top) && app.frame.contains(bottom), "\(top) \(bottom)")
             XCTAssertLessThan(top.maxX, bottom.minX)

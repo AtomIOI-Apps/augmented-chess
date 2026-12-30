@@ -101,6 +101,12 @@ extension MatchLayout {
         return at.y * Double(size.height) > Double(cards.minY)
     }
 
+    /// The player's cards lie on the pieces that player has taken (iPhone SE); the counter names them there.
+    public var coversFrontRow: Bool {
+        guard let at = GardenSeat.screenPoint(boardX: 0, boardZ: CapturedRow.distance, size: size) else { return false }
+        return at.y * Double(size.height) > Double(cards.minY) - 8
+    }
+
     /// The Sixfold flower beside the flat board, or nil where it would be too small to read.
     public func flatFlower(own: Bool) -> CGRect? {
         let square = (Double(flatBoard.width) - 14) / 8
