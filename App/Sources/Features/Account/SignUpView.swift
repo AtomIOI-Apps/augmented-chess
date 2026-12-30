@@ -228,8 +228,10 @@ struct SignUpView: View {
         let opening = screen * (arch.top + Self.archVault * (arch.foot - arch.top))
         let crest: CGFloat = 60
         return VStack(spacing: 0) {
-            Avatar(profile: store.profile, size: 49, ring: 2.5, showLevel: true)
-                .frame(maxWidth: .infinity, alignment: .leading)
+            // Where the start screen has it.
+            Avatar(profile: store.profile, size: 41, ring: 2.5)
+                .padding(.trailing, 46 + 10)
+                .frame(maxWidth: .infinity, alignment: .trailing)
                 .padding(.horizontal, 18)
                 .padding(.top, 6)
                 .frame(height: crest, alignment: .top)

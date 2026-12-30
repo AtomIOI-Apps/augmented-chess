@@ -15,8 +15,8 @@ struct ProfileView: View {
         let stats = store.stats
         ScrollView {
             VStack(spacing: 0) {
-                ZStack(alignment: .trailing) {
-                    Wordmark(size: 20)
+                ZStack(alignment: .leading) {
+                    ScreenTitle(title: "Profile")
                         .frame(maxWidth: .infinity)
                     NavigationLink(value: Route.settings) { GlassIcon(systemImage: "gearshape") }
                         .buttonStyle(.pressable)

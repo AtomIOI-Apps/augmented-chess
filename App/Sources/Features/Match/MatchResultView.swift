@@ -121,8 +121,6 @@ struct MatchResultView: View {
 
     private var ceremonyContent: some View {
         VStack(spacing: 10) {
-            wordmark
-
             emblem
                 .scaleEffect(appeared || reduceMotion ? 1 : (isLoss ? 0.88 : 1.7))
                 .opacity(appeared ? 1 : 0)
@@ -158,12 +156,6 @@ struct MatchResultView: View {
             LinearGradient(colors: [Color.black, Color.black.opacity(0)], startPoint: .top, endPoint: .bottom)
                 .frame(height: Self.fadeHeight)
         }
-    }
-
-    /// Light on the darkened board; the tight shadow keeps the thin letters readable over pale squares.
-    private var wordmark: some View {
-        Wordmark(size: 18, tint: Palette.parchmentTop)
-            .shadow(color: Color(hex: 0x1C160E).opacity(0.7), radius: 2, y: 1)
     }
 
     // MARK: - Ceremony

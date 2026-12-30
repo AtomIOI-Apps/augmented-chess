@@ -75,7 +75,7 @@ private extension Gradients {
     }
 }
 
-/// Thin rule with a small diamond in the middle (under the wordmark or ceremony header).
+/// Thin rule with a small diamond in the middle (under a ceremony header).
 struct DiamondRule: View {
     var width: CGFloat = 150
     var color: Color = Palette.gold
@@ -89,38 +89,6 @@ struct DiamondRule: View {
         }
         .frame(width: width, height: 10)
         .accessibilityHidden(true)
-    }
-}
-
-/// "AUGMENTED CHESS" in Cinzel gold with crown and diamond rule.
-struct Wordmark: View {
-    var size: CGFloat = 21
-    /// One colour for dark backgrounds; nil keeps the gold.
-    var tint: Color? = nil
-
-    private var textFill: LinearGradient {
-        guard let tint else { return Gradients.goldText }
-        return Gradients.flat(tint)
-    }
-
-    private var diamondFill: LinearGradient {
-        guard let tint else { return Gradients.gold }
-        return Gradients.flat(tint)
-    }
-
-    var body: some View {
-        VStack(spacing: 4) {
-            CrownOrnament(width: size * 7.4, crown: size * 1.05, tint: tint)
-            Text("AUGMENTED CHESS")
-                .font(Typo.wordmark(size))
-                .tracking(size * 0.06)
-                .foregroundStyle(textFill)
-                .lineLimit(1)
-                .minimumScaleFactor(0.7)
-            DiamondRule(width: size * 7.2, color: tint ?? Palette.gold, diamondFill: diamondFill)
-        }
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel("Augmented Chess")
     }
 }
 

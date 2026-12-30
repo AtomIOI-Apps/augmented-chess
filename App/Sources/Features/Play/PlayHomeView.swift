@@ -23,8 +23,9 @@ struct PlayHomeView: View {
     @State private var gardenClock = GardenClock()
     /// False while another tab or a pushed screen hides the hub.
     @State private var visible = false
-    /// Direction of the last mode change: the new card slides in from this side.
-    @State private var slideFromTrailing = true
+    /// The mode picked last, until the profile has it. Writing the profile in the middle of a swipe
+    /// would make the cards stutter.
+    @State private var pickedMode: GameMode?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.sound) private var sound
@@ -36,14 +37,16 @@ struct PlayHomeView: View {
     /// The launch has looked for a match that was on the screen.
     @State private var launched = false
 
-    private var mode: GameMode { store.profile.prefs.hubMode }
+    private var mode: GameMode { pickedMode ?? store.profile.prefs.hubMode }
     private var modeBinding: Binding<GameMode> {
         Binding(get: { mode },
-                set: { m in
-                    let all = GameMode.playable
-                    slideFromTrailing = (all.firstIndex(of: m) ?? 0) >= (all.firstIndex(of: mode) ?? 0)
-                    withAnimation(reduceMotion ? Motion.fade : Motion.settle) { store.setMode(m) }
-                })
+                set: { m in withAnimation(reduceMotion ? Motion.fade : Motion.settle) { pickedMode = m } })
+    }
+
+    private func saveMode() {
+        guard let pickedMode else { return }
+        store.setMode(pickedMode)
+        self.pickedMode = nil
     }
 
     /// The garden only animates while it can be seen: at rest, and in a flight until the match takes over.
@@ -127,7 +130,16 @@ struct PlayHomeView: View {
             visible = true
             reopenAtLaunch()
         }
-        .onDisappear { visible = false }
+        .onDisappear {
+            visible = false
+            saveMode()
+        }
+        .onChange(of: scenePhase) { _, phase in if phase != .active { saveMode() } }
+        .task(id: pickedMode) {
+            guard pickedMode != nil else { return }
+            try? await Task.sleep(for: .milliseconds(600))
+            if !Task.isCancelled { saveMode() }
+        }
         .sheet(item: $editing, onDismiss: {
             // Present the match only once the sheet is fully gone (SwiftUI drops overlapping presentations).
             if awaitingSheet { awaitingSheet = false; coverWhenClear() }
@@ -181,7 +193,7 @@ struct PlayHomeView: View {
     }
 
     @ViewBuilder
-    private func modeCard(_ profile: PlayerProfile) -> some View {
+    private func modeCard(_ mode: GameMode, _ profile: PlayerProfile) -> some View {
         let prefs = profile.prefs
         let summary = QuickStart.summary(for: mode, prefs: prefs, profile: profile)
         Group {
@@ -208,10 +220,6 @@ struct PlayHomeView: View {
             }
         }
         .disabled(locked)
-        .id(mode)
-        .transition(reduceMotion ? .opacity : .asymmetric(
-            insertion: .move(edge: slideFromTrailing ? .trailing : .leading).combined(with: .opacity),
-            removal: .move(edge: slideFromTrailing ? .leading : .trailing).combined(with: .opacity)))
     }
 
     private func playLabel(_ profile: PlayerProfile) -> some View {
@@ -232,14 +240,7 @@ struct PlayHomeView: View {
     }
 
     private func dockContent(_ profile: PlayerProfile) -> some View {
-        VStack(spacing: 11) {
-            PillSegmented(options: GameMode.playable, selection: modeBinding) { $0.hubTitle }
-                .overlay(Capsule().strokeBorder(Palette.hairline, lineWidth: 1))
-                .entrance(1)
-            modeCard(profile)
-                .entrance(2)
-        }
-        .padding(.horizontal, 14)
+        ModePager(mode: modeBinding) { modeCard($0, profile) }
         .padding(.top, 8)
         .padding(.bottom, 11)
     }
@@ -276,6 +277,7 @@ struct PlayHomeView: View {
     }
 
     private func startNow() {
+        saveMode()
         let setup = QuickStart.setup(for: mode, prefs: store.profile.prefs, profile: store.profile,
                                      augments: AppFeatures.augmentDrafts)
         depart(with: setup)
@@ -391,9 +393,10 @@ struct PlayHomeView: View {
     }
 
     private var header: some View {
-        HStack {
-            MenuButton(size: 49, showLevel: true)
+        HStack(spacing: 10) {
             Spacer()
+            ProfileButton()
+            MenuButton()
         }
         .padding(.horizontal, 18)
         .padding(.top, 6)
@@ -522,7 +525,7 @@ struct CasualModeCard: View {
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 12)
-        .frame(maxWidth: .infinity, alignment: .leading)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
         .cardSurface()
         .contentShape(Rectangle())
     }
@@ -537,7 +540,7 @@ struct DuelModeCard: View {
         DuelCardRow(names: names, summary: summary)
             .padding(.horizontal, 14)
             .padding(.vertical, 12)
-            .frame(maxWidth: .infinity, alignment: .leading)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
             .cardSurface()
             .contentShape(Rectangle())
     }
@@ -562,7 +565,7 @@ struct DuelCardRow: View {
         HStack(spacing: 14) {
             DuelMedal()
             VStack(alignment: .leading, spacing: 4) {
-                Text("Friend Duel · Pass & play").capsStyle()
+                Text("Friend Duel · Pass & play").capsStyle().lineLimit(1).minimumScaleFactor(0.7)
                 Text("\(names.white) vs \(names.black)")
                     .font(.system(size: 22, weight: .bold))
                     .foregroundStyle(Palette.ink)
