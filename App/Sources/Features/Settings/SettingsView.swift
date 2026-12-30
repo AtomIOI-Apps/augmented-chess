@@ -5,12 +5,17 @@ import ChessCore
 /// S8: grouped cards in the Crownforge palette.
 struct SettingsView: View {
     @Environment(AppStore.self) private var store
+    @Environment(AccountSession.self) private var account: AccountSession?
     @Environment(\.sound) private var sound
     @State private var name = ""
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 20) {
+                if account != nil {
+                    section("Account") { AccountCard() }
+                }
+
                 section("Board") {
                     NavigationLink(value: Route.themes) {
                         row("Theme", icon: "square.grid.3x3.fill", tile: Palette.sage500) {
@@ -97,6 +102,8 @@ struct SettingsView: View {
         .tint(Palette.sage600)
         .pushedScreen("Settings")
         .onAppear { name = store.profile.name }
+        // Signing in or out can bring another name.
+        .onChange(of: store.profile.name) { _, new in name = new }
         .onDisappear(perform: saveName)
         .accessibilityIdentifier("settingsList")
     }

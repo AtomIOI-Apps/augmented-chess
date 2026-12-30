@@ -5,6 +5,7 @@ import ChessCore
 /// Profile tab (mockup 05).
 struct ProfileView: View {
     @Environment(AppStore.self) private var store
+    @Environment(AccountSession.self) private var account: AccountSession?
     @State private var themePage: BoardTheme? = .courtyard
     @Environment(\.hapticsOn) private var hapticsOn
     @State private var equipPulse = 0
@@ -54,6 +55,13 @@ struct ProfileView: View {
                 StatsStrip(stats: stats)
                     .padding(.horizontal, 18)
                     .padding(.top, 16)
+
+                if let account, !account.isSignedIn {
+                    AccountCard()
+                        .cardSurface(.gold)
+                        .padding(.horizontal, 18)
+                        .padding(.top, 16)
+                }
 
                 SectionHeader(title: "Board & Piece Themes") {
                     NavigationLink("View All", value: Route.themes)

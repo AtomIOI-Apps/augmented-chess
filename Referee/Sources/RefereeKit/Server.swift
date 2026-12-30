@@ -1,4 +1,5 @@
-// The HTTP side: `GET /v1/match` becomes a WebSocket, `GET /healthz` says ok.
+// The HTTP side: `GET /v1/match` becomes a WebSocket, `GET /healthz` says ok, `/v1/account` is in
+// `AccountRoutes`.
 
 import Foundation
 import HTTPTypes
@@ -32,7 +33,8 @@ public final class RefereeServer: Sendable {
 
     /// Restores the rooms on disk and returns once the server is listening.
     public static func start(
-        _ settings: Settings, time: RefereeTime = RefereeTime(), log: Log = .standardError
+        _ settings: Settings, time: RefereeTime = RefereeTime(), log: Log = .standardError,
+        verifier: (any IdentityVerifier)? = nil
     ) async throws -> RefereeServer {
         let limits = settings.limits
         let store = try Store(folder: settings.dataFolder)
@@ -43,9 +45,18 @@ public final class RefereeServer: Sendable {
 
         // The library's own log could name peers, so it goes nowhere.
         let silent = Logger(label: "referee", factory: { _ in SwiftLogNoOpLogHandler() })
-        let router = Router()
+        let router = Router(context: AccountContext.self)
         router.get("healthz") { _, _ in "ok" }
         let trusted = settings.trustedProxies
+        var accounts: Accounts?
+        if let check = verifier ?? settings.appleAudience.map({ AppleIdentityVerifier(audience: $0) }) {
+            let opened = try Accounts(
+                folder: settings.dataFolder + "/accounts", limits: limits, time: time, log: log)
+            await opened.restore()
+            AccountRoutes(accounts: opened, verifier: check, limits: limits, trustedProxies: trusted).add(to: router)
+            accounts = opened
+        }
+        let keptAccounts = accounts
         let forwardedName = HTTPField.Name("CF-Connecting-IP")!
         // Our own pings, see `Hub.serve`: the built-in ones give up after one.
         let socketConfiguration = WebSocketServerConfiguration(
@@ -97,7 +108,10 @@ public final class RefereeServer: Sendable {
             while (try? await Task.sleep(for: limits.heartbeat)) != nil { await hub.beat() }
         }
         let sweeper = Task {
-            while (try? await Task.sleep(for: limits.sweep)) != nil { await hub.sweep() }
+            while (try? await Task.sleep(for: limits.sweep)) != nil {
+                await hub.sweep()
+                await keptAccounts?.sweep()
+            }
         }
         log("start: port \(port), rooms \(await hub.counts.rooms)")
         return RefereeServer(port: port, hub: hub, tasks: [heartbeat, sweeper, listening], log: log)

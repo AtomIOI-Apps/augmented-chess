@@ -99,6 +99,17 @@ public final class GameArchive {
     @discardableResult
     func save(_ game: ArchivedGame, id: UUID) -> Bool {
         guard let data = try? JSONEncoder().encode(game) else { return false }
+        return save(data, id: id)
+    }
+
+    /// The file as it is, for the player's account.
+    func data(_ id: UUID) -> Data? {
+        guard let url = url(id) else { return memory[id] }
+        return try? Data(contentsOf: url)
+    }
+
+    @discardableResult
+    func save(_ data: Data, id: UUID) -> Bool {
         guard let folder, let url = url(id) else {
             memory[id] = data
             return true

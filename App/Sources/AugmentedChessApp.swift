@@ -11,6 +11,8 @@ struct AugmentedChessApp: App {
     @State private var haptics = HapticBoard()
     /// Nil when online play is not offered.
     @State private var online: OnlineService?
+    /// Nil when accounts are not offered.
+    @State private var account: AccountSession?
     @Environment(\.scenePhase) private var scenePhase
 
     init() {
@@ -27,6 +29,9 @@ struct AugmentedChessApp: App {
             enabled: AppFeatures.onlineDuel, arguments: args,
             address: Bundle.main.object(forInfoDictionaryKey: "RefereeURL") as? String,
             settings: store.profile.settings))
+        _account = State(initialValue: AccountSession.make(
+            enabled: AppFeatures.accounts, arguments: args,
+            address: Bundle.main.object(forInfoDictionaryKey: "RefereeURL") as? String, store: store))
         _showingUITestMatch = State(initialValue: args.contains("-uiTestMatch"))
     }
 
@@ -74,9 +79,12 @@ struct AugmentedChessApp: App {
                 .environment(store)
                 .environment(savedMatches)
                 .environment(online?.session)
+                .environment(account)
+                .task { account?.syncInBackground() }
                 .onChange(of: store.profile.settings) { _, settings in online?.session.settings = settings }
                 // Background only: `.inactive` (a share sheet, the app switcher) keeps the connection.
                 .onChange(of: scenePhase) { _, phase in
+                    if phase == .background || phase == .active { account?.syncInBackground() }
                     if phase == .background { online?.session.enteredBackground() }
                     if phase == .active { online?.session.enteredForeground() }
                 }
