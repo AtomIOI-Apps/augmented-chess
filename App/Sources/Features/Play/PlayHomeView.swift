@@ -515,11 +515,6 @@ struct CasualModeCard: View {
                         .foregroundStyle(Palette.ink2)
                 }
                 StrengthPips(filled: bot.strength)
-                Text(bot.persona)
-                    .font(.footnote)
-                    .foregroundStyle(Palette.ink2)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.8)
                 Text(summary)
                     .font(.footnote).monospacedDigit()
                     .foregroundStyle(Palette.ink2)
@@ -570,7 +565,7 @@ struct DuelCardRow: View {
         HStack(spacing: 14) {
             DuelMedal()
             VStack(alignment: .leading, spacing: 4) {
-                Text("Friend Duel · Pass & play").capsStyle()
+                Text("Friend Duel · Pass & play").capsStyle().lineLimit(1).minimumScaleFactor(0.7)
                 Text("\(names.white) vs \(names.black)")
                     .font(.system(size: 22, weight: .bold))
                     .foregroundStyle(Palette.ink)

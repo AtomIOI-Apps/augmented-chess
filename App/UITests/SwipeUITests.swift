@@ -102,10 +102,13 @@ final class SwipeUITests: XCTestCase {
         shot("swipe-12-scrolled")
         swipe(-0.6, y: 0.6)
         let first = app.buttons["card-forwardMarch"].firstMatch
+        // The menu button stands 12 pt below the top of the list, the first card 14 pt.
+        let top = app.buttons["menuButton"].firstMatch.frame.minY + 2
         XCTAssertTrue(wait { first.exists && first.frame.minY >= 0 && first.frame.minY < 200 },
                       "Silver starts with its first card, not in the middle")
         Thread.sleep(forTimeInterval: 0.7)
         shot("swipe-13-from-below")
+        XCTAssertEqual(first.frame.minY, top, accuracy: 3, "it rests where it came in, clear of the fade")
     }
 
     func testSwipingTheOpenCards() {

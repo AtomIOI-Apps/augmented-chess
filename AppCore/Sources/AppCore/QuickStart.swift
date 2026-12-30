@@ -166,8 +166,8 @@ public enum QuickStart {
             let style = p.draftStyle.isAvailable ? p.draftStyle : .classic
             return "\(p.timeControl.longLabel) · \(style.title) · \(p.side.title) side"
         case .duel:
-            let n = prefs.duel.names(profileName: profile.name)
-            return "\(n.white) vs \(n.black) · \(prefs.duel.timeControl.longLabel)"
+            // The card has the names in its title.
+            return prefs.duel.timeControl.longLabel
         }
     }
 

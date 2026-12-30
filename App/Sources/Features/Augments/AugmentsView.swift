@@ -36,7 +36,7 @@ struct AugmentsView: View {
                         }
                         searchFocused = searching
                     }
-                    .padding(.top, 18)
+                    .padding(.top, 12)
                     .accessibilityLabel(searching ? "Close search" : "Search")
                 }
                 .padding(.horizontal, 18)
@@ -122,13 +122,8 @@ struct TierFilter: View {
             ForEach(model.options, id: \.self) { option in
                 let on = option == model.aim
                 Button { model.select(option) } label: {
-                    Text(option?.description ?? "All")
-                        .font(.system(size: 15.5, weight: .semibold))
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.8)
-                        .foregroundStyle(on ? Color.white : ink(option))
-                        .frame(maxWidth: .infinity)
-                        .frame(height: 38)
+                    label(option)
+                        .foregroundStyle(ink(option))
                         .contentShape(Capsule())
                 }
                 .buttonStyle(.plain)
@@ -137,6 +132,10 @@ struct TierFilter: View {
             }
         }
         .background { SlidingCapsule(position: model.position, count: model.options.count) }
+        .overlay {
+            HStack(spacing: 0) { ForEach(model.options, id: \.self) { label($0) } }
+                .litUnderCapsule(position: model.position, count: model.options.count)
+        }
         .background {
             HStack(spacing: 0) {
                 ForEach(model.options, id: \.self) { option in
@@ -149,6 +148,15 @@ struct TierFilter: View {
         .padding(4)
         .background(Capsule().fill(Palette.track.shadow(.inner(color: Palette.shadow.opacity(0.14), radius: 2, y: 1))))
         .sensoryFeedback(.selection, trigger: model.aim) { _, _ in hapticsOn }
+    }
+
+    private func label(_ tier: AugmentTier?) -> some View {
+        Text(tier?.description ?? "All")
+            .font(.system(size: 15.5, weight: .semibold))
+            .lineLimit(1)
+            .minimumScaleFactor(0.8)
+            .frame(maxWidth: .infinity)
+            .frame(height: 38)
     }
 
     private func ink(_ tier: AugmentTier?) -> Color {

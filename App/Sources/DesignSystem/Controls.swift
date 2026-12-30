@@ -19,14 +19,8 @@ struct PillSegmented<Option: Hashable>: View {
                 Button {
                     withAnimation(.spring(response: 0.34, dampingFraction: 0.8)) { selection = option }
                 } label: {
-                    Text(title(option))
-                        .font(.system(size: compact ? 14 : 16, weight: .semibold))
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.75)
-                        .foregroundStyle(on ? Color.white : Palette.ink2)
-                        .padding(.horizontal, 8)
-                        .frame(maxWidth: .infinity)
-                        .frame(height: compact ? 32 : 40)
+                    label(option)
+                        .foregroundStyle(on && position == nil ? Color.white : Palette.ink2)
                         .background {
                             if on, position == nil {
                                 SegmentCapsule().matchedGeometryEffect(id: "selection", in: ns)
@@ -42,6 +36,12 @@ struct PillSegmented<Option: Hashable>: View {
         .background {
             if let position { SlidingCapsule(position: position(), count: options.count) }
         }
+        .overlay {
+            if let position {
+                HStack(spacing: 0) { ForEach(options, id: \.self) { label($0) } }
+                    .litUnderCapsule(position: position(), count: options.count)
+            }
+        }
         .padding(4)
         .background {
             Capsule()
@@ -49,6 +49,27 @@ struct PillSegmented<Option: Hashable>: View {
                 .overlay(Capsule().strokeBorder(Color.white.opacity(0.8), lineWidth: 1).blendMode(.plusLighter).opacity(0.5))
         }
         .sensoryFeedback(.selection, trigger: selection) { _, _ in hapticsOn }
+    }
+
+    private func label(_ option: Option) -> some View {
+        Text(title(option))
+            .font(.system(size: compact ? 14 : 16, weight: .semibold))
+            .lineLimit(1)
+            .minimumScaleFactor(0.75)
+            .padding(.horizontal, 8)
+            .frame(maxWidth: .infinity)
+            .frame(height: compact ? 32 : 40)
+    }
+}
+
+extension View {
+    /// White copies of a switch's labels, seen only where the capsule is. So each label stays readable
+    /// while the capsule passes under it.
+    func litUnderCapsule(position: CGFloat, count: Int) -> some View {
+        foregroundStyle(.white)
+            .mask { SlidingCapsule(position: position, count: count) }
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
     }
 }
 
