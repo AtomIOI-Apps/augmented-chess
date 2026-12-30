@@ -966,6 +966,7 @@ final class BoardScene {
         look = value
         restCamera()
         if turned { faceNumbers() }
+        surround?.seen(from: value)
         surround?.show(!value.isRest)
     }
 
@@ -980,6 +981,7 @@ final class BoardScene {
               surroundTheme == theme, !Task.isCancelled else { return false }
         root.addChild(made.root)
         surround = made
+        made.seen(from: look)
         made.show(!look.isRest)
         return true
     }

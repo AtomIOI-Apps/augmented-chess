@@ -35,7 +35,7 @@ public struct BoardLook: Equatable, Sendable {
 public struct BoardLookFeel: Equatable, Sendable {
     public static let standard = BoardLookFeel()
 
-    public var minZoom = 0.7
+    public var minZoom = 0.62
     public var maxZoom = 3.0
     /// The squares end at 0.48, the frame at 0.54.
     public var reach = 0.54

@@ -92,11 +92,11 @@ final class BoardLookUITests: XCTestCase {
     func testPinchTwistAndHome() {
         open("sixfold")
         XCTAssertFalse(app.buttons["boardLookHome"].exists)
-        element("board3D").pinch(withScale: 1.8, velocity: 2)
+        element("board3D").pinch(withScale: 4, velocity: 4)
         let near = settledLook()
         XCTAssertGreaterThan(near.zoom, 1.3)
-        // The fingers of a test do not keep their line exactly.
-        XCTAssertEqual(near.turn, 0, accuracy: 0.12)
+        // The fingers of a test start close together and turn a little as they part.
+        XCTAssertEqual(near.turn, 0, accuracy: 0.3)
         shot("92-look-near")
         element("board3D").rotate(0.8, withVelocity: 1)
         XCTAssertGreaterThan(abs(settledLook().turn), 0.3)
@@ -148,7 +148,7 @@ final class BoardLookUITests: XCTestCase {
 
     /// The table from all around at the limits of the view.
     func testFarAndLow() {
-        open("captured", from: BoardLook(zoom: 0.7, turn: 1.2, lean: (28 - 77) * .pi / 180))
+        open("captured", from: BoardLook(zoom: 0.62, turn: 1.2, lean: (28 - 77) * .pi / 180))
         shot("100-look-far-low")
     }
 
@@ -158,7 +158,7 @@ final class BoardLookUITests: XCTestCase {
     }
 
     func testFarAbove() {
-        open("captured", from: BoardLook(zoom: 0.7, lean: 0.19))
+        open("captured", from: BoardLook(zoom: 0.62, lean: 0.19))
         shot("102-look-far-above")
     }
 

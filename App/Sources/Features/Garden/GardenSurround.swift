@@ -17,6 +17,8 @@ final class GardenSurround {
     /// Painted parts keep their colours; the lamps do not touch them.
     private var painted: [(entity: ModelEntity, tint: SIMD3<Float>)] = []
     private var dusk: Float = 0
+    private var beds: ModelEntity?
+    private var bedsSeen: Float = 1
     private var shown = false
     private var fade: Task<Void, Never>?
 
@@ -50,6 +52,16 @@ final class GardenSurround {
             guard let self, !Task.isCancelled else { return }
             if value { self.root.components.remove(OpacityComponent.self) } else { self.root.isEnabled = false }
         }
+    }
+
+    /// The flowers are pictures made for the seat: they fade as the camera turns or tilts away from there.
+    func seen(from look: BoardLook) {
+        let away = max(abs(look.turn.remainder(dividingBy: 2 * .pi)), abs(look.lean))
+        let value = Float(1 - GardenMath.smoothstep(0.03, 0.30, away))
+        guard value != bedsSeen, let beds else { return }
+        bedsSeen = value
+        beds.isEnabled = value > 0
+        if value < 1 { beds.components.set(OpacityComponent(opacity: value)) } else { beds.components.remove(OpacityComponent.self) }
     }
 
     /// The dusk of a card effect, 0...1.
@@ -360,8 +372,7 @@ final class GardenSurround {
         wall([[-w, y1, d], [w, y1, d], [w, y1, -d], [-w, y1, -d]], min(1, tone * 1.14))
     }
 
-    /// The flowers along the path as beds that lie on the ground: from the seat they look as drawn, and from nowhere
-    /// like cut-out cardboard.
+    /// The flowers along the path as beds that lie on the ground: from the seat they look as drawn.
     private func addBorders(_ texture: MaterialParameters.Texture) {
         // Upright pictures shorten to this from the seat; lying ones have to be a little longer.
         let seat = GardenSeat.Framing.match.pitchDegrees * .pi / 180
@@ -371,7 +382,9 @@ final class GardenSurround {
             let x = Float(prop.x), z = Float(GardenScene.tableZ - prop.z), w = Float(prop.w) / 2, h = Float(prop.h) * long
             beds.quad([[x - w, 0.014, z], [x + w, 0.014, z], [x + w, 0.014, z - h], [x - w, 0.014, z - h]], uvs: [[0, 0], [1, 0], [1, 1], [0, 1]])
         }
-        lay(paint(beds, texture, soft: true), 1)
+        let lying = paint(beds, texture, soft: true)
+        lay(lying, 1)
+        self.beds = lying
     }
 
     /// Hides where the ground ends and keeps the eye on the table.
