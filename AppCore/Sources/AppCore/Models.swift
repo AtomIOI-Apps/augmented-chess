@@ -161,6 +161,8 @@ public struct MatchScenario: Hashable, Sendable {
     var brokenShields: [Square] = []
     /// White pieces Black has already taken.
     var lostByWhite: [PieceKind] = []
+    /// Black pieces White has already taken.
+    var lostByBlack: [PieceKind] = []
     /// The only cards the draft offers; nil for all.
     var pool: [AugmentID]?
 
@@ -189,6 +191,9 @@ public struct MatchScenario: Hashable, Sendable {
         mark(shields) { $0.shield = 1; $0.tags[GlassCannon.glassTag] = 1 }
         for (index, kind) in lostByWhite.enumerated() {
             state[player: .black].captured.append(Piece(kind, .white, id: 1000 + index))
+        }
+        for (index, kind) in lostByBlack.enumerated() {
+            state[player: .white].captured.append(Piece(kind, .black, id: 1100 + index))
         }
         mark(brokenShields) { $0.tags[GlassCannon.glassTag] = 1; $0.tags[GlassCannon.regrowTag] = 4 }
     }
@@ -472,6 +477,13 @@ public struct MatchSetup: Identifiable, Hashable, Sendable {
             // Plain chess: Ke1xd2 leaves two bare Kings.
             setup.augmentsEnabled = false
             scenario = MatchScenario(startFEN: "7k/8/8/8/8/8/3p4/4K3 w - - 0 1", replies: [])
+        case "captured":
+            // Plain chess, late: the widest counters on both sides, and e4xd5 takes the last Pawn.
+            setup.augmentsEnabled = false
+            scenario = MatchScenario(startFEN: "4k3/8/8/3p4/4P3/8/8/4K1N1 w - - 0 1", replies: ["e8e7", "e7d6"])
+            let pieces: [PieceKind] = [.queen, .rook, .rook, .bishop, .bishop, .knight], pawns = [PieceKind](repeating: .pawn, count: 7)
+            scenario.lostByWhite = pieces + pawns
+            scenario.lostByBlack = pieces + [.knight] + pawns
         case "hud":
             scenario.cards = [double, swap, ScenarioCard(id: TwinStep.id, uses: 1)]
         default: return nil
