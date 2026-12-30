@@ -90,6 +90,40 @@ final class CardBoardUITests: XCTestCase {
         pause(1)
     }
 
+    // MARK: Captured pieces
+
+    /// The widest counters on both sides, then one more capture.
+    func testCaptureCounters() {
+        let taken = "Player took 1 queen, 2 rooks, 2 bishops, 2 knights"
+        for flat in [false, true] {
+            let board = flat ? "2d" : "3d"
+            if flat { open("captured", "-uiTestFlat") } else { open("captured") }
+            waitFor("capturesBottom", "label == '\(taken), 7 pawns. 3 points ahead'")
+            waitFor("capturesTop", "label == 'Elena took 1 queen, 2 rooks, 2 bishops, 1 knight, 7 pawns'")
+            let top = element("capturesTop").frame, bottom = element("capturesBottom").frame
+            XCTAssertTrue(app.frame.contains(top) && app.frame.contains(bottom), "\(top) \(bottom)")
+            XCTAssertLessThan(top.maxX, bottom.minX)
+            XCTAssertLessThan(element("hudTop").frame.maxY, top.minY)
+            shot("captures-\(board)-start")
+            tap("e4", "d5")
+            waitFor("capturesBottom", "label == '\(taken), 8 pawns. 4 points ahead'", timeout: 5)
+            pause(1)
+            shot("captures-\(board)-taken")
+            app.terminate()
+        }
+    }
+
+    /// Nothing is there before the first capture; then only the player who took something has a counter.
+    func testTheFirstCapture() {
+        open("toll")
+        XCTAssertFalse(element("capturesBottom").exists, "White has taken nothing")
+        shot("captures-first-before")
+        tap("e4", "d5")
+        waitFor("capturesBottom", "label BEGINSWITH 'Player took 1 pawn'", timeout: 5)
+        pause(1)
+        shot("captures-first-after")
+    }
+
     // MARK: Check and Sixfold Check
 
     /// White's third check, with both flowers on the table and beside the flat board.

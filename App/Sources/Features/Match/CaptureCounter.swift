@@ -1,0 +1,66 @@
+import SwiftUI
+import AppCore
+import ChessCore
+
+/// What a player has taken, by kind and number, and how many points that player is ahead.
+/// Nothing is there until there is something to count.
+struct CaptureCounter: View {
+    let controller: MatchController
+    let color: PlayerColor
+    let pieceTheme: PieceTheme
+
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    private var isTop: Bool { color == controller.topColor }
+
+    var body: some View {
+        let count = controller.projection.captureCount(of: color)
+        let spoken = count.spoken(controller.playerName(for: color))
+
+        ZStack(alignment: isTop ? .leading : .trailing) {
+            Color.clear
+            if !count.isEmpty {
+                ViewThatFits(in: .horizontal) {
+                    row(count, icon: 19)
+                    row(count, icon: 16)
+                    row(count, icon: 13)
+                }
+                .padding(.horizontal, 7)
+                .frame(maxHeight: .infinity)
+                .background(HUDGlass(radius: 12))
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel(spoken)
+                .accessibilityIdentifier(isTop ? "capturesTop" : "capturesBottom")
+                .transition(reduceMotion ? .opacity : .opacity.combined(with: .scale(scale: 0.8)))
+            }
+        }
+        // The piece that takes is still on its way.
+        .motion(Motion.settle.delay(0.25), reduceMotion: reduceMotion, value: count)
+        .allowsHitTesting(false)
+    }
+
+    private func row(_ count: CaptureCount, icon: CGFloat) -> some View {
+        let small = icon < 16
+        return HStack(spacing: small ? 0 : 1) {
+            ForEach(count.groups) { group in
+                HStack(spacing: small ? -1 : 0) {
+                    ChessPiece2DView(kind: group.kind, color: color.opponent, pieceTheme: pieceTheme)
+                        .frame(width: icon, height: icon)
+                    if group.count > 1 {
+                        Text("\(group.count)")
+                            .font(.system(size: small ? 10.5 : 11.5, weight: .semibold).monospacedDigit())
+                            .foregroundStyle(Palette.ink2)
+                    }
+                }
+            }
+            if count.lead > 0 {
+                Text("+\(count.lead)")
+                    .font(.system(size: small ? 11.5 : 13, weight: .bold).monospacedDigit())
+                    .foregroundStyle(Palette.sage700)
+                    .padding(.leading, count.groups.isEmpty ? 0 : small ? 2 : 4)
+            }
+        }
+        .lineLimit(1)
+        .fixedSize()
+    }
+}
