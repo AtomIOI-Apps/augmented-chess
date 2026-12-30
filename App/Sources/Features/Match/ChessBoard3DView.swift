@@ -410,6 +410,8 @@ final class BoardScene {
     @ObservationIgnored private var firstStepShown = false
     /// Pieces sliding without a move (a preview, its undo, a swap), until they stand.
     @ObservationIgnored private var slides: [PieceID: (motion: AnimationPlaybackController, ends: Date)] = [:]
+    /// Pieces that rise again after their landing, by entity.
+    @ObservationIgnored private var landings: [ObjectIdentifier: (rise: AnimationPlaybackController, target: SIMD3<Float>, until: Date)] = [:]
     @ObservationIgnored private var cardMarks: [PlacedMark: ModelEntity] = [:]
     @ObservationIgnored private var badges: [PieceID: PieceBadgeMark] = [:]
     @ObservationIgnored private var markMaterials: [CardMark: UnlitMaterial] = [:]
@@ -681,14 +683,30 @@ final class BoardScene {
         entity.transform = above
         entity.isEnabled = true
         entity.move(to: landed, relativeTo: entity.parent, duration: Anim.dealDrop, timingFunction: .easeIn)
-        Task { @MainActor [weak entity] in
+        Task { @MainActor [weak self, weak entity] in
             try? await Task.sleep(for: .seconds(Anim.dealDrop))
             guard let entity, !Task.isCancelled else { return }
             var squashed = landed
             squashed.scale = [1.06, 0.92, 1.06]
             entity.transform = squashed
-            entity.move(to: landed, relativeTo: entity.parent, duration: Anim.dealSquash, timingFunction: .easeOut)
+            let rise = entity.move(to: landed, relativeTo: entity.parent, duration: Anim.dealSquash, timingFunction: .easeOut)
+            self?.noteLanding(of: entity, rise, at: landed.translation)
         }
+    }
+
+    /// A piece that has come down gets its full height back by itself. Setting its place or size before the first
+    /// frame of that is drawn ends the motion, and its start is written once more: the piece would stay flat.
+    private func noteLanding(of entity: Entity, _ rise: AnimationPlaybackController, at target: SIMD3<Float>) {
+        landings[ObjectIdentifier(entity)] = (rise, target, Date(timeIntervalSinceNow: 5))
+    }
+
+    private func isLanding(_ entity: Entity, at target: SIMD3<Float>) -> Bool {
+        guard let landing = landings[ObjectIdentifier(entity)] else { return false }
+        if landing.rise.isComplete || landing.until < Date() || simd_distance(landing.target, target) > 0.001 {
+            landings[ObjectIdentifier(entity)] = nil
+            return false
+        }
+        return true
     }
 
     func cancelTasks() {
@@ -716,6 +734,7 @@ final class BoardScene {
         clearCaptured()
         pieceMeta.removeAll()
         slides.removeAll()
+        landings.removeAll()
         badges.removeAll()
         lastSequence = -1
         lastSnapshot = nil
@@ -1237,7 +1256,7 @@ final class BoardScene {
                 let changedSquare = existing.name != "pc-\(index)"
                 existing.name = "pc-\(index)"
                 let onItsWay = !changedSquare && (slides[piece.id]?.ends ?? .distantPast) > Date()
-                if existing !== fallenKing, !onItsWay {
+                if existing !== fallenKing, !onItsWay, !isLanding(existing, at: targetPos) {
                     // A stopped slide still writes one more frame, so a new slide has to follow it.
                     let wasSliding = (slides[piece.id]?.ends ?? .distantPast) > Date()
                     stopSlide(of: piece.id, existing)
@@ -1345,6 +1364,7 @@ final class BoardScene {
 
     /// Ends every slide and piece motion before `reconcile` sets a jumped position.
     private func stopAllSlides() {
+        landings.removeAll()
         for (id, entity) in pieces {
             stopSlide(of: id, entity)
             entity.stopAllAnimations()
@@ -1822,8 +1842,9 @@ final class BoardScene {
         pieceEntity.move(to: Transform(scale: Anim.squashScale, translation: end), relativeTo: boardRoot,
                          duration: Anim.squashDuration * 0.45, timingFunction: .easeOut)
         try? await Task.sleep(nanoseconds: UInt64(Anim.squashDuration * 0.45 * 1_000_000_000))
-        pieceEntity.move(to: Transform(translation: end), relativeTo: boardRoot,
-                         duration: Anim.squashDuration * 0.55, timingFunction: .easeOut)
+        let rise = pieceEntity.move(to: Transform(translation: end), relativeTo: boardRoot,
+                                    duration: Anim.squashDuration * 0.55, timingFunction: .easeOut)
+        noteLanding(of: pieceEntity, rise, at: end)
         try? await Task.sleep(nanoseconds: UInt64(Anim.squashDuration * 0.55 * 1_000_000_000))
         if Task.isCancelled { return }
 
