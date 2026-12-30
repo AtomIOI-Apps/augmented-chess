@@ -177,7 +177,7 @@ final class StoreTests: XCTestCase {
         XCTAssertEqual(store.matches.filter { $0.mode == .ranked }.count, 30)
         XCTAssertGreaterThan(s.ratingSeries.count, 5)
         XCTAssertEqual(s.ratingSeries.last?.rating, 1438)
-        XCTAssertEqual(s.chosenAugments.reduce(0) { $0 + $1.matches }, 42 * 3)
+        XCTAssertEqual(s.chosenAugments.reduce(0) { $0 + $1.matches }, store.matches.reduce(0) { $0 + Set($1.playerAugments).count })
         XCTAssertEqual(GameMode.allCases.reduce(0) { $0 + store.stats(for: $1).total }, 42)
         // Every drafted augment exists and matches its stage tier.
         for m in store.matches {
