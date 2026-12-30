@@ -2,17 +2,91 @@ import SwiftUI
 import AppCore
 import ChessCore
 
-/// S10: augment detail as a native sheet.
+/// S10: augment detail as a native sheet. Swipes to the left and right go through the cards it was opened from.
 struct AugmentDetailSheet: View {
-    let info: AugmentInfo
+    let cards: [AugmentInfo]
     /// Only where no match lies underneath: the player has a 3D board of its own.
-    var showsLoop = false
-    @Environment(AppStore.self) private var store
+    let showsLoop: Bool
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.hapticsOn) private var hapticsOn
+    @State private var scrolled: String?
+    /// The card that came to rest last. Its 3D board stays until another card does.
+    @State private var settled: String
+
+    init(info: AugmentInfo, among cards: [AugmentInfo] = [], showsLoop: Bool = false) {
+        self.cards = cards.contains(info) ? cards : [info]
+        self.showsLoop = showsLoop
+        _scrolled = State(initialValue: info.id)
+        _settled = State(initialValue: info.id)
+    }
+
+    private var place: Int { cards.firstIndex { $0.id == scrolled } ?? 0 }
+
+    var body: some View {
+        ScrollView(.horizontal) {
+            LazyHStack(spacing: 0) {
+                ForEach(cards) { info in
+                    AugmentDetailPage(info: info, showsLoop: showsLoop, isCurrent: info.id == settled)
+                        .containerRelativeFrame(.horizontal)
+                        .accessibilityHidden(info.id != scrolled)
+                        .id(info.id)
+                }
+            }
+            .scrollTargetLayout()
+        }
+        .scrollIndicators(.hidden)
+        .scrollTargetBehavior(.paging)
+        .scrollPosition(id: $scrolled, anchor: .center)
+        .scrollDisabled(cards.count < 2)
+        .onScrollPhaseChange { _, phase in
+            if phase == .idle, let scrolled { settled = scrolled }
+        }
+        .ignoresSafeArea(edges: .bottom)
+        .overlay(alignment: .topLeading) {
+            if cards.count > 1 { counter }
+        }
+        .overlay(alignment: .topTrailing) {
+            GlassIconButton(systemImage: "xmark", tint: Palette.ink2, size: 38) { dismiss() }
+                .padding(16)
+                .accessibilityLabel("Close")
+                .accessibilityIdentifier("closeSheet")
+        }
+        .sensoryFeedback(.selection, trigger: settled) { _, _ in hapticsOn }
+        .presentationDetents([.large])
+        .presentationDragIndicator(.visible)
+        .presentationBackground(Palette.parchment)
+        .presentationCornerRadius(34)
+    }
+
+    private var counter: some View {
+        Text("\(place + 1) of \(cards.count)")
+            .font(.system(size: 14, weight: .medium))
+            .monospacedDigit()
+            .foregroundStyle(Palette.ink2)
+            .frame(height: 38)
+            .padding(.leading, 22)
+            .padding(.top, 16)
+            .accessibilityLabel("Card \(place + 1) of \(cards.count)")
+            .accessibilityAdjustableAction { direction in
+                let next = place + (direction == .increment ? 1 : -1)
+                guard cards.indices.contains(next) else { return }
+                withAnimation(reduceMotion ? nil : Motion.settle) { scrolled = cards[next].id }
+                settled = cards[next].id
+            }
+            .accessibilityIdentifier("detailCounter")
+    }
+}
+
+private struct AugmentDetailPage: View {
+    let info: AugmentInfo
+    let showsLoop: Bool
+    let isCurrent: Bool
+    @Environment(AppStore.self) private var store
     @State private var glow = false
 
     var body: some View {
-        let player = showsLoop ? AugmentLoopView(card: info.id) : nil
+        let player = showsLoop ? AugmentLoopView(card: info.id, isActive: isCurrent) : nil
         // Smaller art keeps the whole player on the first screen.
         let artScale: CGFloat = player == nil ? 1 : 0.5
         ScrollView {
@@ -71,20 +145,10 @@ struct AugmentDetailSheet: View {
 
                 statsRow
                     .padding(.horizontal, 18)
-                    .padding(.bottom, 28)
+                    .padding(.bottom, 52)
             }
         }
         .scrollIndicators(.hidden)
-        .overlay(alignment: .topTrailing) {
-            GlassIconButton(systemImage: "xmark", tint: Palette.ink2, size: 38) { dismiss() }
-                .padding(16)
-                .accessibilityLabel("Close")
-                .accessibilityIdentifier("closeSheet")
-        }
-        .presentationDetents([.large])
-        .presentationDragIndicator(.visible)
-        .presentationBackground(Palette.parchment)
-        .presentationCornerRadius(34)
         .onAppear {
             withAnimation(.easeInOut(duration: 2.4).repeatForever(autoreverses: true)) { glow = true }
         }

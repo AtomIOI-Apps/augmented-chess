@@ -188,12 +188,9 @@ struct LicensesView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 20) {
-                VStack(spacing: 6) {
-                    Wordmark(size: 18)
-                    Text("Version \(Bundle.main.versionLabel)").font(.footnote).foregroundStyle(Palette.ink2)
-                }
-                .frame(maxWidth: .infinity)
-                .padding(.vertical, 10)
+                Text("Version \(Bundle.main.versionLabel)").font(.footnote).foregroundStyle(Palette.ink2)
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 10)
 
                 VStack(alignment: .leading, spacing: 8) {
                     Text("Credits").capsStyle().padding(.leading, 6)
