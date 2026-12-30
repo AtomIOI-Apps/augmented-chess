@@ -275,6 +275,9 @@ final class GardenFlightUITests: XCTestCase {
         XCTAssertTrue(play.exists && play.isHittable, "Play is back and can be tapped")
         XCTAssertTrue(app.buttons["menuButton"].firstMatch.isHittable, "the header is back")
         XCTAssertTrue(app.buttons["continueMatch"].firstMatch.isHittable, "the match waits")
+        let waiting = app.buttons["continueMatch"].firstMatch.frame
+        XCTAssertGreaterThan(waiting.minY, app.frame.height / 3, "the waiting match leaves the top third free")
+        XCTAssertLessThan(waiting.maxY, app.buttons["seg-Casual"].firstMatch.frame.minY, "and stands above the start panel")
         Thread.sleep(forTimeInterval: 0.6)
         shot("57-hub-after-match")
     }

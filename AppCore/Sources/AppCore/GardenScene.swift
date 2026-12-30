@@ -49,6 +49,9 @@ public enum GardenFlight {
     private static let riseZ: Double = 16.4
     /// The height at the table the camera keeps looking at while it rises.
     private static let aimHeight: Double = 1.55
+    /// The camera always looks at the middle of the screen. At rest that shows the first arch whole,
+    /// in the space above the start panel.
+    private static let centre: Double = 0.5
 
     /// How far along the flight `time` is, 0...1. `nil` (at rest) is 0.
     public static func progress(at time: TimeInterval?) -> Double {
@@ -78,7 +81,7 @@ public enum GardenFlight {
         let look = aim(y: y, z: z) * M.lerp(1, correction, rise) * M.smoothstep(0.05, 0.4, e)
         return GardenCamera(
             x: sway, y: y, z: z,
-            centre: M.lerp(0.335, 0.5, M.smoothstep(0.05, 0.6, e)),
+            centre: centre,
             pitch: resting ? 0 : look,
             focal: M.lerp(GardenScene.focalLength, seat.focal, rise),
             roll: resting ? 0 : sin(e * .pi * 2) * 0.035,

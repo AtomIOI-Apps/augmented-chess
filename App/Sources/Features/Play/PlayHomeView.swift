@@ -3,7 +3,7 @@ import AppCore
 import ChessCore
 
 /// Play tab hub: pick a mode once, then one tap on Play starts a match with the remembered setup.
-/// The chess garden fills the screen; the controls stand in the middle.
+/// The chess garden fills the screen; the controls stand in its bottom third.
 struct PlayHomeView: View {
     @Environment(AppStore.self) private var store
     @Environment(SavedMatchStore.self) private var savedMatches
@@ -70,11 +70,11 @@ struct PlayHomeView: View {
 
     var body: some View {
         let profile = store.profile
-        MiddleLayout {
-            VStack(spacing: 0) {
-                header
-                    .entrance(0)
-                    .offset(y: departed ? -150 : 0)
+        ThirdsLayout {
+            header
+                .entrance(0)
+                .offset(y: departed ? -150 : 0)
+            VStack(spacing: 8) {
                 if let online, let seat = online.savedMatch {
                     RejoinCard(seat: seat,
                                isOnTop: visible && onlineEntry == nil && scenePhase == .active,
@@ -86,14 +86,13 @@ struct PlayHomeView: View {
                                },
                                onMinuteOver: { if resultAskedFor != seat.backBy { rejoin(seat) } })
                         .padding(.horizontal, 14)
-                        .padding(.top, 8)
                 }
                 if savedMatches.status != .none {
                     SavedMatchCard(status: savedMatches.status, onContinue: { continueMatch() },
                                    onDrop: { savedMatches.dropUnreadable() })
                         .padding(.horizontal, 14)
-                        .padding(.top, 8)
-                        .offset(y: departed ? -400 : 0)
+                        // From the middle to above the edge of the tallest iPhone.
+                        .offset(y: departed ? -700 : 0)
                 }
             }
             VStack(spacing: 0) {
@@ -107,8 +106,7 @@ struct PlayHomeView: View {
                 .entrance(3)
                 .layoutPriority(1)
             }
-            // From the middle to below the edge of the tallest iPhone.
-            .offset(y: departed ? 700 : 0)
+            .offset(y: departed ? 470 : 0)
             .fullScreenCover(item: $onlineEntry) { entry in
                 if let online {
                     OnlineFlowView(entry: entry, session: online, onClose: { onlineEntry = nil })
@@ -392,22 +390,27 @@ struct PlayHomeView: View {
     }
 }
 
-/// Two views: the first at the top, the second in the middle of the screen, or lower if the first
-/// reaches that far.
-private struct MiddleLayout: Layout {
+/// Three views: the header at the top, the waiting match in the middle third and the start panel in
+/// the bottom third. A panel taller than its third grows upwards and moves the match up with it.
+private struct ThirdsLayout: Layout {
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
         proposal.replacingUnspecifiedDimensions()
     }
 
     func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
-        guard subviews.count == 2 else { return }
-        let top = subviews[0].sizeThatFits(ProposedViewSize(width: bounds.width, height: nil)).height
-        let room = ProposedViewSize(width: bounds.width, height: max(0, bounds.height - top))
-        let height = subviews[1].sizeThatFits(room).height
-        let y = min(max(bounds.midY - height / 2, bounds.minY + top), bounds.maxY - height)
-        subviews[0].place(at: bounds.origin, proposal: ProposedViewSize(width: bounds.width, height: top))
-        subviews[1].place(at: CGPoint(x: bounds.minX, y: y),
-                          proposal: ProposedViewSize(width: bounds.width, height: height))
+        guard subviews.count == 3 else { return }
+        let free = ProposedViewSize(width: bounds.width, height: nil)
+        let header = subviews[0].sizeThatFits(free).height
+        let match = subviews[1].sizeThatFits(free).height
+        let room = max(0, bounds.height - header - match)
+        let panel = subviews[2].sizeThatFits(ProposedViewSize(width: bounds.width, height: room)).height
+
+        let panelY = min(bounds.minY + bounds.height * 5 / 6 - panel / 2, bounds.maxY - panel)
+        let matchY = max(min(bounds.midY - match / 2, panelY - match), bounds.minY + header)
+        for (view, y, height) in [(subviews[0], bounds.minY, header), (subviews[1], matchY, match),
+                                  (subviews[2], panelY, panel)] {
+            view.place(at: CGPoint(x: bounds.minX, y: y), proposal: ProposedViewSize(width: bounds.width, height: height))
+        }
     }
 }
 

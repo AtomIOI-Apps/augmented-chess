@@ -49,10 +49,11 @@ final class DrawerUITests: XCTestCase {
         Thread.sleep(forTimeInterval: 1)
         shot(app, "130-start")
 
-        // The start panel stands in the middle and nothing is left of the old bar or the gear.
+        // The start panel stands in the bottom third (it is a little taller than that on a small phone),
+        // and nothing is left of the old bar or the gear.
         let picker = app.buttons["seg-Casual"].firstMatch.frame
         let middle = (picker.minY + play.frame.maxY) / 2 / app.frame.height
-        XCTAssertEqual(middle, 0.5, accuracy: 0.05, "the start panel is in the middle")
+        XCTAssertEqual(middle, 5.0 / 6, accuracy: 0.07, "the start panel is in the bottom third")
         XCTAssertFalse(app.tabBars.firstMatch.exists, "no bottom bar")
         XCTAssertFalse(app.buttons["settingsButton"].exists, "no gear")
 

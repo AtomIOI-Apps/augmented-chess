@@ -18,7 +18,24 @@ final class GardenSceneTests: XCTestCase {
             XCTAssertEqual(camera.y, 1.75, accuracy: 0.031)
         }
         let still = GardenFlight.camera(at: nil, idle: 0, size: phones[0])
-        XCTAssertEqual(still, GardenCamera(x: 0, y: 1.75, z: -1.6, centre: 0.335, roll: 0, gate: 0))
+        XCTAssertEqual(still, GardenCamera(x: 0, y: 1.75, z: -1.6, centre: 0.5, roll: 0, gate: 0))
+    }
+
+    /// Nothing of the arch is cut off, and it clears the status bar and the start panel.
+    func testTheWholeArchIsInViewAtRest() throws {
+        for size in phones + [CGSize(width: 375, height: 667)] {
+            for idle in [0.0, 3, 9] {
+                let camera = GardenFlight.camera(at: nil, idle: idle, size: size)
+                let arch = try XCTUnwrap(GardenScene.visibleProps(camera: camera, size: size)
+                    .first { $0.prop.sprite == "garden-arch" }).rect
+                let top = GardenScene.rolled(x: Double(arch.minX), y: Double(arch.minY), roll: 0, size: size)
+                let foot = GardenScene.rolled(x: Double(arch.maxX), y: Double(arch.maxY), roll: 0, size: size)
+                XCTAssertGreaterThan(top.y, 65)
+                XCTAssertLessThan(foot.y, Double(size.height) * 2 / 3)
+                XCTAssertGreaterThan(top.x, 0)
+                XCTAssertLessThan(foot.x, Double(size.width))
+            }
+        }
     }
 
     func testFlightEndsThroughTheOpenGate() {
@@ -110,7 +127,7 @@ final class GardenSceneTests: XCTestCase {
         XCTAssertEqual(Double(arch.rect.midX), 196.5, accuracy: 1e-9)
         XCTAssertEqual(Double(arch.rect.width), 5.5 * 560 / 8.6, accuracy: 1e-9)
         // It stands on the ground: 1.75 below the eye.
-        XCTAssertEqual(Double(arch.rect.maxY), 0.335 * 852 + 1.75 * 560 / 8.6, accuracy: 1e-9)
+        XCTAssertEqual(Double(arch.rect.maxY), 0.5 * 852 + 1.75 * 560 / 8.6, accuracy: 1e-9)
     }
 
     func testTableIsSkippedBehindTheClosedGate() {
