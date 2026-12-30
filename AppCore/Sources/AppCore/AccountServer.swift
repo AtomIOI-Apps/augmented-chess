@@ -152,7 +152,26 @@ actor LocalAccountServer: AccountServer {
     /// Runs once, just before the next `put` looks at the revision: another phone being faster.
     private var beforePut: (@Sendable (LocalAccountServer) async -> Void)?
 
-    init() {}
+    private let signInTakes: Duration
+
+    init(copy: AccountCopy? = nil, failure: AccountError? = nil, signInTakes: Duration = .zero) {
+        self.copy = copy
+        self.failure = failure
+        self.signInTakes = signInTakes
+    }
+
+    /// `-uiTestAccountReturning`: the player has an account already. `-uiTestAccountOffline`: no answer.
+    /// `-uiTestAccountSlow`: signing in takes a few seconds.
+    static func forUITests(_ arguments: [String]) -> LocalAccountServer {
+        var copy: AccountCopy?
+        if arguments.contains("-uiTestAccountReturning") {
+            let document = AccountDocument(profile: DemoData.profile(), matches: DemoData.matches(now: DemoData.defaultNow),
+                                           profileChangedAt: DemoData.defaultNow)
+            copy = (try? AppStore.encoder.encode(document)).map { AccountCopy(revision: 1, document: $0) }
+        }
+        return LocalAccountServer(copy: copy, failure: arguments.contains("-uiTestAccountOffline") ? .offline : nil,
+                                  signInTakes: arguments.contains("-uiTestAccountSlow") ? .seconds(4) : .zero)
+    }
 
     func fail(with failure: AccountError?) { self.failure = failure }
     func setBeforePut(_ action: @escaping @Sendable (LocalAccountServer) async -> Void) { beforePut = action }
@@ -165,6 +184,7 @@ actor LocalAccountServer: AccountServer {
     }
 
     func signInWithApple(identityToken: String, nonce: String) async throws(AccountError) -> AccountLogin {
+        try? await Task.sleep(for: signInTakes)
         if let failure { throw failure }
         let token = UUID().uuidString
         tokens.insert(token)

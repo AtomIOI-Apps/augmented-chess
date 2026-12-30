@@ -19,6 +19,8 @@ enum Route: Hashable {
 }
 
 struct RootView: View {
+    /// The Play button is pressed for the player as soon as the hub is there.
+    var playsAtOnce = false
     @State private var tab: AppTab = AppTab.launchTab
     @State private var menuOpen = false
     @Environment(\.hapticsOn) private var hapticsOn
@@ -26,7 +28,7 @@ struct RootView: View {
 
     var body: some View {
         TabView(selection: $tab) {
-            Tab(value: AppTab.play) { screen { PlayHomeView() } }
+            Tab(value: AppTab.play) { screen { PlayHomeView(playsAtOnce: playsAtOnce) } }
             Tab(value: AppTab.augments) { screen { AugmentsView() } }
             Tab(value: AppTab.history) { screen { HistoryView(tab: $tab) } }
             Tab(value: AppTab.profile) { screen { ProfileView() } }

@@ -87,6 +87,9 @@ public final class AppStore {
         return s
     }
 
+    /// Nobody has played or chosen anything here yet: the sign-up screen comes first.
+    public var awaitsFirstPlayer: Bool { !profile.onboarded && matches.isEmpty }
+
     public var stats: CareerStats { CareerStats(records: matches, profile: profile, now: now()) }
 
     public func update(_ body: (inout PlayerProfile) -> Void) {

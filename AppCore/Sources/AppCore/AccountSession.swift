@@ -13,11 +13,22 @@ public final class AccountSession {
         case failed(AccountError)
     }
 
+    /// What the account held when this phone joined it.
+    public enum Found: Equatable, Sendable {
+        /// Nothing: this phone filled it.
+        case newAccount
+        /// The player's data, which is on this phone now.
+        case existing
+    }
+
     public private(set) var isSignedIn: Bool
     public private(set) var isSigningIn = false
     public private(set) var sync: Sync = .idle
     /// Why the last try to sign in failed, or why the player is signed out.
     public private(set) var problem: AccountError?
+
+    /// Nil until the account and this phone agree for the first time after signing in.
+    public private(set) var found: Found?
 
     @ObservationIgnored private let store: AppStore
     @ObservationIgnored private let server: any AccountServer
@@ -43,7 +54,7 @@ public final class AccountSession {
     /// server inside the app; no other test or sample launch may touch the player's account.
     public static func make(enabled: Bool, arguments: [String], address: String?, store: AppStore) -> AccountSession? {
         if arguments.contains("-uiTestAccount") {
-            return AccountSession(store: store, server: LocalAccountServer(), logins: MemoryLoginStore())
+            return AccountSession(store: store, server: LocalAccountServer.forUITests(arguments), logins: MemoryLoginStore())
         }
         #if canImport(Security)
         guard enabled, !arguments.contains("-demo"), !arguments.contains(where: { $0.hasPrefix("-uiTest") }),
@@ -61,6 +72,7 @@ public final class AccountSession {
         guard !isSignedIn, !isSigningIn else { return }
         isSigningIn = true
         problem = nil
+        found = nil
         defer { isSigningIn = false }
         do {
             let login = try await server.signInWithApple(identityToken: identityToken, nonce: nonce)
@@ -124,6 +136,7 @@ public final class AccountSession {
         logins.login = nil
         login = nil
         isSignedIn = false
+        found = nil
         sync = .idle
     }
 
@@ -185,6 +198,7 @@ public final class AccountSession {
     }
 
     private func syncDocument(_ login: AccountLogin) async throws(AccountError) {
+        var first: Found?
         for _ in 0..<5 {
             let copy = try await server.data(login.token)
             // Signed out in the meantime: nothing may come back onto the phone.
@@ -196,13 +210,21 @@ public final class AccountSession {
                 merged = .merge(phone: merged, account: read, joining: store.syncedAccount != login.accountID)
                 account = read
             }
+            if first == nil, store.syncedAccount != login.accountID { first = copy == nil ? .newAccount : .existing }
             if merged != store.accountDocument || store.syncedAccount != login.accountID {
                 store.adopt(merged, account: login.accountID)
             }
-            if merged == account { return }
+            if merged == account {
+                if let first { found = first }
+                return
+            }
             guard let data = try? AppStore.encoder.encode(merged) else { throw .busy }
-            if try await server.put(login.token, document: data, base: copy?.revision ?? 0) { return }
+            let written = try await server.put(login.token, document: data, base: copy?.revision ?? 0)
             guard self.login == login else { return }
+            if written {
+                if let first { found = first }
+                return
+            }
         }
         throw .busy
     }

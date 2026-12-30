@@ -5,6 +5,8 @@ import ChessCore
 /// Play tab hub: pick a mode once, then one tap on Play starts a match with the remembered setup.
 /// The chess garden fills the screen; the controls stand in its bottom third.
 struct PlayHomeView: View {
+    /// Coming from the sign-up screen, straight into the first match.
+    var playsAtOnce = false
     @Environment(AppStore.self) private var store
     @Environment(SavedMatchStore.self) private var savedMatches
     @State private var editing: GameMode?
@@ -301,6 +303,15 @@ struct PlayHomeView: View {
     private func reopenAtLaunch() {
         guard !launched else { return }
         launched = true
+        if playsAtOnce {
+            store.setMode(.casual)
+            Task { @MainActor in
+                // The sign-up screen fades first.
+                try? await Task.sleep(for: .milliseconds(450))
+                play()
+            }
+            return
+        }
         if let seat = online?.savedMatch { return rejoin(seat) }
         guard let match = savedMatches.matchToReopen() else { return }
         withoutAnimation { departed = true }

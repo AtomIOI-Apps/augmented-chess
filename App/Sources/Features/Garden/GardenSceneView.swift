@@ -68,6 +68,36 @@ struct GardenStill: View, Equatable {
     }
 }
 
+/// The garden at the gate, with the first arch between two heights on the screen (points from the top).
+/// Changes of the three numbers can be animated.
+struct GardenArchView: View, Animatable {
+    var top: Double
+    var foot: Double
+    /// 0 (closed) to 1.
+    var gate: Double
+
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var clock = GardenClock()
+
+    var animatableData: AnimatablePair<AnimatablePair<Double, Double>, Double> {
+        get { AnimatablePair(AnimatablePair(top, foot), gate) }
+        set { (top, foot, gate) = (newValue.first.first, newValue.first.second, newValue.second) }
+    }
+
+    var body: some View {
+        TimelineView(.animation(minimumInterval: 1.0 / 30, paused: reduceMotion)) { timeline in
+            let idle: TimeInterval = reduceMotion ? 0 : clock.time(at: timeline.date)
+            let (top, foot, gate) = (top, foot, gate)
+            Canvas(opaque: true) { context, size in
+                let camera = GardenCamera.framingArch(top: top, foot: foot, gate: gate, idle: idle, size: size)
+                GardenPainter(size: size, idle: idle, camera: camera).paint(context)
+            }
+        }
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+    }
+}
+
 /// Seconds of animation shown so far; time spent paused does not count.
 @MainActor
 final class GardenClock {
@@ -126,6 +156,15 @@ private struct GardenPainter {
         self.idle = idle
         self.forMatch = forMatch
         camera = GardenFlight.camera(at: flight, idle: idle, size: size, framing: framing)
+    }
+
+    /// At rest, seen from a place of its own.
+    init(size: CGSize, idle: TimeInterval, camera: GardenCamera) {
+        self.size = size
+        flight = nil
+        self.idle = idle
+        forMatch = false
+        self.camera = camera
     }
 
     private var width: Double { Double(size.width) }

@@ -145,6 +145,8 @@ struct AccountCard: View {
 
 /// Apple's own button. With `-uiTestAccount` a plain one that signs in at once: tests cannot use Apple's sheet.
 struct AppleSignInButton: View {
+    var label: SignInWithAppleButton.Label = .signIn
+    var height: CGFloat = 50
     @Environment(AccountSession.self) private var account
     @State private var nonce = ""
 
@@ -152,13 +154,14 @@ struct AppleSignInButton: View {
         Group {
             if ProcessInfo.processInfo.arguments.contains("-uiTestAccount") {
                 Button("Sign in with Apple") {
-                    Task { await account.signIn(identityToken: "ui-test", nonce: "ui-test", name: nil) }
+                    let name = ProcessInfo.processInfo.arguments.contains("-uiTestSignUp") ? "Alex" : nil
+                    Task { await account.signIn(identityToken: "ui-test", nonce: "ui-test", name: name) }
                 }
-                .buttonStyle(.primary)
+                .buttonStyle(.primary(height: height))
             } else {
-                SignInWithAppleButton(.signIn, onRequest: ask, onCompletion: answer)
+                SignInWithAppleButton(label, onRequest: ask, onCompletion: answer)
                     .signInWithAppleButtonStyle(.black)
-                    .frame(height: 50)
+                    .frame(height: height)
                     .clipShape(Capsule())
             }
         }
