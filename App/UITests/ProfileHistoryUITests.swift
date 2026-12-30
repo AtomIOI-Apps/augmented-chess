@@ -44,7 +44,8 @@ final class ProfileHistoryUITests: XCTestCase {
         shot("140-profile")
 
         func erase() {
-            field.tap()
+            // At the right end, so that the caret stands behind the whole name.
+            field.coordinate(withNormalizedOffset: CGVector(dx: 0.97, dy: 0.5)).tap()
             field.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 24))
         }
         field.tap()
