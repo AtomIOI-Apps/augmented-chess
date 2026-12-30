@@ -3,40 +3,49 @@ import RealityKit
 import SwiftUI
 import UIKit
 
-/// Pawnie, the mascot, on a clear background. Stands and blinks, or waves first and then stands.
+/// Pawnie, the mascot, on a clear background. Stands and blinks; once `waves` turns true, waves and stands again.
+/// Always drawn at `size`: whoever shows it scales it, and keeps one view, since a new 3D view starts slowly.
 struct PawnieView: View {
     let waves: Bool
 
+    /// Room for the raised hand and the tip of the crown.
+    static let size = CGSize(width: 224, height: 280)
+    private static let shownHeight: Float = 1.1
+
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var figure: Entity?
     @State private var isShown = false
 
-    /// Room for the raised hand and the tip of the crown.
-    private static let aspect: CGFloat = 0.8
-    private static let shownHeight: Float = 1.1
+    private struct Cue: Equatable {
+        let isReady: Bool, waves: Bool, still: Bool
+    }
 
     var body: some View {
         RealityView { content in
             content.camera = .virtual
             guard let pawnie = await Pawnie.load() else { return }
             content.add(Self.stage())
-            let figure = pawnie.figure.clone(recursive: true)
-            content.add(figure)
+            content.add(pawnie.figure)
+            figure = pawnie.figure
+        } placeholder: {
+            Color.clear
+        }
+        .frame(width: Self.size.width, height: Self.size.height)
+        .background(alignment: .bottom) {
+            Ellipse().fill(Color(hex: 0x283824, opacity: 0.42)).frame(width: 164, height: 30).blur(radius: 6)
+                .offset(y: 5)
+        }
+        .opacity(isShown ? 1 : 0)
+        .animation(Motion.fade, value: isShown)
+        .task(id: Cue(isReady: figure != nil, waves: waves, still: reduceMotion)) {
+            guard let figure, let pawnie = await Pawnie.load() else { return }
             if reduceMotion {
                 // The first frame of the idle clip; without a clip every eyelid and mouth would show.
                 figure.playAnimation(pawnie.idle).speed = 0
             } else {
-                figure.playAnimation(waves ? pawnie.waveThenIdle : pawnie.idle)
+                figure.playAnimation(waves ? pawnie.waveThenIdle : pawnie.idle, transitionDuration: isShown ? 0.25 : 0)
             }
             isShown = true
-        } placeholder: {
-            Color.clear
-        }
-        .aspectRatio(Self.aspect, contentMode: .fit)
-        .opacity(isShown ? 1 : 0)
-        .animation(Motion.fade, value: isShown)
-        .background(alignment: .bottom) {
-            Ellipse().fill(Color(hex: 0x283824, opacity: 0.28)).frame(height: 22).blur(radius: 5)
-                .scaleEffect(x: 0.62)
         }
         .allowsHitTesting(false)
         .accessibilityHidden(true)

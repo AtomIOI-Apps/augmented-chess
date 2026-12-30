@@ -14,6 +14,8 @@ struct SignUpView: View {
     /// Where the title ends and the buttons begin; the arch stands between them.
     @State private var titleFoot: CGFloat?
     @State private var buttonsTop: CGFloat?
+    /// The place the layout leaves for Pawnie, who is one view behind both screens.
+    @State private var pawniePlace: CGRect?
 
     private enum Step: Equatable {
         case create, guest
@@ -42,6 +44,7 @@ struct SignUpView: View {
             }
             .frame(width: g.size.width, height: g.size.height)
         }
+        .background { pawnie }
         .background { ground }
         .animation(reduceMotion ? Motion.fade : Motion.hero, value: step)
         .onChange(of: step) { _, _ in AccessibilityNotification.ScreenChanged().post() }
@@ -91,6 +94,29 @@ struct SignUpView: View {
         .accessibilityHidden(true)
     }
 
+    // MARK: Pawnie
+
+    private func pawnieSlot(creating: Bool) -> some View {
+        Color.clear
+            .aspectRatio(PawnieView.size.width / PawnieView.size.height, contentMode: .fit)
+            .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { place in
+                // The screen that is leaving no longer counts.
+                if creating == (step == .create) { pawniePlace = place }
+            }
+    }
+
+    private var pawnie: some View {
+        GeometryReader { _ in
+            if let place = pawniePlace {
+                PawnieView(waves: step != .create)
+                    .scaleEffect(place.height / PawnieView.size.height)
+                    .position(x: place.midX, y: place.midY)
+                    .animation(reduceMotion ? nil : Motion.hero, value: place)
+            }
+        }
+        .ignoresSafeArea()
+    }
+
     /// The share of the arch that is stone and roses above its opening.
     private static let archVault: CGFloat = 0.2
 
@@ -120,7 +146,7 @@ struct SignUpView: View {
             .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).maxY } action: { titleFoot = $0 }
 
             headroom(8 + Self.archVault * ((buttonsTop ?? 0) - (titleFoot ?? 0)))
-            PawnieView(waves: false)
+            pawnieSlot(creating: true)
                 .frame(maxHeight: 240)
                 .frame(minHeight: 72, idealHeight: 72, maxHeight: .infinity, alignment: .bottom)
                 .padding(.bottom, short || problem != nil ? 14 : 62)
@@ -209,7 +235,7 @@ struct SignUpView: View {
                 .frame(height: crest, alignment: .top)
                 .accessibilityHidden(true)
             headroom(opening - top - crest)
-            PawnieView(waves: true)
+            pawnieSlot(creating: false)
                 .frame(maxHeight: 280)
                 .frame(minHeight: 72, idealHeight: 72, maxHeight: .infinity, alignment: .bottom)
                 // It stands behind the card.
