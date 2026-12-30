@@ -10,6 +10,9 @@ struct MatchView: View {
     var flight: GardenFlightPlan? = nil
     /// A match to go on with, as it was left.
     var saved: SavedMatch? = nil
+    /// The system rebuilt this screen while the app went on running: the match that was on it.
+    @State private var stillOpen: SavedMatch?
+    private var resumed: SavedMatch? { stillOpen ?? saved }
     var onExit: (() -> Void)? = nil
     /// An online match: the session owns the controller.
     var online: OnlineMatch? = nil
@@ -86,12 +89,12 @@ struct MatchView: View {
 
     /// The trip that is opening this match, `nil` once it is over or when there is none.
     private var trip: GardenFlightPlan? {
-        guard let flight, flight.arrival != .instant, !arrivalOver else { return nil }
+        guard let flight, flight.arrival != .instant, !arrivalOver, stillOpen == nil else { return nil }
         return skippedAt.map { flight.skipping(at: $0) } ?? flight
     }
 
     /// A saved match comes back without ceremony: no card, no sound, no deal-in. Its rematch has them.
-    private var restoring: Bool { saved != nil && !arrivalOver }
+    private var restoring: Bool { resumed != nil && !arrivalOver }
 
     private var showsCard: Bool { landed || trip?.arrival != .flight }
     private var boardAllowed: Bool { boardMounted || trip == nil }
@@ -220,8 +223,9 @@ struct MatchView: View {
         .onAppear {
             FlowTiming.markAppear()
             if controller == nil {
+                if online == nil { stillOpen = savedMatches?.matchStillOpen() }
                 controller = online?.controller ?? FlowTiming.measure(.matchInit) {
-                    saved?.makeController(settings: store.profile.settings)
+                    resumed?.makeController(settings: store.profile.settings)
                         ?? MatchController(setup: setup, settings: store.profile.settings)
                 }
             }
@@ -541,7 +545,7 @@ struct MatchView: View {
                 }
                 MatchResultView(
                     controller: controller,
-                    returns: restoring && saved?.isFinished == true,
+                    returns: restoring && resumed?.isFinished == true,
                     playAgainTitle: QuickStart.nextTitle(for: controller.setup.mode),
                     rematch: online.map {
                         OnlineRematchState.of($0.session.rematch, friendName: controller.setup.opponentName,
@@ -1028,7 +1032,7 @@ struct MatchView: View {
     private func handleMatchFinished(_ finished: Bool) {
         finishTask?.cancel()
         finishTask = nil
-        if finished, let controller, let saved, saved.isFinished, restoring { return reopenEnd(of: controller, saved) }
+        if finished, let controller, let resumed, resumed.isFinished, restoring { return reopenEnd(of: controller, resumed) }
         guard finished, !leaving, let controller, let sequence = finishSequence(controller) else { return }
         if online == nil, let savedMatches {
             savedMatches.finish(controller)

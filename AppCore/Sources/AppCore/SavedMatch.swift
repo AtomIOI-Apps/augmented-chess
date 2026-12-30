@@ -284,10 +284,27 @@ public final class SavedMatchStore {
 
     /// The match to put back on the screen as the app starts, unless the last tries never got it running.
     /// A finished one comes back too: the player had not left its result yet.
+    /// The system can also take the screens of an app that goes on running: then it is the open match.
     public func matchToReopen() -> SavedMatch? {
+        if let open = matchStillOpen() { return open }
         guard case .ready(let match) = content, match.isOpen, match.launchAttempts < 2 else { return nil }
         // Without the count on disk a crash would repeat for ever.
         return matchToContinue(mustCount: true)
+    }
+
+    /// The match whose screen should be there, as it was last written. A match screen that is built anew
+    /// goes on with it instead of starting another one.
+    public func matchStillOpen() -> SavedMatch? {
+        guard case .ready(let match) = content, match.isOpen, match.id == onScreen else { return nil }
+        return match
+    }
+
+    /// The hub is there and no match over it: an open one that could not come back waits on Play.
+    public func releaseScreen() {
+        guard onScreen != nil else { return }
+        onScreen = nil
+        settle()
+        refreshStatus()
     }
 
     /// The waiting match, about to be put on the screen. The try is counted before the board is built.

@@ -85,6 +85,63 @@ final class FinishedMatchUITests: ReviewUITestCase {
         XCTAssertFalse(element("resultTitle").exists)
     }
 
+    /// As on a player's phone: the history is a real file, and the app is closed again and again.
+    func testClosedManyTimesWithARealHistory() {
+        launch(["-uiTestSavedMatch", "-uiTestSavedMatchReset", "-uiTestSavedMatchRanked"])
+        tap("continueMatch")
+        resignLocalMatch(app)
+        assertResult("after resigning")
+        for time in 1...4 {
+            leaveAndReturn()
+            app.terminate()
+            launch(["-uiTestSavedMatch"])
+            assertResult("closed \(time) times")
+        }
+        tap("resultHome")
+        XCTAssertTrue(waitUntil(timeout: 10) { self.app.buttons["playButton"].firstMatch.isHittable }, "the hub")
+    }
+
+    /// The system may throw the screens away while the app goes on running in the background.
+    private func rebuilt(_ what: String) {
+        launch(["-demo", "-uiTestSavedMatch", "-uiTestSavedMatchReset", "-uiTestRebuild", what])
+        tap("seg-Casual")
+        Thread.sleep(forTimeInterval: 2)
+        tap("playButton")
+        pickCard(0, app)
+        let position = app.staticTexts["uiTestPosition"].firstMatch
+        XCTAssertTrue(waitUntil(timeout: 25) { position.exists && !self.element("draftOverlay").exists }, "the match runs")
+        Thread.sleep(forTimeInterval: 2)
+        leaveAndReturn()
+        XCTAssertTrue(waitUntil(timeout: 25) { self.app.buttons["matchMenu"].firstMatch.isHittable }, "the running match is back")
+        XCTAssertFalse(element("draftOverlay").exists, "not a new match")
+
+        resignLocalMatch(app)
+        assertResult("after resigning")
+        leaveAndReturn()
+        assertResult("the result is back")
+        shot("166-rebuilt-\(what)-result")
+        tap("resultReview")
+        let step = element("reviewStep")
+        XCTAssertTrue(waitUntil(timeout: 10) { step.exists }, "review opens")
+        tap("reviewFirst")
+        XCTAssertTrue(waitForLabel(step) { $0 == "Start position" })
+        leaveAndReturn()
+        XCTAssertTrue(waitForLabel(step, timeout: 20) { $0 == "Start position" }, "the review is back")
+        shot("167-rebuilt-\(what)-review")
+        tap("reviewClose")
+        assertResult("closing the review")
+
+        // The next match on this screen is not mistaken for the first one.
+        tap("playAgain")
+        XCTAssertTrue(waitUntil(timeout: 25) { self.app.buttons["draftCard-0"].firstMatch.exists }, "the next match")
+        leaveAndReturn()
+        XCTAssertTrue(waitUntil(timeout: 25) { self.app.buttons["draftCard-0"].firstMatch.exists }, "still the next match")
+        XCTAssertFalse(element("resultTitle").exists)
+    }
+
+    func testBackWhenAllScreensAreRebuilt() { rebuilt("everything") }
+    func testBackWhenTheMatchScreenIsRebuilt() { rebuilt("match") }
+
     /// Ra1-a8 is the sixth check and mate.
     func testSixthCheckThatIsMate() {
         launch(["-demo", "-uiTestMatch", "-uiTestCards", "sixthmate"])

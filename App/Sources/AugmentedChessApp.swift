@@ -16,6 +16,8 @@ struct AugmentedChessApp: App {
     /// The first launch of a new player, until an account or playing without one is chosen.
     @State private var showsSignUp: Bool
     @State private var playsAtOnce = false
+    /// UI tests only: `-uiTestRebuild everything`.
+    @State private var screensGone = false
     @Environment(\.scenePhase) private var scenePhase
 
     init() {
@@ -86,8 +88,8 @@ struct AugmentedChessApp: App {
                 if showsSignUp {
                     SignUpView(onDone: finishSignUp)
                         .zIndex(1)
-                } else {
-                    RootView(playsAtOnce: playsAtOnce)
+                } else if !screensGone {
+                    RootView(playsAtOnce: $playsAtOnce)
                         // At once, under the sign-up screen that fades away.
                         .transition(.identity)
                 }
@@ -109,6 +111,7 @@ struct AugmentedChessApp: App {
                     if phase == .background || phase == .active { account?.syncInBackground() }
                     if phase == .background { online?.session.enteredBackground() }
                     if phase == .active { online?.session.enteredForeground() }
+                    if UITestRebuild.everything, phase != .inactive { screensGone = phase == .background }
                 }
                 .environment(\.hapticsOn, store.profile.settings.haptics)
                 .environment(\.sound, sound)

@@ -390,6 +390,40 @@ final class SavedMatchTests: XCTestCase {
         }
     }
 
+    /// The system took the screens, but the app went on running: the same store is asked again.
+    func testTheOpenMatchIsBackWhenOnlyTheScreensWent() throws {
+        let phone = try Phone()
+        defer { phone.remove() }
+        let (history, saved) = phone.launch()
+        XCTAssertNil(saved.matchStillOpen())
+        let c = vsBot(rules: 3)
+        saved.open(c)
+        tapMove(c, "e2", "e4")
+        XCTAssertEqual(saved.matchToReopen()?.state, c.state, "in the middle of the match")
+        c.resign()
+        saved.finish(c)
+        saved.noteReview(step: 1, of: c)
+        c.setPaused(true)
+        for _ in 0..<4 {
+            let match = try XCTUnwrap(saved.matchToReopen())
+            XCTAssertTrue(match.isFinished)
+            XCTAssertEqual(match.id, c.setup.id)
+            XCTAssertEqual(match.reviewStep, 1)
+            let again = match.makeController(settings: settings())
+            saved.finish(again)
+            XCTAssertEqual(again.recordedMatch, history.matches.first)
+        }
+        XCTAssertEqual(history.matches.count, 1)
+
+        // Play again on the same screen, whose entry still has the first match's setup.
+        let next = vsBot(rules: 3)
+        saved.open(next)
+        XCTAssertEqual(saved.matchStillOpen()?.id, next.setup.id)
+        saved.releaseScreen()
+        guard case .waiting = saved.status else { return XCTFail("it waits on Play") }
+        XCTAssertNil(saved.matchStillOpen())
+    }
+
     func testTheReviewIsBackAtItsStep() throws {
         let phone = try Phone()
         defer { phone.remove() }

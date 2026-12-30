@@ -6,7 +6,7 @@ import ChessCore
 /// The chess garden fills the screen; the controls stand in its bottom third.
 struct PlayHomeView: View {
     /// Coming from the sign-up screen, straight into the first match.
-    var playsAtOnce = false
+    @Binding var playsAtOnce: Bool
     @Environment(AppStore.self) private var store
     @Environment(SavedMatchStore.self) private var savedMatches
     @State private var editing: GameMode?
@@ -303,7 +303,11 @@ struct PlayHomeView: View {
     private func reopenAtLaunch() {
         guard !launched else { return }
         launched = true
+        // First: the screens are new, but the app went on running with this match.
+        if let match = savedMatches.matchStillOpen() { return reopen(match) }
+        savedMatches.releaseScreen()
         if playsAtOnce {
+            playsAtOnce = false
             store.setMode(.casual)
             Task { @MainActor in
                 // The sign-up screen fades first.
@@ -313,7 +317,10 @@ struct PlayHomeView: View {
             return
         }
         if let seat = online?.savedMatch { return rejoin(seat) }
-        guard let match = savedMatches.matchToReopen() else { return }
+        if let match = savedMatches.matchToReopen() { reopen(match) }
+    }
+
+    private func reopen(_ match: SavedMatch) {
         withoutAnimation { departed = true }
         open(match, fadesIn: false)
     }
