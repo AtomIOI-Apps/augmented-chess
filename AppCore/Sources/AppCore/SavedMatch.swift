@@ -289,9 +289,7 @@ public final class SavedMatchStore {
 
     /// The match to put back on the screen as the app starts, unless the last tries never got it running.
     /// A finished one comes back too: the player had not left its result yet.
-    /// The system can also take the screens of an app that goes on running: then it is the open match.
     public func matchToReopen() -> SavedMatch? {
-        if let open = matchStillOpen() { return open }
         guard case .ready(let match) = content, match.isOpen, match.launchAttempts < 2 else { return nil }
         // Without the count on disk a crash would repeat for ever.
         return matchToContinue(mustCount: true)

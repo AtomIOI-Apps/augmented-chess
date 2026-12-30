@@ -306,8 +306,11 @@ struct PlayHomeView: View {
         guard !launched else { return }
         launched = true
         // First: the screens are new, but the app went on running with this match.
-        if let match = savedMatches.matchStillOpen() { return reopen(match) }
-        savedMatches.releaseScreen()
+        // Not under the match of a UI test: that one is on the screen, over this hub.
+        if !ProcessInfo.processInfo.arguments.contains("-uiTestMatch") {
+            if let match = savedMatches.matchStillOpen() { return reopen(match) }
+            savedMatches.releaseScreen()
+        }
         if playsAtOnce {
             playsAtOnce = false
             store.setMode(.casual)
