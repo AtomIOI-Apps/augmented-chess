@@ -48,7 +48,10 @@ struct SignUpView: View {
         .onChange(of: account?.problem) { _, problem in
             if let problem { AccessibilityNotification.Announcement(problem.signUpTitle).post() }
         }
-        .task { await BoardScene.preloadTemplates() }
+        .task {
+            _ = await Pawnie.load()
+            await BoardScene.preloadTemplates()
+        }
     }
 
     /// Scrolls only when large text leaves no other way.
@@ -117,7 +120,7 @@ struct SignUpView: View {
             .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).maxY } action: { titleFoot = $0 }
 
             headroom(8 + Self.archVault * ((buttonsTop ?? 0) - (titleFoot ?? 0)))
-            MascotStage()
+            PawnieView(waves: false)
                 .frame(maxHeight: 240)
                 .frame(minHeight: 72, idealHeight: 72, maxHeight: .infinity, alignment: .bottom)
                 .padding(.bottom, short || problem != nil ? 14 : 62)
@@ -206,7 +209,7 @@ struct SignUpView: View {
                 .frame(height: crest, alignment: .top)
                 .accessibilityHidden(true)
             headroom(opening - top - crest)
-            MascotStage()
+            PawnieView(waves: true)
                 .frame(maxHeight: 280)
                 .frame(minHeight: 72, idealHeight: 72, maxHeight: .infinity, alignment: .bottom)
                 // It stands behind the card.
@@ -273,19 +276,6 @@ struct SignUpView: View {
             if case .failed(let problem) = account?.sync { text = problem.message }
             return ("Signed in with Apple", "Welcome\(name)", text)
         }
-    }
-}
-
-/// Where the 3D mascot will stand. Until its model is here, the garden's own knight keeps the place.
-private struct MascotStage: View {
-    var body: some View {
-        Image("garden-knight")
-            .resizable()
-            .scaledToFit()
-            .background(alignment: .bottom) {
-                Ellipse().fill(Color(hex: 0x283824, opacity: 0.28)).frame(height: 22).blur(radius: 5).offset(y: 8)
-            }
-            .accessibilityHidden(true)
     }
 }
 
