@@ -515,11 +515,6 @@ struct CasualModeCard: View {
                         .foregroundStyle(Palette.ink2)
                 }
                 StrengthPips(filled: bot.strength)
-                Text(bot.persona)
-                    .font(.footnote)
-                    .foregroundStyle(Palette.ink2)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.8)
                 Text(summary)
                     .font(.footnote).monospacedDigit()
                     .foregroundStyle(Palette.ink2)

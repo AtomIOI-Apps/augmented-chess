@@ -36,7 +36,7 @@ struct AugmentsView: View {
                         }
                         searchFocused = searching
                     }
-                    .padding(.top, 18)
+                    .padding(.top, 12)
                     .accessibilityLabel(searching ? "Close search" : "Search")
                 }
                 .padding(.horizontal, 18)

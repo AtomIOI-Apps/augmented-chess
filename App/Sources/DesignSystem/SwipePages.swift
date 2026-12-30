@@ -24,7 +24,9 @@ final class SwipeModel<Option: Hashable> {
 
     /// Set by the views.
     @ObservationIgnored var width: CGFloat = 1
+    /// Both on the whole screen.
     @ObservationIgnored var pagesTop: CGFloat = 0
+    @ObservationIgnored var listTop: CGFloat = 0
     @ObservationIgnored var reduceMotion = false
     @ObservationIgnored var scrollToPages: () -> Void = {}
     /// Counts the slides, so that the end of an interrupted one is ignored.
@@ -59,7 +61,7 @@ final class SwipeModel<Option: Hashable> {
             withAnimation(Motion.fade) { selection = option }
             return
         }
-        drop = max(0, -pagesTop)
+        drop = hiddenPart
         slide += 1
         let slide = slide
         withAnimation(Motion.settle) {
@@ -76,7 +78,7 @@ final class SwipeModel<Option: Hashable> {
         let next = index(selection) + side
         if options.indices.contains(next) {
             if incoming != options[next] {
-                drop = max(0, -pagesTop)
+                drop = hiddenPart
                 incoming = options[next]
             }
             progress = min(1, max(-1, -x / max(1, width)))
@@ -125,10 +127,15 @@ final class SwipeModel<Option: Hashable> {
         }
     }
 
+    /// How much of the page is scrolled off the screen.
+    private var hiddenPart: CGFloat { max(0, listTop + swipePagesGap - pagesTop) }
+
     private func index(_ option: Option) -> Int { options.firstIndex(of: option) ?? 0 }
 }
 
 private let swipePagesID = "swipePages"
+/// Between the top of the list and a page that starts there: the list fades out under the status bar.
+private let swipePagesGap: CGFloat = 14
 
 /// The page of the selected option and, during a change, the one that comes in beside it.
 struct SwipePages<Option: Hashable, Page: View>: View {
@@ -155,8 +162,15 @@ struct SwipePages<Option: Hashable, Page: View>: View {
         .frame(minHeight: model.fillsScreen ? screen : 0, alignment: .top)
         // A swipe that starts on a card must not open it.
         .allowsHitTesting(!model.isMoving)
-        .id(swipePagesID)
-        .onGeometryChange(for: CGFloat.self) { $0.frame(in: .scrollView(axis: .vertical)).minY } action: { model.pagesTop = $0 }
+        .overlay(alignment: .top) {
+            Color.clear
+                .frame(height: 1)
+                .alignmentGuide(.top) { $0[.top] + swipePagesGap }
+                .id(swipePagesID)
+                .accessibilityHidden(true)
+                .allowsHitTesting(false)
+        }
+        .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).minY } action: { model.pagesTop = $0 }
         .onGeometryChange(for: CGFloat.self) { $0.bounds(of: .scrollView(axis: .vertical))?.height ?? 0 } action: { screen = $0 }
     }
 }
@@ -172,6 +186,7 @@ private struct SwipesModifier<Option: Hashable>: ViewModifier {
                                      onEnd: { model.endDrag($0, velocity: $1) },
                                      onCancel: { model.cancelDrag() }))
                 .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { model.width = $0 }
+                .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).minY } action: { model.listTop = $0 }
                 .onAppear { model.scrollToPages = { proxy.scrollTo(swipePagesID, anchor: .top) } }
                 .onChange(of: reduceMotion, initial: true) { _, reduce in model.reduceMotion = reduce }
         }
