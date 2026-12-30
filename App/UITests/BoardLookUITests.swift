@@ -17,6 +17,8 @@ final class BoardLookUITests: XCTestCase {
         wait("the board is ready", 25) { self.label("uiTestBoardReady") == "ready" }
         pause(0.5)
         XCTAssertEqual(look, .rest)
+        // The garden around the board is built after the start; before that the board stays put.
+        pause(3)
     }
 
     private func element(_ id: String) -> XCUIElement { app.descendants(matching: .any)[id].firstMatch }
@@ -33,8 +35,8 @@ final class BoardLookUITests: XCTestCase {
 
     private var look: BoardLook {
         let parts = label("uiTestLook").split(separator: " ").compactMap { Double($0) }
-        guard parts.count == 3 else { return BoardLook(zoom: -1) }
-        return BoardLook(x: parts[0], z: parts[1], zoom: parts[2])
+        guard parts.count == 5 else { return BoardLook(zoom: -1) }
+        return BoardLook(x: parts[0], z: parts[1], zoom: parts[2], turn: parts[3], lean: parts[4])
     }
 
     /// The report comes four times a second.
@@ -73,67 +75,81 @@ final class BoardLookUITests: XCTestCase {
 
     // MARK: Tests
 
-    func testPinchPanTapAndHome() {
+    func testTurnPinchTapAndHome() {
         open("sixfold")
         shot("90-look-rest")
         XCTAssertFalse(app.buttons["boardLookHome"].exists)
-        element("board3D").pinch(withScale: 2, velocity: 2)
-        let near = settledLook()
-        XCTAssertGreaterThan(near.zoom, 1.4)
-        shot("91-look-near")
 
-        // What was under the finger is where the finger went.
+        // The smallest swing there is: the drawn garden gives way to the real one, and nothing else may change.
+        pan(from: (0.5, 0.5), to: (0.53, 0.5))
+        let first = settledLook()
+        XCTAssertLessThan(first.turn, 0)
+        XCTAssertGreaterThan(first.turn, -0.3)
+        shot("91-look-barely")
+
         let before = label("uiTestLastTap")
-        pan(from: (0.5, 0.45), to: (0.35, 0.33))
-        let moved = settledLook()
-        XCTAssertGreaterThan(moved.x, near.x + 0.02)
-        XCTAssertGreaterThan(moved.z, near.z + 0.02)
-        XCTAssertEqual(moved.zoom, near.zoom, accuracy: 0.001)
-        XCTAssertEqual(label("uiTestLastTap"), before, "a pan is no tap")
-        shot("92-look-panned")
+        pan(from: (0.4, 0.55), to: (0.7, 0.35))
+        let turned = settledLook()
+        XCTAssertLessThan(turned.turn, first.turn - 0.4)
+        XCTAssertLessThan(turned.lean, -0.3)
+        XCTAssertEqual(label("uiTestLastTap"), before, "a swing is no tap")
+        shot("92-look-turned")
 
-        // A move, found and played zoomed in.
-        tap("f1", moved)
+        // A move, played from here.
+        tap("f1", turned)
         shot("93-look-selected")
-        pan(from: (0.4, 0.4), to: (0.75, 0.62))
-        let there = settledLook()
-        tap("b5", there)
+        tap("b5", turned)
         wait("the reply has come", 12) { self.label("uiTestPlacement") == "ok" }
         shot("94-look-played")
-        XCTAssertEqual(settledLook(), there, "moves leave the view alone")
+        XCTAssertEqual(settledLook(), turned, "moves leave the view alone")
+
+        element("board3D").pinch(withScale: 1.8, velocity: 2)
+        XCTAssertGreaterThan(settledLook().zoom, 1.3)
+        shot("95-look-near")
 
         app.buttons["boardLookHome"].tap()
         XCTAssertEqual(settledLook(), .rest)
         XCTAssertFalse(app.buttons["boardLookHome"].exists)
-        shot("95-look-home")
+        shot("96-look-home")
     }
 
-    func testPullsAtTheSeatSpringBack() {
+    /// Pictures from all around, close and far, low and from above.
+    func testAllAround() {
         open("sixfold")
-        pan(from: (0.5, 0.45), to: (0.8, 0.6), hold: 0)
-        XCTAssertEqual(settledLook(), .rest)
-        element("board3D").pinch(withScale: 0.5, velocity: -2)
-        XCTAssertEqual(settledLook(), .rest)
-        tap("f1", .rest)
+        for _ in 0..<3 { element("board3D").pinch(withScale: 0.6, velocity: -2) }
+        XCTAssertEqual(settledLook().zoom, 0.6, accuracy: 0.02)
+        shot("100-look-far-above")
+        for _ in 0..<2 { pan(from: (0.5, 0.75), to: (0.5, 0.2)) }
+        for i in 1...5 {
+            let low = settledLook()
+            XCTAssertEqual(low.lean, (28 - 77) * Double.pi / 180, accuracy: 0.02)
+            shot("101-look-far-low-\(i)")
+            pan(from: (0.25, 0.5), to: (0.72, 0.5))
+        }
+        element("board3D").pinch(withScale: 2, velocity: 2)
+        _ = settledLook()
+        shot("102-look-low")
+        element("board3D").pinch(withScale: 2, velocity: 2)
+        _ = settledLook()
+        shot("103-look-low-near")
+        for _ in 0..<2 { pan(from: (0.5, 0.2), to: (0.5, 0.75)) }
+        _ = settledLook()
+        shot("104-look-above-near")
     }
 
     /// The mate is seen from the seat, wherever the player looked before.
     func testMateBringsTheCameraHome() {
         open("sixthmate")
-        element("board3D").pinch(withScale: 1.6, velocity: 1.5)
-        XCTAssertGreaterThan(settledLook().zoom, 1.2)
-        // To the near left corner, then up to the far one.
-        pan(from: (0.3, 0.6), to: (0.8, 0.3))
-        tap("a1", settledLook())
-        pan(from: (0.3, 0.3), to: (0.4, 0.65))
+        pan(from: (0.5, 0.5), to: (0.58, 0.42))
         let there = settledLook()
         XCTAssertFalse(there.isRest)
-        shot("96-look-before-mate")
+        shot("97-look-before-mate")
+        tap("a1", there)
         tap("a8", there)
-        for i in 1...4 { shot("97-look-mate-\(i)") }
+        for i in 1...4 { shot("98-look-mate-\(i)") }
         XCTAssertTrue(element("resultTitle").waitForExistence(timeout: 20), "result")
         XCTAssertEqual(look, .rest)
         pause(1)
-        shot("98-look-result")
+        shot("99-look-result")
     }
 }

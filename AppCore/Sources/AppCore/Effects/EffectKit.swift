@@ -257,10 +257,10 @@ public struct EffectCanvas: Sendable {
     public let eye: SIMD3<Float>
     private let facing: EffectBasis
 
-    public init(eye: SIMD3<Float> = [0, 3.545396, 1.328283], pitch: Float = 1.221730, calm: Bool = false,
+    public init(eye: SIMD3<Float> = [0, 3.545396, 1.328283], pitch: Float = 1.221730, turn: Float = 0, calm: Bool = false,
                 reduceMotion: Bool = false, markers: [SIMD2<Float>] = []) {
         (self.eye, self.calm, self.reduceMotion, self.markers) = (eye, calm, reduceMotion, markers)
-        facing = EffectBasis(rx: -pitch, ry: 0, rz: 0)
+        facing = EffectBasis(rx: -pitch, ry: turn, rz: 0)
     }
 
     // MARK: Drawing

@@ -260,7 +260,8 @@ struct MatchView: View {
         ZStack {
             themeGradient(style: style)
             // The review of this match keeps its own seat; board and table change together.
-            MatchGarden(framing: review == nil ? .match : .fitted, look: look)
+            GardenStill(forMatch: true, framing: review == nil ? .match : .fitted)
+                .equatable()
                 .modifier(TableCloseUp(king: isFlat || reduceMotion || review != nil ? nil : controller?.kingFall,
                                        look: look,
                                        viewer: controller?.viewerColor ?? .white))

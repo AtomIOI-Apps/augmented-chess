@@ -118,6 +118,12 @@ struct ChessBoard3DView: View {
         }
     }
 
+    private struct LookPreparation: Equatable {
+        let theme: BoardTheme
+        let revealed: Bool
+        let wanted: Bool
+    }
+
     private static let reportsPlacement = ProcessInfo.processInfo.arguments.contains("-uiTestCards")
 
     /// UI tests of the new cards read here whether every piece stands where the position says.
@@ -157,6 +163,16 @@ struct ChessBoard3DView: View {
             scene.finishInitialSync(snapshot)
             scene.startEffects(reduceMotion: reduceMotion, veil: veil)
         }
+        .task(id: LookPreparation(theme: snapshot.boardTheme, revealed: revealed, wanted: look != nil)) {
+            guard let look else { return }
+            look.isReady = false
+            guard revealed else { return }
+            // Not while the pieces drop.
+            try? await Task.sleep(for: .milliseconds(700))
+            await scene.loadTemplates()
+            guard !Task.isCancelled else { return }
+            look.isReady = await scene.buildSurround(theme: snapshot.boardTheme)
+        }
         .onChange(of: revealed) { _, value in
             scene.reveal(value)
         }
@@ -185,9 +201,10 @@ struct ChessBoard3DView: View {
                 }
         )
         .gesture(BoardLookGesture(control: look, size: size, framing: framing, reduceMotion: reduceMotion,
-                                  isOn: canLook && look != nil))
+                                  isOn: canLook && look?.isReady == true))
         .onDisappear {
             look?.reset()
+            look?.isReady = false
             scene.cancelTasks()
         }
         .accessibilityIdentifier("board3D")
@@ -421,6 +438,8 @@ final class BoardScene {
     @ObservationIgnored private var viewSize = CGSize(width: 393, height: 852)
     @ObservationIgnored private var framing = GardenSeat.Framing.match
     @ObservationIgnored private var look = BoardLook.rest
+    @ObservationIgnored private var surround: GardenSurround?
+    @ObservationIgnored private var surroundTheme: BoardTheme?
     @ObservationIgnored private var lastViewer: PlayerColor?
     @ObservationIgnored private var lastThemeKey: ThemeKey?
     @ObservationIgnored private var lastSnapshot: BoardSnapshot?
@@ -930,11 +949,10 @@ final class BoardScene {
     /// The player's seat at the garden table, so the board stands on the drawn table, or where the
     /// player has moved the camera from there.
     private var restingCamera: Transform {
-        let seat = GardenSeat(size: viewSize, framing: framing)
         let at = GardenSeat.boardCamera(look, size: viewSize, framing: framing)
         return Transform(
             scale: [1, 1, 1],
-            rotation: simd_quatf(angle: -Float(seat.pitch), axis: [1, 0, 0]),
+            rotation: simd_quatf(angle: Float(at.turn), axis: [0, 1, 0]) * simd_quatf(angle: -Float(at.pitch), axis: [1, 0, 0]),
             translation: [Float(at.x), Float(at.y), Float(at.z)]
         )
     }
@@ -942,8 +960,27 @@ final class BoardScene {
     /// Called for every step of a pan or zoom.
     func look(at value: BoardLook) {
         guard value != look else { return }
+        let turned = value.turn != look.turn || value.lean != look.lean
         look = value
         restCamera()
+        if turned { faceNumbers() }
+        surround?.show(!value.isRest)
+    }
+
+    /// The garden around the board, for when the camera leaves the seat. Built once the board stands still,
+    /// in small steps; until it is there the board cannot be moved.
+    func buildSurround(theme: BoardTheme) async -> Bool {
+        guard surroundTheme != theme else { return surround != nil }
+        surroundTheme = theme
+        surround?.root.removeFromParent()
+        surround = nil
+        guard templates.count == PieceKind.allCases.count,
+              let made = await GardenSurround.make(theme: theme, figures: templates),
+              surroundTheme == theme, !Task.isCancelled else { return false }
+        root.addChild(made.root)
+        surround = made
+        made.show(!look.isRest)
+        return true
     }
 
     /// The seat depends on the shape of the view.
@@ -960,6 +997,10 @@ final class BoardScene {
         framing = value
         camera.camera.fieldOfViewInDegrees = Float(value.fieldOfViewDegrees)
         restCamera()
+        faceNumbers()
+    }
+
+    private func faceNumbers() {
         guard let viewer = lastViewer else { return }
         for badge in badges.values {
             if case .shieldTurns = badge.mark { faceSeat(badge.entity, viewer: viewer) }
@@ -2151,6 +2192,7 @@ final class BoardScene {
                 self.contactShadows[square.index].position.y = y + Layout.contactShadowY
             },
             camera: { [unowned self] in self.restingCamera },
+            shadeGarden: { [unowned self] in self.surround?.shade($0) },
             material: { [unowned self] color in color == .white ? self.whitePieceMaterial : self.blackPieceMaterial },
             paint: { entity, material in Self.applyMaterial(material, to: entity) },
             kind: { [unowned self] id in self.pieceMeta[id]?.kind },

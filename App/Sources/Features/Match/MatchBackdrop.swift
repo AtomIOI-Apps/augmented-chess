@@ -23,16 +23,6 @@ struct FlatGround: View {
     }
 }
 
-/// The drawn garden under a 3D board that can be panned and zoomed.
-struct MatchGarden: View {
-    let framing: GardenSeat.Framing
-    let look: BoardLookControl
-
-    var body: some View {
-        GardenStill(forMatch: true, framing: framing, look: look.look).equatable()
-    }
-}
-
 /// Moves the drawn table with the 3D camera when it closes in on the losing king.
 struct TableCloseUp: ViewModifier {
     let king: KingFall?
