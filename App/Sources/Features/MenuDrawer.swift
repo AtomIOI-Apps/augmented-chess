@@ -4,40 +4,36 @@ import AppCore
 extension EnvironmentValues {
     /// Opens the drawer with every screen of the app.
     @Entry var openMenu: @MainActor () -> Void = {}
+    /// Goes to one of the main screens.
+    @Entry var openTab: @MainActor (AppTab) -> Void = { _ in }
 }
 
-/// The player's crest at the top left of every main screen. It opens the drawer.
+/// At the top right of every main screen, where a right thumb reaches it. It opens the drawer.
 struct MenuButton: View {
-    var size: CGFloat = 40
-    var showLevel = false
-    @Environment(AppStore.self) private var store
+    var size: CGFloat = 46
     @Environment(\.openMenu) private var openMenu
 
     var body: some View {
-        Button { openMenu() } label: {
-            Avatar(profile: store.profile, size: size, ring: 2.5, showLevel: showLevel)
-                .contentShape(Circle())
-        }
-        .buttonStyle(.pressable)
+        GlassIconButton(systemImage: "line.3.horizontal", size: size) { openMenu() }
         .accessibilityLabel("Menu")
         .accessibilityIdentifier("menuButton")
     }
 }
 
-/// Slides in from the left over the screen it was opened on. A tap beside it, a swipe to the left or
+/// Slides in from the right over the screen it was opened on. A tap beside it, a swipe to the right or
 /// a choice closes it.
 struct MenuDrawer: View {
     @Binding var isOpen: Bool
     @Binding var tab: AppTab
     @Environment(AppStore.self) private var store
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    /// How far a finger has pushed it back out, 0 or less.
+    /// How far a finger has pushed it back out, 0 or more.
     @GestureState private var push: CGFloat = 0
 
     var body: some View {
         GeometryReader { g in
             let width = min(310, g.size.width * 0.8)
-            ZStack(alignment: .leading) {
+            ZStack(alignment: .trailing) {
                 if isOpen {
                     Color.black.opacity(0.32)
                         .ignoresSafeArea()
@@ -57,14 +53,14 @@ struct MenuDrawer: View {
                         .simultaneousGesture(DragGesture(minimumDistance: 12)
                             .updating($push) { value, push, _ in
                                 // An up or down drag scrolls the list.
-                                guard push < 0 || abs(value.translation.width) > abs(value.translation.height) else { return }
-                                push = min(0, value.translation.width)
+                                guard push > 0 || abs(value.translation.width) > abs(value.translation.height) else { return }
+                                push = max(0, value.translation.width)
                             }
                             .onEnded { value in
                                 let end = value.predictedEndTranslation
-                                if end.width < -width / 2, abs(end.width) > abs(end.height) { close() }
+                                if end.width > width / 2, abs(end.width) > abs(end.height) { close() }
                             })
-                        .transition(reduceMotion ? .opacity : .move(edge: .leading))
+                        .transition(reduceMotion ? .opacity : .move(edge: .trailing))
                         // Otherwise the shade is drawn over the drawer while both leave.
                         .zIndex(1)
                 }
@@ -77,22 +73,31 @@ struct MenuDrawer: View {
     private var panel: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 6) {
-                HStack(spacing: 14) {
-                    Avatar(profile: store.profile, size: 58, ring: 3, showLevel: true)
-                    Text(store.profile.name)
-                        .font(Typo.title(22))
-                        .foregroundStyle(Palette.sage900)
-                        .lineLimit(2)
-                        .minimumScaleFactor(0.7)
+                Button {
+                    tab = .profile
+                    close()
+                } label: {
+                    HStack(spacing: 14) {
+                        Avatar(profile: store.profile, size: 58, ring: 3)
+                        Text(store.profile.name)
+                            .font(Typo.title(22))
+                            .foregroundStyle(Palette.sage900)
+                            .lineLimit(2)
+                            .minimumScaleFactor(0.7)
+                        Spacer(minLength: 0)
+                    }
+                    .padding(.horizontal, 10)
+                    .padding(.top, 14)
+                    .padding(.bottom, 24)
+                    .contentShape(Rectangle())
                 }
-                .padding(.horizontal, 10)
-                .padding(.top, 14)
-                .padding(.bottom, 24)
-                .accessibilityElement(children: .combine)
+                .buttonStyle(.pressable)
+                .disabled(push > 0)
+                .accessibilityIdentifier("menuPlayer")
 
                 // A swipe that starts on a row must not pick it.
                 ForEach(AppTab.allCases, id: \.self) { row($0) }
-                    .disabled(push < 0)
+                    .disabled(push > 0)
             }
             .padding(.horizontal, 12)
             .padding(.bottom, 20)
@@ -100,14 +105,14 @@ struct MenuDrawer: View {
         .scrollIndicators(.hidden)
         .scrollBounceBehavior(.basedOnSize)
         .background {
-            UnevenRoundedRectangle(bottomTrailingRadius: 28, topTrailingRadius: 28, style: .continuous)
+            UnevenRoundedRectangle(topLeadingRadius: 28, bottomLeadingRadius: 28, style: .continuous)
                 .fill(LinearGradient(colors: [Palette.parchmentTop, Palette.parchmentDeep],
                                      startPoint: .top, endPoint: .bottom))
-                .overlay(alignment: .trailing) {
-                    UnevenRoundedRectangle(bottomTrailingRadius: 28, topTrailingRadius: 28, style: .continuous)
+                .overlay(alignment: .leading) {
+                    UnevenRoundedRectangle(topLeadingRadius: 28, bottomLeadingRadius: 28, style: .continuous)
                         .strokeBorder(Palette.hairline, lineWidth: 1)
                 }
-                .shadow(color: .black.opacity(0.22), radius: 22, x: 6)
+                .shadow(color: .black.opacity(0.22), radius: 22, x: -6)
                 .ignoresSafeArea()
         }
     }

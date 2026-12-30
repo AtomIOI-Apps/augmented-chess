@@ -19,6 +19,7 @@ public struct StoredSetup: Codable, Equatable, Sendable {
     let draftStyle: String
     let playedWhite: Bool
     let augmentsEnabled: Bool
+    var opponentPicture: String?
 
     init(_ setup: MatchSetup) {
         id = setup.id
@@ -31,6 +32,7 @@ public struct StoredSetup: Codable, Equatable, Sendable {
         draftStyle = setup.draftStyle.rawValue
         playedWhite = setup.playedWhite
         augmentsEnabled = setup.augmentsEnabled
+        opponentPicture = setup.opponentPicture?.rawValue
     }
 
     /// Nil when the mode is unknown. The opponent of a bot match is always a bot.
@@ -40,9 +42,12 @@ public struct StoredSetup: Codable, Equatable, Sendable {
         if mode != .duel {
             bot = botID.flatMap(BotRoster.bot(id:)) ?? botRating.map(BotRoster.closest(to:)) ?? BotRoster.lowest
         }
-        return MatchSetup(id: id, mode: mode, opponent: bot, opponentName: opponentName, playerName: playerName,
-                          timeControl: timeControl, draftStyle: DraftStyle(rawValue: draftStyle) ?? .classic,
-                          playedWhite: playedWhite, augmentsEnabled: augmentsEnabled)
+        var setup = MatchSetup(
+            id: id, mode: mode, opponent: bot, opponentName: opponentName, playerName: playerName,
+            timeControl: timeControl, draftStyle: DraftStyle(rawValue: draftStyle) ?? .classic,
+            playedWhite: playedWhite, augmentsEnabled: augmentsEnabled)
+        setup.opponentPicture = opponentPicture.flatMap(ProfilePicture.init(rawValue:))
+        return setup
     }
 }
 

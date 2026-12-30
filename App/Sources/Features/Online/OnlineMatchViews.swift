@@ -33,6 +33,7 @@ struct OnlineMatch {
 
 /// Who plays whom. It covers the board until the match has started for both.
 struct OnlineJoinedCard: View {
+    @Environment(AppStore.self) private var store
     let setup: MatchSetup
     let entry: OnlineEntry
     let finished: Bool
@@ -46,9 +47,11 @@ struct OnlineJoinedCard: View {
                 .capsStyle()
                 .multilineTextAlignment(.center)
                 .accessibilityIdentifier("friendJoined")
-            player(friend, white: !white, hue: 0.08)
+            player(friend, white: !white) {
+                Avatar(person: friend, picture: setup.opponentPicture, hue: 0.08, size: 76)
+            }
             Text("VS").font(Typo.section).foregroundStyle(Palette.goldDeep)
-            player("\(setup.playerName) (you)", white: white, hue: 0.33)
+            player("\(setup.playerName) (you)", white: white) { Avatar(profile: store.profile, size: 76) }
             Text(finished ? "This match has ended." : OnlineMatchCopy.starting)
                 .font(.footnote)
                 .foregroundStyle(Palette.ink2)
@@ -59,9 +62,9 @@ struct OnlineJoinedCard: View {
         .padding(.horizontal, 18)
     }
 
-    private func player(_ name: String, white: Bool, hue: Double) -> some View {
+    private func player(_ name: String, white: Bool, @ViewBuilder avatar: () -> some View) -> some View {
         VStack(spacing: 4) {
-            Avatar(content: .monogram(String(name.prefix(1)).uppercased(), hue: hue), size: 76)
+            avatar()
             Text(name)
                 .font(.system(size: 22, weight: .bold))
                 .foregroundStyle(Palette.ink)

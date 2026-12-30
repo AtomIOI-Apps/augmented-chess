@@ -73,9 +73,20 @@ extension View {
         modifier(CardSurface(tone: tone, radius: radius, highlighted: highlighted))
     }
 
-    /// Fades content into the parchment under the status bar on screens without a nav bar.
-    func statusBarFade() -> some View {
-        overlay(alignment: .top) {
+    /// Fades content into the parchment under the status bar on screens without a nav bar. Not while the
+    /// screen stands at its top: there it would cut into the crown and the buttons of the header.
+    func statusBarFade() -> some View { modifier(StatusBarFade()) }
+}
+
+private struct StatusBarFade: ViewModifier {
+    @State private var scrolled = false
+
+    func body(content: Content) -> some View {
+        content
+        .onScrollGeometryChange(for: Bool.self) { $0.contentOffset.y + $0.contentInsets.top > 2 } action: { _, now in
+            scrolled = now
+        }
+        .overlay(alignment: .top) {
             Color.clear
                 .frame(height: 24)
                 .background(
@@ -86,6 +97,8 @@ extension View {
                     ], startPoint: .top, endPoint: .bottom),
                     ignoresSafeAreaEdges: .top
                 )
+                .opacity(scrolled ? 1 : 0)
+                .animation(.easeOut(duration: 0.15), value: scrolled)
                 .allowsHitTesting(false)
         }
     }

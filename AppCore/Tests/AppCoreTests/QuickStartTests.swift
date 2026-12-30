@@ -139,10 +139,10 @@ final class QuickStartTests: XCTestCase {
         var prefs = QuickStartPrefs()
         XCTAssertEqual(QuickStart.summary(for: .ranked, prefs: prefs, profile: p), "5+3 Blitz · Matched near 1200")
         XCTAssertEqual(QuickStart.summary(for: .casual, prefs: prefs, profile: p), "5+3 Blitz · Silver Rush · Random side")
-        XCTAssertEqual(QuickStart.summary(for: .duel, prefs: prefs, profile: p), "Juan vs Player 2 · 5+3 Blitz")
+        XCTAssertEqual(QuickStart.summary(for: .duel, prefs: prefs, profile: p), "5+3 Blitz")
         prefs.duel.timeControl = .untimed
         prefs.duel.whiteName = "Ana"
-        XCTAssertEqual(QuickStart.summary(for: .duel, prefs: prefs, profile: p), "Ana vs Player 2 · Untimed")
+        XCTAssertEqual(QuickStart.summary(for: .duel, prefs: prefs, profile: p), "Untimed")
     }
 
     func testRememberingUpdatesModeAndCasualFields() {

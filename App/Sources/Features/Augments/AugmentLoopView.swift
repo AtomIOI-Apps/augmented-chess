@@ -6,6 +6,8 @@ import SwiftUI
 /// Never on top of a match: a second 3D board would run beside the first.
 struct AugmentLoopView: View {
     private let loop: EffectLoop
+    /// Its page is the one in view. Only that one has a 3D board.
+    private let isActive: Bool
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.scenePhase) private var scenePhase
@@ -29,9 +31,10 @@ struct AugmentLoopView: View {
     private var hasStone: Bool { loop.card == SixfoldEffects.id }
 
     /// Nil when this card has nothing to show.
-    init?(card: String) {
+    init?(card: String, isActive: Bool = true) {
         guard AppFeatures.showsBoardEffects, let loop = EffectLoop(AugmentID(card)) else { return nil }
         self.loop = loop
+        self.isActive = isActive
     }
 
     private var plays: Bool { started || !reduceMotion }
@@ -60,7 +63,8 @@ struct AugmentLoopView: View {
         }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("augmentLoop")
-        .task {
+        .task(id: isActive) {
+            guard isActive else { return clear() }
             guard controller == nil else { return }
             try? await Task.sleep(for: .milliseconds(450))
             guard !Task.isCancelled else { return }
@@ -111,6 +115,16 @@ struct AugmentLoopView: View {
                     .accessibilityIdentifier("loop.play")
                 }
             }
+    }
+
+    /// Back to the empty table, for the next time the page comes into view.
+    private func clear() {
+        controller = nil
+        boardReady = false
+        boardShown = false
+        veil = EffectVeilState()
+        held = nil
+        started = false
     }
 
     private func show(_ moment: EffectMoment?) {

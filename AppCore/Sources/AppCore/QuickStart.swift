@@ -52,8 +52,6 @@ public struct DuelPrefs: Codable, Equatable, Sendable {
     public var place: DuelPlace = .samePhone
     /// Online is always timed, so it remembers its own.
     public var onlineTimeControl: TimeControl = .blitz5
-    /// Blank uses the profile name.
-    public var onlineName: String = ""
 
     public init() {}
 
@@ -65,12 +63,6 @@ public struct DuelPrefs: Codable, Equatable, Sendable {
         place = (try? c.decodeIfPresent(DuelPlace.self, forKey: .place)) ?? .samePhone
         let online = (try? c.decodeIfPresent(TimeControl.self, forKey: .onlineTimeControl)) ?? .blitz5
         onlineTimeControl = OnlineSession.timeControls.contains(online) ? online : .blitz5
-        onlineName = (try? c.decodeIfPresent(String.self, forKey: .onlineName)) ?? ""
-    }
-
-    public func onlineName(profileName: String) -> String {
-        let typed = onlineName.trimmingCharacters(in: .whitespaces)
-        return typed.isEmpty ? profileName.trimmingCharacters(in: .whitespaces) : typed
     }
 
     /// Names shown and used for the match. Blank white uses the profile name (then "Player 1").
@@ -174,8 +166,8 @@ public enum QuickStart {
             let style = p.draftStyle.isAvailable ? p.draftStyle : .classic
             return "\(p.timeControl.longLabel) · \(style.title) · \(p.side.title) side"
         case .duel:
-            let n = prefs.duel.names(profileName: profile.name)
-            return "\(n.white) vs \(n.black) · \(prefs.duel.timeControl.longLabel)"
+            // The card has the names in its title.
+            return prefs.duel.timeControl.longLabel
         }
     }
 

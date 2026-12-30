@@ -5,7 +5,6 @@ import Foundation
 import MatchLink
 
 /// The longest name the referee keeps.
-public let onlineNameLimit = maxNameLength
 
 extension OnlineCode {
     /// The letters and digits in what was typed or pasted, however it was spaced or cased.
@@ -131,7 +130,7 @@ public struct OnlineService {
         if arguments.contains("-uiTestOnline") {
             let scripted = arguments.contains("-uiTestOnlineMatch")
             let referee = LocalReferee(hostPlaysWhite: scripted ? true : nil,
-                                       friend: LocalFriend(name: "Alex", playsRandomly: true))
+                                       friend: LocalFriend(name: "Alex", picture: .knight, playsRandomly: true))
             let seats = SavedSeatStore(fileURL: nil)
             let late = arguments.contains("-uiTestOnlineClosedLate")
             if late || arguments.contains("-uiTestOnlineClosed") {

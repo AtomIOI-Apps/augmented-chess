@@ -13,7 +13,6 @@ enum AppTab: String, CaseIterable, Hashable {
 
 /// Pushed destinations shared by every tab's navigation stack.
 enum Route: Hashable {
-    case settings
     case themes
     case licenses
 }
@@ -35,7 +34,7 @@ struct RootView: View {
             Tab(value: AppTab.settings) {
                 screen {
                     SettingsView().toolbar {
-                        ToolbarItem(placement: .topBarLeading) { MenuButton(size: 34) }
+                        ToolbarItem(placement: .topBarTrailing) { MenuButton(size: 38) }
                             .sharedBackgroundVisibility(.hidden)
                     }
                 }
@@ -43,6 +42,7 @@ struct RootView: View {
         }
         .accessibilityHidden(menuOpen)
         .environment(\.openMenu) { menuOpen = true }
+        .environment(\.openTab) { tab = $0 }
         .overlay { MenuDrawer(isOpen: $menuOpen, tab: $tab) }
         .sensoryFeedback(.selection, trigger: tab) { _, _ in hapticsOn }
         .onChange(of: tab) { _, _ in sound?.play(.tabSwitch) }
@@ -63,7 +63,6 @@ extension View {
     func appRoutes() -> some View {
         navigationDestination(for: Route.self) { route in
             switch route {
-            case .settings: SettingsView()
             case .themes: ThemesView()
             case .licenses: LicensesView()
             }
@@ -76,8 +75,8 @@ extension View {
         toolbar(.hidden, for: .navigationBar)
             .background(ParchmentBackground())
             .statusBarFade()
-            .overlay(alignment: .topLeading) {
-                MenuButton().padding(.leading, 18).padding(.top, 12)
+            .overlay(alignment: .topTrailing) {
+                MenuButton().padding(.trailing, 18).padding(.top, 12)
             }
     }
 
