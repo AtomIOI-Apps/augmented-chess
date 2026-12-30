@@ -32,8 +32,12 @@ struct PawnieView: View {
         }
         .frame(width: Self.size.width, height: Self.size.height)
         .background(alignment: .bottom) {
-            Ellipse().fill(Color(hex: 0x283824, opacity: 0.42)).frame(width: 164, height: 30).blur(radius: 6)
-                .offset(y: 5)
+            ZStack {
+                Ellipse().fill(Color(hex: 0x283824, opacity: 0.42)).frame(width: 164, height: 30).blur(radius: 6)
+                // Darker where the boots touch the ground.
+                Ellipse().fill(Color(hex: 0x283824, opacity: 0.5)).frame(width: 112, height: 14).blur(radius: 3)
+            }
+            .offset(y: 5)
         }
         .opacity(isShown ? 1 : 0)
         .animation(Motion.fade, value: isShown)
