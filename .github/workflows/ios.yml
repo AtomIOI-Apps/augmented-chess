@@ -1,4 +1,5 @@
 name: iOS
+run-name: ${{ inputs.tag }}   # empty: GitHub's own title
 
 # A push builds nothing, not even on main: TestFlight builds are started by hand,
 # here with `testflight` (unit tests → archive → upload, one job) or on a Mac of our own.
@@ -35,10 +36,22 @@ on:
         description: Play a test match against the real referee (also set testflight to false)
         type: boolean
         default: false
+      shards:
+        description: 'UI tests over several Macs, as JSON: [{"n","runner","device","tests"}] (also set testflight to false)'
+        type: string
+        default: ''
+      sha:
+        description: Commit to test with `shards` (blank = the branch)
+        type: string
+        default: ''
+      tag:
+        description: Title of the run, for the script that started it
+        type: string
+        default: ''
 
 concurrency:
   # Runs on different Macs may wait side by side.
-  group: ios-${{ github.ref }}-${{ inputs.runner || 'macos-15' }}
+  group: ios-${{ github.ref }}-${{ inputs.tag || inputs.runner || 'macos-15' }}
   cancel-in-progress: true   # the newest run on the same branch and Mac type wins
 
 env:
@@ -284,6 +297,73 @@ jobs:
         with:
           name: test-results
           path: build/Tests.xcresult
+
+  # Manual only: named UI tests on named phones, each list on a Mac of its own.
+  # A failed test is tried once more; the log says so. The log has the raw result lines.
+  shards:
+    name: UI tests ${{ matrix.shard.n }}
+    if: github.event_name == 'workflow_dispatch' && inputs.shards != ''
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: ${{ fromJSON(inputs.shards || '[{"n":0,"runner":"macos-15"}]') }}
+    runs-on: ${{ matrix.shard.runner }}
+    timeout-minutes: 75
+    env:
+      DEVICE: ${{ matrix.shard.device }}
+      TESTS: ${{ matrix.shard.tests }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.sha }}
+
+      - uses: maxim-lobanov/setup-xcode@v1
+        with:
+          xcode-version: latest-stable
+
+      - name: Tools and project
+        run: |
+          if ! command -v xcodegen; then
+            curl -fsSL -o "$RUNNER_TEMP/xcodegen.zip" "https://github.com/yonaskolb/XcodeGen/releases/download/$XCODEGEN_VERSION/xcodegen.zip"
+            unzip -q "$RUNNER_TEMP/xcodegen.zip" -d "$RUNNER_TEMP"
+            export PATH="$RUNNER_TEMP/xcodegen/bin:$PATH"
+          fi
+          xcrun metal --version >/dev/null 2>&1 || xcodebuild -downloadComponent MetalToolchain
+          xcodegen generate
+
+      - name: Simulator
+        run: |
+          UDID=$(xcrun simctl create "shard" "$DEVICE")
+          echo "UDID=$UDID" >> "$GITHUB_ENV"
+          xcrun simctl boot "$UDID"
+
+      - name: Build for testing
+        run: |
+          xcodebuild build-for-testing -quiet -project AugmentedChess.xcodeproj -scheme AugmentedChess \
+            -destination "id=$UDID" -derivedDataPath build/DerivedData
+
+      - name: Run UI tests
+        run: |
+          xcrun simctl bootstatus "$UDID" -b
+          ARGS=()
+          IFS=',' read -ra NAMES <<< "$TESTS"
+          for t in "${NAMES[@]}"; do ARGS+=(-only-testing:"AugmentedChessUITests/$t"); done
+          xcodebuild test-without-building -project AugmentedChess.xcodeproj -scheme AugmentedChess \
+            -destination "id=$UDID" -derivedDataPath build/DerivedData -resultBundlePath build/Tests.xcresult \
+            -parallel-testing-enabled NO -retry-tests-on-failure -test-iterations 2 "${ARGS[@]}" \
+            2>&1 | grep -E --line-buffered "^Test Case .*(passed|failed|skipped)|: error: |\*\* TEST"
+          exit "${PIPESTATUS[0]}"
+
+      - name: Export screenshots
+        if: always()
+        run: xcrun xcresulttool export attachments --path build/Tests.xcresult --output-path build/screenshots
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: shots-${{ matrix.shard.n }}
+          path: build/screenshots
+          retention-days: 7
 
   # Manual only: does the app and the UI test target compile? No signing, no secrets, no Simulator.
   compile:
