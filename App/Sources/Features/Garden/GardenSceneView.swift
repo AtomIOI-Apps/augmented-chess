@@ -45,7 +45,7 @@ struct GardenSceneView: View {
         var flight: TimeInterval? = flightStart.map { date.timeIntervalSince($0) }
         if reduceMotion, flight != nil { flight = GardenFlight.duration }
         var picture: GardenBoard.Picture?
-        if paused, board != nil {
+        if board != nil, paused || flight == nil {
             picture = GardenBoard.shared.latest
         } else if reduceMotion, let board, flight != nil {
             let seat = GardenFlight.camera(at: GardenFlight.duration, idle: 0, size: size)
@@ -260,6 +260,7 @@ private struct GardenPainter {
             boardPicture(scene)
         }
         petals(scene)
+        if flight == nil { warmUp(screen) }
 
         statusScrim(screen)
     }
@@ -463,6 +464,15 @@ private struct GardenPainter {
         var blurred = context
         blurred.addFilter(.blur(radius: 3 * unit))
         blurred.fill(joint, with: .color(Color(hex: 0x3A3018, opacity: 0.5)))
+    }
+
+    /// Too faint and small to see. The first picture of the board a canvas draws holds up the screen for a
+    /// moment, so that happens here and not in the flight.
+    private func warmUp(_ screen: GraphicsContext) {
+        guard let board else { return }
+        var faint = screen
+        faint.opacity = 0.004
+        faint.draw(Image(decorative: board.image, scale: 1), in: CGRect(x: 0, y: 0, width: 2, height: 2))
     }
 
     private func boardPicture(_ context: GraphicsContext) {
