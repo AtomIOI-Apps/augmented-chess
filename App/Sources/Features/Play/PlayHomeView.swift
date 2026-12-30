@@ -565,7 +565,7 @@ struct DuelCardRow: View {
         HStack(spacing: 14) {
             DuelMedal()
             VStack(alignment: .leading, spacing: 4) {
-                Text("Friend Duel · Pass & play").capsStyle()
+                Text("Friend Duel · Pass & play").capsStyle().lineLimit(1).minimumScaleFactor(0.7)
                 Text("\(names.white) vs \(names.black)")
                     .font(.system(size: 22, weight: .bold))
                     .foregroundStyle(Palette.ink)
