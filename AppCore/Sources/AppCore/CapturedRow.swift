@@ -20,9 +20,14 @@ public enum CapturedRow {
         let count = min(max(0, count), room)
         guard leavesMiddle else {
             // From the left end, so that a new piece never moves the others.
-            return (0..<count).map { -end + Double($0) * (2 * end / Double(room - 1)) }
+            let gap: Double = 2 * end / Double(room - 1)
+            return (0..<count).map { (index: Int) -> Double in Double(index) * gap - end }
         }
-        let left = 8, gap = (end - flower) / Double(left - 1)
-        return (0..<count).map { $0 < left ? -end + Double($0) * gap : flower + Double($0 - left) * gap }
+        let left = 8
+        let gap: Double = (end - flower) / Double(left - 1)
+        return (0..<count).map { (index: Int) -> Double in
+            if index < left { return Double(index) * gap - end }
+            return Double(index - left) * gap + flower
+        }
     }
 }
