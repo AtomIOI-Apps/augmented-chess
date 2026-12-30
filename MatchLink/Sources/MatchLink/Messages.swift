@@ -140,7 +140,8 @@ private func decodeType<T: RawRepresentable>(
 
 public enum ClientMessage: Codable, Hashable, Sendable {
     /// `picture` is a `pictureID`. Servers that do not know it ignore it.
-    case create(versions: Versions, name: String, clock: ClockConfig?, picture: String? = nil)
+    /// `augments` false asks for classic chess: no drafts in any match of the room. Left out when true.
+    case create(versions: Versions, name: String, clock: ClockConfig?, picture: String? = nil, augments: Bool = true)
     case join(versions: Versions, code: String, name: String, picture: String? = nil)
     case resume(versions: Versions, roomID: String, token: String)
     case ready(game: Int)
@@ -156,7 +157,7 @@ public enum ClientMessage: Codable, Hashable, Sendable {
     }
 
     private enum Key: String, CodingKey {
-        case name, clock, code, roomID, token, game, counter, action, accept, picture
+        case name, clock, code, roomID, token, game, counter, action, accept, picture, augments
     }
 
     public init(from decoder: any Decoder) throws {
@@ -169,7 +170,8 @@ public enum ClientMessage: Codable, Hashable, Sendable {
             self = .create(
                 versions: try Versions(from: decoder), name: try string(.name),
                 clock: try c.decodeIfPresent(ClockConfig.self, forKey: .clock),
-                picture: try? c.decodeIfPresent(String.self, forKey: .picture))
+                picture: try? c.decodeIfPresent(String.self, forKey: .picture),
+                augments: try c.decodeIfPresent(Bool.self, forKey: .augments) ?? true)
         case .join:
             self = .join(
                 versions: try Versions(from: decoder), code: try string(.code), name: try string(.name),
@@ -198,12 +200,13 @@ public enum ClientMessage: Codable, Hashable, Sendable {
             try c.encode(game, forKey: .game)
         }
         switch self {
-        case .create(let versions, let name, let clock, let picture):
+        case .create(let versions, let name, let clock, let picture, let augments):
             try tag(.create)
             try versions.encode(to: encoder)
             try c.encode(name, forKey: .name)
             try c.encodeIfPresent(clock, forKey: .clock)
             try c.encodeIfPresent(picture, forKey: .picture)
+            if !augments { try c.encode(false, forKey: .augments) }
         case .join(let versions, let code, let name, let picture):
             try tag(.join)
             try versions.encode(to: encoder)

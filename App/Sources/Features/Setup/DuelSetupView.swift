@@ -68,6 +68,12 @@ struct DuelSetupView: View {
                 }
                 .padding(.horizontal, 18)
 
+                if AppFeatures.augmentDrafts {
+                    Text("Game").font(Typo.section).foregroundStyle(Palette.sage900)
+                        .padding(.horizontal, 18).padding(.top, 16).padding(.bottom, 8)
+                    GameKindPicker().padding(.horizontal, 18)
+                }
+
                 VStack(spacing: 0) {
                     toggleRow("Turn board to the player", "The camera swings to whoever moves next.", \.turnBoardToPlayer)
                 }
