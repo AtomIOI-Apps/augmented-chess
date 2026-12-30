@@ -89,24 +89,6 @@ extension View {
                 .allowsHitTesting(false)
         }
     }
-
-    /// Fades scrolled content into the parchment behind and below the floating tab bar.
-    func bottomBarFade(visible: Bool = true) -> some View {
-        overlay(alignment: .bottom) {
-            Color.clear
-                .frame(height: 26)
-                .background(
-                    LinearGradient(stops: [
-                        .init(color: Palette.parchmentDeep.opacity(0), location: 0),
-                        .init(color: Palette.parchmentDeep.opacity(0.94), location: 0.30),
-                        .init(color: Palette.parchmentDeep, location: 1),
-                    ], startPoint: .top, endPoint: .bottom),
-                    ignoresSafeAreaEdges: .bottom
-                )
-                .opacity(visible ? 1 : 0)
-                .allowsHitTesting(false)
-        }
-    }
 }
 
 /// Slow diagonal shimmer for Prismatic cards.

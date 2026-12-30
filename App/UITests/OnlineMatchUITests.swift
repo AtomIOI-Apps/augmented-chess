@@ -102,9 +102,9 @@ final class OnlineMatchUITests: XCTestCase {
     private func homeAndOneInHistory() {
         tap(app.buttons["resultHome"])
         wait(for: app.staticTexts["resultTitle"], "exists == false")
-        appears(app.tabBars.buttons["History"])
+        appears(app.buttons["menuButton"])
         XCTAssertFalse(app.buttons["rejoinMatch"].exists, "nothing to come back to")
-        tap(app.tabBars.buttons["History"])
+        goTo("history", app)
         appears(app.staticTexts["vs Alex"].firstMatch)
         XCTAssertEqual(app.staticTexts.matching(identifier: "vs Alex").count, 1)
     }
@@ -261,7 +261,7 @@ final class OnlineMatchUITests: XCTestCase {
         tap(app.buttons["leaveMatch"])
         tap(app.alerts.buttons["Leave and lose"])
         wait(for: app.buttons["playButton"], "exists == true AND enabled == true")
-        tap(app.tabBars.buttons["History"])
+        goTo("history", app)
         appears(app.staticTexts["vs Alex"].firstMatch)
         XCTAssertEqual(app.staticTexts.matching(identifier: "vs Alex").count, 1)
     }

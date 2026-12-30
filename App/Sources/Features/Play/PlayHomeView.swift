@@ -3,13 +3,10 @@ import AppCore
 import ChessCore
 
 /// Play tab hub: pick a mode once, then one tap on Play starts a match with the remembered setup.
-/// The chess garden fills the screen; the controls dock above the tab bar.
+/// The chess garden fills the screen; the controls stand in the middle.
 struct PlayHomeView: View {
     @Environment(AppStore.self) private var store
     @Environment(SavedMatchStore.self) private var savedMatches
-    /// Space between the Play button and the tab bar.
-    private static let playButtonGap: CGFloat = 11
-
     @State private var editing: GameMode?
     /// The match being opened or played: set at the tap on Play, cleared when the match is left.
     @State private var trip: MatchEntry?
@@ -73,37 +70,34 @@ struct PlayHomeView: View {
 
     var body: some View {
         let profile = store.profile
-        VStack(spacing: 0) {
-            header(profile)
-                .entrance(0)
-                .offset(y: departed ? -150 : 0)
-            if let online, let seat = online.savedMatch {
-                RejoinCard(seat: seat,
-                           isOnTop: visible && onlineEntry == nil && scenePhase == .active,
-                           onRejoin: { rejoin(seat) },
-                           onLeave: {
-                               // The referee's answer comes later, with the result.
-                               let store = store
-                               online.leave { $0.recordIfFinished(into: store) }?.recordIfFinished(into: store)
-                           },
-                           onMinuteOver: { if resultAskedFor != seat.backBy { rejoin(seat) } })
-                    .padding(.horizontal, 14)
-                    .padding(.top, 8)
+        MiddleLayout {
+            VStack(spacing: 0) {
+                header
+                    .entrance(0)
+                    .offset(y: departed ? -150 : 0)
+                if let online, let seat = online.savedMatch {
+                    RejoinCard(seat: seat,
+                               isOnTop: visible && onlineEntry == nil && scenePhase == .active,
+                               onRejoin: { rejoin(seat) },
+                               onLeave: {
+                                   // The referee's answer comes later, with the result.
+                                   let store = store
+                                   online.leave { $0.recordIfFinished(into: store) }?.recordIfFinished(into: store)
+                               },
+                               onMinuteOver: { if resultAskedFor != seat.backBy { rejoin(seat) } })
+                        .padding(.horizontal, 14)
+                        .padding(.top, 8)
+                }
+                if savedMatches.status != .none {
+                    SavedMatchCard(status: savedMatches.status, onContinue: { continueMatch() },
+                                   onDrop: { savedMatches.dropUnreadable() })
+                        .padding(.horizontal, 14)
+                        .padding(.top, 8)
+                        .offset(y: departed ? -400 : 0)
+                }
             }
-            if savedMatches.status != .none {
-                SavedMatchCard(status: savedMatches.status, onContinue: { continueMatch() },
-                               onDrop: { savedMatches.dropUnreadable() })
-                    .padding(.horizontal, 14)
-                    .padding(.top, 8)
-                    .offset(y: departed ? -400 : 0)
-            }
-            Group {
+            VStack(spacing: 0) {
                 dock(profile)
-                    .fullScreenCover(item: $onlineEntry) { entry in
-                        if let online {
-                            OnlineFlowView(entry: entry, session: online, onClose: { onlineEntry = nil })
-                        }
-                    }
                 Group {
                     if playsOnline { onlineButtons } else { playButton(profile) }
                 }
@@ -111,10 +105,16 @@ struct PlayHomeView: View {
                 .saturation(locked ? 0 : 1)
                 .opacity(locked ? 0.55 : 1)
                 .entrance(3)
+                .layoutPriority(1)
             }
-            .offset(y: departed ? 470 : 0)
+            // From the middle to below the edge of the tallest iPhone.
+            .offset(y: departed ? 700 : 0)
+            .fullScreenCover(item: $onlineEntry) { entry in
+                if let online {
+                    OnlineFlowView(entry: entry, session: online, onClose: { onlineEntry = nil })
+                }
+            }
         }
-        .background(alignment: .bottom) { calmGround.opacity(departed ? 0 : 1) }
         .allowsHitTesting(trip == nil)
         .accessibilityHidden(starting != nil)
         .background {
@@ -123,7 +123,6 @@ struct PlayHomeView: View {
         }
         .overlay { skipArea }
         .toolbar(.hidden, for: .navigationBar)
-        .toolbar(tabBarVisibility, for: .tabBar)
         .onAppear {
             visible = true
             reopenAtLaunch()
@@ -168,8 +167,6 @@ struct PlayHomeView: View {
         guard case .waiting(let match) = savedMatches.status else { return nil }
         return match
     }
-
-    private var tabBarVisibility: Visibility { departed ? .hidden : .automatic }
 
     /// A tap anywhere skips the flight; the match has its own once it covers the hub.
     @ViewBuilder
@@ -225,23 +222,26 @@ struct PlayHomeView: View {
         }
     }
 
-    /// Picker and mode card, resting on the Play button. They scroll when they do not fit.
+    /// Picker and mode card, on top of the Play button. They scroll only when they do not fit.
     private func dock(_ profile: PlayerProfile) -> some View {
-        ScrollView {
-            VStack(spacing: 11) {
-                PillSegmented(options: GameMode.playable, selection: modeBinding) { $0.hubTitle }
-                    .overlay(Capsule().strokeBorder(Palette.hairline, lineWidth: 1))
-                    .entrance(1)
-                modeCard(profile)
-                    .entrance(2)
-            }
-            .padding(.horizontal, 14)
-            .padding(.top, 8)
-            .padding(.bottom, 11)
+        ViewThatFits(in: .vertical) {
+            dockContent(profile)
+            ScrollView { dockContent(profile) }
+                .scrollIndicators(.hidden)
         }
-        .scrollIndicators(.hidden)
-        .scrollBounceBehavior(.basedOnSize)
-        .defaultScrollAnchor(.bottom, for: .alignment)
+    }
+
+    private func dockContent(_ profile: PlayerProfile) -> some View {
+        VStack(spacing: 11) {
+            PillSegmented(options: GameMode.playable, selection: modeBinding) { $0.hubTitle }
+                .overlay(Capsule().strokeBorder(Palette.hairline, lineWidth: 1))
+                .entrance(1)
+            modeCard(profile)
+                .entrance(2)
+        }
+        .padding(.horizontal, 14)
+        .padding(.top, 8)
+        .padding(.bottom, 11)
     }
 
     private func playButton(_ profile: PlayerProfile) -> some View {
@@ -249,7 +249,7 @@ struct PlayHomeView: View {
             .buttonStyle(.primary(height: 66))
             .accessibilityIdentifier("playButton")
             .padding(.horizontal, 14)
-            .padding(.bottom, Self.playButtonGap)
+            .padding(.bottom, 11)
     }
 
     private var onlineButtons: some View {
@@ -262,24 +262,7 @@ struct PlayHomeView: View {
                 .accessibilityIdentifier("joinWithCode")
         }
         .padding(.horizontal, 14)
-        .padding(.bottom, Self.playButtonGap)
-    }
-
-    /// Quiets the garden from just below the Play button to the screen edge, so the tiles do not
-    /// show through the glass tab bar. Lies over the garden, behind the controls.
-    private var calmGround: some View {
-        let tone = Color(hex: 0xECEEDF)
-        let fade = Gradient(stops: [
-            .init(color: tone.opacity(0), location: 0),
-            .init(color: tone.opacity(0.7), location: 0.12),
-            .init(color: tone.opacity(0.95), location: 0.28),
-            .init(color: tone, location: 1),
-        ])
-        return LinearGradient(gradient: fade, startPoint: .top, endPoint: .bottom)
-            .ignoresSafeArea(edges: .bottom)
-            .frame(height: Self.playButtonGap)
-            .allowsHitTesting(false)
-            .accessibilityHidden(true)
+        .padding(.bottom, 11)
     }
 
     /// The one-tap path: build the remembered setup for the selected mode and go.
@@ -398,22 +381,33 @@ struct PlayHomeView: View {
         withTransaction(transaction, change)
     }
 
-    private func header(_ profile: PlayerProfile) -> some View {
-        HStack(alignment: .top) {
-            NavigationLink(value: Route.settings) {
-                Avatar(profile: profile, size: 49, ring: 2.5, showLevel: true)
-            }
-            .buttonStyle(.pressable)
-            .accessibilityLabel("Profile settings")
+    private var header: some View {
+        HStack {
+            MenuButton(size: 49, showLevel: true)
             Spacer()
-            NavigationLink(value: Route.settings) { GlassIcon(systemImage: "gearshape") }
-                .buttonStyle(.pressable)
-                .accessibilityLabel("Settings")
-                .accessibilityIdentifier("settingsButton")
         }
         .padding(.horizontal, 18)
         .padding(.top, 6)
         .padding(.bottom, 10)
+    }
+}
+
+/// Two views: the first at the top, the second in the middle of the screen, or lower if the first
+/// reaches that far.
+private struct MiddleLayout: Layout {
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        proposal.replacingUnspecifiedDimensions()
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        guard subviews.count == 2 else { return }
+        let top = subviews[0].sizeThatFits(ProposedViewSize(width: bounds.width, height: nil)).height
+        let room = ProposedViewSize(width: bounds.width, height: max(0, bounds.height - top))
+        let height = subviews[1].sizeThatFits(room).height
+        let y = min(max(bounds.midY - height / 2, bounds.minY + top), bounds.maxY - height)
+        subviews[0].place(at: bounds.origin, proposal: ProposedViewSize(width: bounds.width, height: top))
+        subviews[1].place(at: CGPoint(x: bounds.minX, y: y),
+                          proposal: ProposedViewSize(width: bounds.width, height: height))
     }
 }
 

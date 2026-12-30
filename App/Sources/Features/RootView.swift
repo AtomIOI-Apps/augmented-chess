@@ -1,8 +1,9 @@
 import SwiftUI
 import AppCore
 
-enum AppTab: String, Hashable {
-    case play, augments, history, profile
+/// The main screens, in the drawer's order. The system's tab bar is never shown.
+enum AppTab: String, CaseIterable, Hashable {
+    case play, augments, history, profile, settings
 
     /// `-startTab history` launch argument (UI tests) or Play.
     static var launchTab: AppTab {
@@ -19,28 +20,40 @@ enum Route: Hashable {
 
 struct RootView: View {
     @State private var tab: AppTab = AppTab.launchTab
+    @State private var menuOpen = false
     @Environment(\.hapticsOn) private var hapticsOn
     @Environment(\.sound) private var sound
 
     var body: some View {
         TabView(selection: $tab) {
-            Tab("Play", image: "tab-pawn", value: AppTab.play) {
-                NavigationStack { PlayHomeView().appRoutes() }
-            }
-            Tab("Augments", image: "tab-augments", value: AppTab.augments) {
-                NavigationStack { AugmentsView().appRoutes() }
-            }
-            Tab("History", image: "tab-history", value: AppTab.history) {
-                NavigationStack { HistoryView(tab: $tab).appRoutes() }
-            }
-            Tab("Profile", image: "tab-profile", value: AppTab.profile) {
-                NavigationStack { ProfileView().appRoutes() }
+            Tab(value: AppTab.play) { screen { PlayHomeView() } }
+            Tab(value: AppTab.augments) { screen { AugmentsView() } }
+            Tab(value: AppTab.history) { screen { HistoryView(tab: $tab) } }
+            Tab(value: AppTab.profile) { screen { ProfileView() } }
+            Tab(value: AppTab.settings) {
+                screen {
+                    SettingsView().toolbar {
+                        ToolbarItem(placement: .topBarLeading) { MenuButton(size: 34) }
+                            .sharedBackgroundVisibility(.hidden)
+                    }
+                }
             }
         }
+        .accessibilityHidden(menuOpen)
+        .environment(\.openMenu) { menuOpen = true }
+        .overlay { MenuDrawer(isOpen: $menuOpen, tab: $tab) }
         .sensoryFeedback(.selection, trigger: tab) { _, _ in hapticsOn }
         .onChange(of: tab) { _, _ in sound?.play(.tabSwitch) }
         // Warm the 3D piece cache at launch so the first match board is ready on tap.
         .task { await BoardScene.preloadTemplates() }
+    }
+
+    private func screen(@ViewBuilder _ content: () -> some View) -> some View {
+        NavigationStack {
+            content()
+                .appRoutes()
+                .toolbar(.hidden, for: .tabBar)
+        }
     }
 }
 
@@ -55,14 +68,15 @@ extension View {
         }
     }
 
-    /// Hides the system bar on tab roots, which draw their own header.
-    /// Pass `bottomFade: false` on a screen with a `PinnedAction`: it brings its own fade,
-    /// and the shared one would be drawn on top of the button.
-    func rootScreen(bottomFade: Bool = true) -> some View {
+    /// Hides the system bar on tab roots, which draw their own header, and keeps the menu button in
+    /// place while they scroll.
+    func rootScreen() -> some View {
         toolbar(.hidden, for: .navigationBar)
             .background(ParchmentBackground())
             .statusBarFade()
-            .bottomBarFade(visible: bottomFade)
+            .overlay(alignment: .topLeading) {
+                MenuButton().padding(.leading, 18).padding(.top, 12)
+            }
     }
 
     /// Pushed screen chrome: native glass back button, crowned title, parchment ground.

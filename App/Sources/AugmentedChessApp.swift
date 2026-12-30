@@ -28,8 +28,6 @@ struct AugmentedChessApp: App {
             address: Bundle.main.object(forInfoDictionaryKey: "RefereeURL") as? String,
             settings: store.profile.settings))
         _showingUITestMatch = State(initialValue: args.contains("-uiTestMatch"))
-        // Inactive tab items in muted taupe; the selected one takes the sage tint.
-        UITabBar.appearance().unselectedItemTintColor = UIColor(red: 0.53, green: 0.51, blue: 0.47, alpha: 1)
     }
 
     /// Looks and settings a UI test can start with, on sample data only.
