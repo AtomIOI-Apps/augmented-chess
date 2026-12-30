@@ -65,6 +65,8 @@ struct MenuDrawer: View {
                                 if end.width < -width / 2, abs(end.width) > abs(end.height) { close() }
                             })
                         .transition(reduceMotion ? .opacity : .move(edge: .leading))
+                        // Otherwise the shade is drawn over the drawer while both leave.
+                        .zIndex(1)
                 }
             }
         }
