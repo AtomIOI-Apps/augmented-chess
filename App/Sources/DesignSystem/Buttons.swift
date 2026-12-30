@@ -8,14 +8,15 @@ struct PrimaryButtonStyle: ButtonStyle {
     var deep = false
     /// The title grows with the text size of the phone.
     var scales = false
-    @ScaledMetric(relativeTo: .headline) private var growth: CGFloat = 1
+    /// In percent: the system rounds it to whole pixels, too coarse for a factor near 1.
+    @ScaledMetric(relativeTo: .headline) private var growth: CGFloat = 100
     @Environment(\.hapticsOn) private var hapticsOn
     @Environment(\.isEnabled) private var isEnabled
     @Environment(\.sound) private var sound
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .font(.system(size: 19 * (scales ? growth : 1), weight: .semibold))
+            .font(.system(size: 19 * (scales ? growth / 100 : 1), weight: .semibold))
             .labelStyle(ButtonLabelStyle())
             .foregroundStyle(.white)
             .frame(maxWidth: .infinity)
@@ -45,13 +46,14 @@ struct SecondaryButtonStyle: ButtonStyle {
     var height: CGFloat = 52
     var rim: Color = Palette.hairline
     var scales = false
-    @ScaledMetric(relativeTo: .headline) private var growth: CGFloat = 1
+    /// In percent: the system rounds it to whole pixels, too coarse for a factor near 1.
+    @ScaledMetric(relativeTo: .headline) private var growth: CGFloat = 100
     @Environment(\.hapticsOn) private var hapticsOn
     @Environment(\.sound) private var sound
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .font(.system(size: 17 * (scales ? growth : 1), weight: .semibold))
+            .font(.system(size: 17 * (scales ? growth / 100 : 1), weight: .semibold))
             .labelStyle(ButtonLabelStyle(iconColor: Palette.ink2))
             .foregroundStyle(Palette.ink)
             .frame(maxWidth: .infinity)
