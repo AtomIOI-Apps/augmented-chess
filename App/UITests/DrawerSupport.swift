@@ -79,7 +79,7 @@ final class DrawerUITests: XCTestCase {
         for (screen, element) in [
             ("augments", app.descendants(matching: .any)["augmentsTitle"].firstMatch),
             ("history", app.buttons["seg-All"].firstMatch),
-            ("profile", app.buttons["profileSettings"].firstMatch),
+            ("profile", app.textFields["username"].firstMatch),
             ("settings", app.staticTexts["Confirm before moving"].firstMatch),
         ] {
             goTo(screen, app)

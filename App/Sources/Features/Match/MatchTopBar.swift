@@ -83,9 +83,8 @@ private struct MatchAvatar: View {
         } else if !controller.isPassAndPlay, let bot = controller.setup.opponent {
             Avatar(bot: bot, size: 33, ring: 2.5)
         } else {
-            let initial = String(controller.playerName(for: color).prefix(1)).uppercased()
-            Avatar(content: .monogram(initial.isEmpty ? "P" : initial, hue: controller.isPassAndPlay ? 0.56 : 0.12),
-                   size: 33, ring: 2.5)
+            Avatar(person: controller.playerName(for: color), picture: controller.setup.opponentPicture,
+                   hue: controller.isPassAndPlay ? 0.56 : 0.12, size: 33, ring: 2.5)
         }
     }
 }

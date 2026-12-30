@@ -7,7 +7,6 @@ struct SettingsView: View {
     @Environment(AppStore.self) private var store
     @Environment(AccountSession.self) private var account: AccountSession?
     @Environment(\.sound) private var sound
-    @State private var name = ""
 
     var body: some View {
         ScrollView {
@@ -68,16 +67,7 @@ struct SettingsView: View {
                     toggle("Haptics", icon: "waveform", tile: Color(hex: 0xA89E8A), \.haptics)
                 }
 
-                section("Profile") {
-                    row("Name", icon: "person.fill", tile: Palette.sage500) {
-                        TextField("Name", text: $name)
-                            .multilineTextAlignment(.trailing)
-                            .foregroundStyle(Palette.ink2)
-                            .submitLabel(.done)
-                            .onSubmit(saveName)
-                            .frame(maxWidth: 170)
-                    }
-                    divider
+                section("About") {
                     NavigationLink(value: Route.licenses) {
                         row("About & Licenses", icon: "info", tile: Color(hex: 0xA89E8A)) {
                             HStack(spacing: 6) {
@@ -101,17 +91,7 @@ struct SettingsView: View {
         .scrollDismissesKeyboard(.interactively)
         .tint(Palette.sage600)
         .pushedScreen("Settings")
-        .onAppear { name = store.profile.name }
-        // Signing in or out can bring another name.
-        .onChange(of: store.profile.name) { _, new in name = new }
-        .onDisappear(perform: saveName)
         .accessibilityIdentifier("settingsList")
-    }
-
-    private func saveName() {
-        let trimmed = name.trimmingCharacters(in: .whitespaces)
-        guard !trimmed.isEmpty else { return }
-        store.update { $0.name = String(trimmed.prefix(18)) }
     }
 
     private func setting<T>(_ key: WritableKeyPath<GameSettings, T>) -> Binding<T> {

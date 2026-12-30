@@ -9,6 +9,7 @@ import MatchLink
 /// The other player, played by `LocalReferee` itself.
 public struct LocalFriend: Sendable {
     public var name: String
+    public var picture: ProfilePicture?
     /// Played first, in order; an action that is not legal when its turn comes is skipped.
     public var script: [Action]
     /// Afterwards, random legal actions; false leaves the friend waiting.
@@ -16,9 +17,10 @@ public struct LocalFriend: Sendable {
     public var acceptsDraw: Bool
     public var acceptsRematch: Bool
 
-    public init(name: String = "Friend", script: [Action] = [], playsRandomly: Bool = true,
+    public init(name: String = "Friend", picture: ProfilePicture? = nil, script: [Action] = [], playsRandomly: Bool = true,
                 acceptsDraw: Bool = true, acceptsRematch: Bool = true) {
         self.name = name
+        self.picture = picture
         self.script = script
         self.playsRandomly = playsRandomly
         self.acceptsDraw = acceptsDraw
@@ -154,7 +156,8 @@ public final class LocalReferee {
 
     /// The friend opens a room for the phone to join, and returns its code.
     public func friendCreates(_ timeControl: TimeControl) -> String {
-        let opened = open(.create(versions: .current, name: friend?.name ?? "Friend", clock: timeControl.clock))
+        let opened = open(.create(versions: .current, name: friend?.name ?? "Friend", clock: timeControl.clock,
+                                  picture: friend?.picture?.rawValue))
         if case .success(let deliveries) = opened {
             friendSeat = .host
             send(deliveries)
@@ -165,7 +168,8 @@ public final class LocalReferee {
     /// The friend joins the room the phone created.
     public func friendJoins() {
         guard var joined = room else { return }
-        let message = ClientMessage.join(versions: .current, code: joined.code, name: friend?.name ?? "Friend")
+        let message = ClientMessage.join(versions: .current, code: joined.code, name: friend?.name ?? "Friend",
+                                         picture: friend?.picture?.rawValue)
         guard case .success(let deliveries) = joined.join(message, token: hex(32), now: now) else { return }
         room = joined
         friendSeat = .guest

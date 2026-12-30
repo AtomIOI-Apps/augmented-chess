@@ -17,6 +17,8 @@ public struct Replica: Sendable {
     public private(set) var color: PlayerColor
     /// Two-element arrays are indexed by `PlayerColor.rawValue`.
     public private(set) var names: [String]
+    /// `pictureID`s; nil where the server passed none on.
+    public private(set) var pictures: [String?]
     public private(set) var started: Bool
     /// As of the last snapshot; zeroed for whoever the latest entry charged. The app counts on.
     public private(set) var thinkingMs: [Int]
@@ -40,6 +42,7 @@ public struct Replica: Sendable {
         state = rebuilt
         color = snapshot.color
         names = snapshot.names
+        pictures = snapshot.pictures ?? [nil, nil]
         started = snapshot.started
         thinkingMs = snapshot.thinkingMs
         drawOffer = snapshot.drawOffer

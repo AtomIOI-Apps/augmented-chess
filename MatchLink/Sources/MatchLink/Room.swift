@@ -72,6 +72,8 @@ public struct Room: Codable, Sendable {
     // Indexed by Seat.rawValue.
     private var tokens: [String]
     private var names: [String]
+    /// Nil in rooms saved before pictures were kept.
+    private var pictures: [String?]?
     private var ready = [false, false]
     private var counters = [0, 0]
     private var lastDrawOfferTurn: [Int?] = [nil, nil]
@@ -115,7 +117,7 @@ public struct Room: Codable, Sendable {
         _ message: ClientMessage, roomID: String, code: String, token: String, seed: UInt64,
         hostPlaysWhite: Bool, now: Int
     ) -> Result<(room: Room, deliveries: [Delivery]), RefusalReason> {
-        guard case .create(let versions, let name, let clock) = message else { return .failure(.badRequest) }
+        guard case .create(let versions, let name, let clock, let picture) = message else { return .failure(.badRequest) }
         guard versions.isServed else { return .failure(.wrongVersion) }
         guard let clock else { return .failure(.untimed) }
         guard (1...maxInitialMs).contains(clock.initialMs), (0...maxIncrementMs).contains(clock.incrementMs) else {
@@ -124,12 +126,14 @@ public struct Room: Codable, Sendable {
         guard !roomID.isEmpty, !code.isEmpty, !token.isEmpty else { return .failure(.badRequest) }
         let room = Room(
             id: roomID, code: code, clock: clock, createdAt: now, tokens: [token], names: [displayName(name)],
+            pictures: [pictureID(picture)],
             hostColor: hostPlaysWhite ? .white : .black, seed: seed, versions: versions)
         return .success((room, [Delivery(.host, .seated(roomID: roomID, token: token, code: code, color: nil))]))
     }
 
     private init(
         id: String, code: String, clock: ClockConfig, createdAt: Int, tokens: [String], names: [String],
+        pictures: [String?],
         hostColor: PlayerColor, seed: UInt64, versions: Versions
     ) {
         self.id = id
@@ -138,6 +142,7 @@ public struct Room: Codable, Sendable {
         self.createdAt = createdAt
         self.tokens = tokens
         self.names = names
+        self.pictures = pictures
         self.hostColor = hostColor
         self.seed = seed
         rulesNumber = versions.rulesNumber
@@ -146,7 +151,7 @@ public struct Room: Codable, Sendable {
 
     /// Handles `join`. On success the sender is the guest seat. A code works once.
     public mutating func join(_ message: ClientMessage, token: String, now: Int) -> Result<[Delivery], RefusalReason> {
-        guard case .join(let versions, let code, let name) = message else { return .failure(.badRequest) }
+        guard case .join(let versions, let code, let name, let picture) = message else { return .failure(.badRequest) }
         guard versions.isServed else { return .failure(.wrongVersion) }
         guard code == self.code else { return .failure(.unknownCode) }
         guard tokens.count == 1 else { return .failure(.codeUsed) }
@@ -156,6 +161,7 @@ public struct Room: Codable, Sendable {
         guard !token.isEmpty, token != tokens[0], let fresh = newMatch(seed: seed) else { return .failure(.badRequest) }
         tokens.append(token)
         names.append(displayName(name))
+        pictures = (pictures ?? [nil]) + [pictureID(picture)]
         online[Seat.guest.rawValue] = true
         state = fresh
         startBy = now + Self.startTimeoutMs
@@ -543,6 +549,7 @@ public struct Room: Codable, Sendable {
             rematchOffers: colors.filter { rematchOffers[self.seat(of: $0).rawValue] },
             connected: colors.map { online[self.seat(of: $0).rawValue] }, result: result,
             lastCounter: counters[seat.rawValue], opponentLeft: left[seat.other.rawValue],
-            awayMsLeft: tellsAbsence ? colors.map { awayMsLeft(self.seat(of: $0), now: now) } : nil)
+            awayMsLeft: tellsAbsence ? colors.map { awayMsLeft(self.seat(of: $0), now: now) } : nil,
+            pictures: pictures.map { known in colors.map { known[self.seat(of: $0).rawValue] } })
     }
 }

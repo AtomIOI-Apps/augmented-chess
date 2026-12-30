@@ -424,20 +424,19 @@ struct GameReviewView: View {
     private func playerAvatar(for color: PlayerColor, in game: ReviewGame, size: CGFloat) -> some View {
         if game.setup.opponentKind == .samePhone {
             if color == (game.setup.playedWhite ? .white : .black) {
-                Avatar(profile: store.profile, size: size, ring: 1.5, showLevel: false)
+                Avatar(profile: store.profile, size: size, ring: 1.5)
             } else {
                 let name = game.playerName(for: color)
                 let initial = String(name.prefix(1)).uppercased()
                 Avatar(content: .monogram(initial.isEmpty ? "P" : initial, hue: 0.56), size: size, ring: 1.5, level: nil)
             }
         } else if color == game.setup.humanColor {
-            Avatar(profile: store.profile, size: size, ring: 1.5, showLevel: false)
+            Avatar(profile: store.profile, size: size, ring: 1.5)
         } else if let bot = game.setup.opponent ?? record.opponentBotID.flatMap(BotRoster.bot(id:)) {
             Avatar(bot: bot, size: size, ring: 1.5, showLevel: false)
         } else {
-            let name = game.playerName(for: color)
-            let initial = String(name.prefix(1)).uppercased()
-            Avatar(content: .monogram(initial.isEmpty ? "O" : initial, hue: 0.12), size: size, ring: 1.5, level: nil)
+            Avatar(person: game.playerName(for: color), picture: game.setup.opponentPicture, hue: 0.12, fallback: "O",
+                   size: size, ring: 1.5)
         }
     }
 

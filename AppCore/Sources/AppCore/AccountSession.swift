@@ -76,10 +76,7 @@ public final class AccountSession {
         defer { isSigningIn = false }
         do {
             let login = try await server.signInWithApple(identityToken: identityToken, nonce: nonce)
-            let given = name?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-            if !given.isEmpty, store.profile.name == PlayerProfile().name {
-                store.update { $0.name = String(given.prefix(18)) }
-            }
+            if let name, store.profile.name == PlayerProfile().name { store.rename(name) }
             logins.login = login
             self.login = login
             isSignedIn = true

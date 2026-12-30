@@ -232,6 +232,8 @@ public struct MatchSetup: Identifiable, Hashable, Sendable {
     /// An online match against a friend. Rematches and next matches never carry it over: the
     /// referee starts those.
     public var isRemote = false
+    /// The friend's picture in an online match, if the referee passed one on.
+    public var opponentPicture: ProfilePicture?
 
     public init(id: UUID = UUID(), mode: GameMode, opponent: BotProfile?, opponentName: String,
                 playerName: String, timeControl: TimeControl, draftStyle: DraftStyle,
@@ -623,8 +625,14 @@ public struct GameSettings: Codable, Equatable, Sendable {
 }
 
 public struct PlayerProfile: Codable, Equatable, Sendable {
+    /// The username, which other players see.
     public var name: String
-    public var crest: String
+    /// Not shown any more. Older builds cannot read a profile without it.
+    public private(set) var crest = "crest-hooded"
+    /// Raw value of a `ProfilePicture`. Optional so saves from older builds still decode; use `picture`.
+    public var pictureID: String?
+    /// The player's own picture, a small JPEG. It counts before `pictureID`.
+    public var photo: Data?
     public var rating: Int
     public var peakRating: Int
     public var xp: Int
@@ -639,9 +647,8 @@ public struct PlayerProfile: Codable, Equatable, Sendable {
     /// Optional so saves from older builds still decode.
     public var lastSeenStreak: Int?
 
-    public init(name: String = "Player", crest: String = "crest-hooded", rating: Int = Elo.startingRating) {
+    public init(name: String = "Player", rating: Int = Elo.startingRating) {
         self.name = name
-        self.crest = crest
         self.rating = rating
         peakRating = rating
         xp = 0
@@ -692,7 +699,3 @@ public enum PieceTheme: String, Codable, Sendable, CaseIterable, Identifiable {
     public var title: String { self == .classic ? "Ivory & Charcoal" : "Boxwood & Rosewood" }
 }
 
-public enum Crest: String, CaseIterable, Sendable {
-    case hooded = "crest-hooded"
-    public var asset: String { rawValue }
-}

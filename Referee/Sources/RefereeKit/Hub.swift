@@ -70,7 +70,7 @@ actor Hub {
         case .create:
             return await create(message, on: socket, address: address)
 
-        case .join(let versions, let code, let name):
+        case .join(let versions, let code, let name, let picture):
             guard versions.isServed else { return .failure(.wrongVersion) }
             guard !blocked(address) else { return .failure(.tryLater) }
             let normal = normalizedCode(code)
@@ -78,7 +78,7 @@ actor Hub {
                 countWrong(address)
                 return .failure(.unknownCode)
             }
-            let join = ClientMessage.join(versions: versions, code: normal, name: name)
+            let join = ClientMessage.join(versions: versions, code: normal, name: name, picture: picture)
             if let reason = await host.join(join, token: Secrets.hex(bytes: 16), on: socket) {
                 if reason == .codeUsed || reason == .codeExpired { countWrong(address) }
                 return .failure(reason)

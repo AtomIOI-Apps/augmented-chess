@@ -63,14 +63,9 @@ final class AugmentedChessUITests: XCTestCase {
         app.swipeDown()
         settle(0.6)
 
-        let gear = app.buttons["profileSettings"]
-        if gear.waitForExistence(timeout: 3) {
-            gear.tap()
-            settle(1.2)
-            shot("08-settings")
-            app.navigationBars.buttons.element(boundBy: 0).tap()
-            settle(0.8)
-        }
+        goTo("settings", app)
+        settle(1.2)
+        shot("08-settings")
 
         goTo("play", app)
         XCTAssertTrue(play.waitForExistence(timeout: 5))
