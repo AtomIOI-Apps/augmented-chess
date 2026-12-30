@@ -1,6 +1,6 @@
 import XCTest
 
-/// The drawer behind the crest at the top left, the only way between the main screens.
+/// The drawer behind the button at the top right, the only way between the main screens.
 extension XCTestCase {
     private func whenHittable(_ element: XCUIElement, line: UInt) -> XCUIElement {
         XCTAssertTrue(element.waitForExistence(timeout: 10), "\(element) appears", line: line)
@@ -57,15 +57,22 @@ final class DrawerUITests: XCTestCase {
         XCTAssertFalse(app.tabBars.firstMatch.exists, "no bottom bar")
         XCTAssertFalse(app.buttons["settingsButton"].exists, "no gear")
 
+        // Both buttons are where a right thumb is.
+        let menu = app.buttons["menuButton"].firstMatch, profile = app.buttons["profileButton"].firstMatch
+        XCTAssertGreaterThan(menu.frame.minX, app.frame.width * 0.75)
+        XCTAssertGreaterThan(profile.frame.minX, app.frame.width / 2)
+        XCTAssertLessThanOrEqual(profile.frame.maxX, menu.frame.minX, "the buttons do not overlap")
+
         openDrawer(app)
         shot(app, "131-drawer")
+        XCTAssertGreaterThan(app.buttons["menu-play"].firstMatch.frame.minX, app.frame.width * 0.15, "it opens on the right")
         XCTAssertTrue(app.buttons["menu-play"].isSelected)
-        app.coordinate(withNormalizedOffset: CGVector(dx: 0.95, dy: 0.5)).tap()
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.05, dy: 0.5)).tap()
         waitForDrawerToClose(app)
         XCTAssertTrue(play.isHittable, "a tap beside the drawer closes it")
 
         openDrawer(app)
-        app.buttons["menu-history"].firstMatch.swipeLeft()
+        app.buttons["menu-history"].firstMatch.swipeRight()
         waitForDrawerToClose(app)
         XCTAssertTrue(play.isHittable, "a swipe closes the drawer and picks nothing")
 
@@ -83,5 +90,8 @@ final class DrawerUITests: XCTestCase {
         }
         goTo("play", app)
         XCTAssertTrue(play.waitForExistence(timeout: 5) && play.isHittable)
+        profile.tap()
+        XCTAssertTrue(app.buttons["menuButton"].firstMatch.waitForExistence(timeout: 5))
+        XCTAssertTrue(play.waitForNonExistence(timeout: 5) || !play.isHittable, "the picture opens the profile")
     }
 }

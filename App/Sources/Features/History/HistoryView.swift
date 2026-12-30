@@ -44,7 +44,7 @@ struct HistoryView: View {
         let shown = store.matches.filter { (filter.mode == nil || $0.mode == filter.mode) && matchesQuery($0) }
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 0, pinnedViews: []) {
-                ZStack(alignment: .topTrailing) {
+                ZStack(alignment: .topLeading) {
                     ScreenTitle(title: "History")
                         .frame(maxWidth: .infinity)
                     if !store.matches.isEmpty {
