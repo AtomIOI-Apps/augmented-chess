@@ -130,7 +130,7 @@ public struct OnlineService {
         if arguments.contains("-uiTestOnline") {
             let scripted = arguments.contains("-uiTestOnlineMatch")
             let referee = LocalReferee(hostPlaysWhite: scripted ? true : nil,
-                                       friend: LocalFriend(name: "Alex", playsRandomly: true))
+                                       friend: LocalFriend(name: "Alex", picture: .knight, playsRandomly: true))
             let seats = SavedSeatStore(fileURL: nil)
             let late = arguments.contains("-uiTestOnlineClosedLate")
             if late || arguments.contains("-uiTestOnlineClosed") {

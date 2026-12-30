@@ -298,7 +298,7 @@ struct SignUpView: View {
             return ("Your account is ready", "Welcome\(name)",
                     "Ready for your first match? \(rival) plays gently and is a good place to start.")
         case .welcome(.existing?):
-            return ("Signed in with Apple", "Welcome back\(name)", "Your level, games and settings are on this iPhone again.")
+            return ("Signed in with Apple", "Welcome back\(name)", "Your games and settings are on this iPhone again.")
         case .welcome(nil):
             var text = "Your account syncs in a moment."
             if case .failed(let problem) = account?.sync { text = problem.message }

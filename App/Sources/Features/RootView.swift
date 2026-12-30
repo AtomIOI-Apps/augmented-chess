@@ -13,7 +13,6 @@ enum AppTab: String, CaseIterable, Hashable {
 
 /// Pushed destinations shared by every tab's navigation stack.
 enum Route: Hashable {
-    case settings
     case themes
     case licenses
 }
@@ -64,7 +63,6 @@ extension View {
     func appRoutes() -> some View {
         navigationDestination(for: Route.self) { route in
             switch route {
-            case .settings: SettingsView()
             case .themes: ThemesView()
             case .licenses: LicensesView()
             }
