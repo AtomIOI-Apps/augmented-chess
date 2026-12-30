@@ -41,6 +41,15 @@ public func displayName(_ raw: String) -> String {
     return name.isEmpty ? defaultName : String(name)
 }
 
+public let maxPictureLength = 24
+
+/// The id of one of the app's own pictures, never a picture itself. Anything else is dropped.
+public func pictureID(_ raw: String?) -> String? {
+    guard let raw, (1...maxPictureLength).contains(raw.utf8.count),
+          raw.utf8.allSatisfy({ (97...122).contains($0) || (48...57).contains($0) || $0 == 45 }) else { return nil }
+    return raw
+}
+
 public enum RefusalReason: String, Error, Codable, Hashable, Sendable {
     case wrongVersion
     /// Online matches are always timed.
@@ -110,6 +119,8 @@ public struct Snapshot: Codable, Hashable, Sendable {
     public var opponentLeft: Bool
     /// How long each player still has to come back; nil for a player who is here. From protocol 2.
     public var awayMsLeft: [Int?]?
+    /// Which of the app's pictures each player has, if known. Servers and phones without it leave it out.
+    public var pictures: [String?]?
 }
 
 private enum TypeKey: String, CodingKey { case type }
@@ -128,8 +139,9 @@ private func decodeType<T: RawRepresentable>(
 // MARK: - Phone to referee
 
 public enum ClientMessage: Codable, Hashable, Sendable {
-    case create(versions: Versions, name: String, clock: ClockConfig?)
-    case join(versions: Versions, code: String, name: String)
+    /// `picture` is a `pictureID`. Servers that do not know it ignore it.
+    case create(versions: Versions, name: String, clock: ClockConfig?, picture: String? = nil)
+    case join(versions: Versions, code: String, name: String, picture: String? = nil)
     case resume(versions: Versions, roomID: String, token: String)
     case ready(game: Int)
     case act(game: Int, counter: Int, action: Action)
@@ -144,7 +156,7 @@ public enum ClientMessage: Codable, Hashable, Sendable {
     }
 
     private enum Key: String, CodingKey {
-        case name, clock, code, roomID, token, game, counter, action, accept
+        case name, clock, code, roomID, token, game, counter, action, accept, picture
     }
 
     public init(from decoder: any Decoder) throws {
@@ -156,9 +168,12 @@ public enum ClientMessage: Codable, Hashable, Sendable {
         case .create:
             self = .create(
                 versions: try Versions(from: decoder), name: try string(.name),
-                clock: try c.decodeIfPresent(ClockConfig.self, forKey: .clock))
+                clock: try c.decodeIfPresent(ClockConfig.self, forKey: .clock),
+                picture: try? c.decodeIfPresent(String.self, forKey: .picture))
         case .join:
-            self = .join(versions: try Versions(from: decoder), code: try string(.code), name: try string(.name))
+            self = .join(
+                versions: try Versions(from: decoder), code: try string(.code), name: try string(.name),
+                picture: try? c.decodeIfPresent(String.self, forKey: .picture))
         case .resume:
             self = .resume(versions: try Versions(from: decoder), roomID: try string(.roomID), token: try string(.token))
         case .ready: self = .ready(game: try game())
@@ -183,16 +198,18 @@ public enum ClientMessage: Codable, Hashable, Sendable {
             try c.encode(game, forKey: .game)
         }
         switch self {
-        case .create(let versions, let name, let clock):
+        case .create(let versions, let name, let clock, let picture):
             try tag(.create)
             try versions.encode(to: encoder)
             try c.encode(name, forKey: .name)
             try c.encodeIfPresent(clock, forKey: .clock)
-        case .join(let versions, let code, let name):
+            try c.encodeIfPresent(picture, forKey: .picture)
+        case .join(let versions, let code, let name, let picture):
             try tag(.join)
             try versions.encode(to: encoder)
             try c.encode(code, forKey: .code)
             try c.encode(name, forKey: .name)
+            try c.encodeIfPresent(picture, forKey: .picture)
         case .resume(let versions, let roomID, let token):
             try tag(.resume)
             try versions.encode(to: encoder)

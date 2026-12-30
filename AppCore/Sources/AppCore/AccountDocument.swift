@@ -4,12 +4,20 @@ import Foundation
 
 struct AccountDocument: Codable, Equatable, Sendable {
     /// Raise it when an older app would lose something by writing the document back.
-    static let currentVersion = 1
-    var version = currentVersion
+    static let currentVersion = 2
+    /// 2: with a picture, which older apps would drop. Without one they can go on writing it.
+    var version = 1
     var profile: PlayerProfile
     /// Newest first.
     var matches: [MatchRecord]
     var profileChangedAt: Date?
+
+    init(profile: PlayerProfile, matches: [MatchRecord], profileChangedAt: Date? = nil) {
+        self.profile = profile
+        self.matches = matches
+        self.profileChangedAt = profileChangedAt
+        version = profile.pictureID == nil && profile.photo == nil ? 1 : 2
+    }
 
     /// Throws `updateNeeded` for a document this version of the app must not write over.
     static func read(_ data: Data) throws(AccountError) -> AccountDocument {

@@ -90,7 +90,12 @@ public final class AppStore {
     /// Nobody has played or chosen anything here yet: the sign-up screen comes first.
     public var awaitsFirstPlayer: Bool { !profile.onboarded && matches.isEmpty }
 
-    public var stats: CareerStats { CareerStats(records: matches, profile: profile, now: now()) }
+    public var stats: CareerStats { stats(for: nil) }
+
+    /// Of one mode, or of every match.
+    public func stats(for mode: GameMode?) -> CareerStats {
+        CareerStats(records: mode.map { mode in matches.filter { $0.mode == mode } } ?? matches, profile: profile, now: now())
+    }
 
     public func update(_ body: (inout PlayerProfile) -> Void) {
         var p = profile

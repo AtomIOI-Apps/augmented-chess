@@ -5,7 +5,6 @@ import Foundation
 import MatchLink
 
 /// The longest name the referee keeps.
-public let onlineNameLimit = maxNameLength
 
 extension OnlineCode {
     /// The letters and digits in what was typed or pasted, however it was spaced or cased.

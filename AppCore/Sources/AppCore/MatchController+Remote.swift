@@ -47,6 +47,7 @@ extension MatchController {
             playerName: replica.names[me.rawValue], timeControl: time ?? .untimed, draftStyle: .classic,
             playedWhite: me == .white)
         setup.isRemote = true
+        setup.opponentPicture = replica.pictures[me.opponent.rawValue].flatMap(ProfilePicture.init(rawValue:))
         return setup
     }
 
