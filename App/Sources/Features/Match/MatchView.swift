@@ -32,6 +32,8 @@ struct MatchView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var showResult = false
     @State private var review: MatchRecord?
+    /// Where a review opens that was on the screen when the app was closed.
+    @State private var reviewStart: Int?
     /// What the open review shows on this match's 3D board.
     @State private var reviewStage = ReviewStage()
     /// A review was closed: the board and HUD of the match are gone until a rematch.
@@ -530,6 +532,7 @@ struct MatchView: View {
                         noAnimation.disablesAnimations = true
                         withTransaction(noAnimation) {
                             reviewStage = ReviewStage()
+                            reviewStart = nil
                             review = recorded
                         }
                     }
@@ -538,6 +541,7 @@ struct MatchView: View {
                 }
                 MatchResultView(
                     controller: controller,
+                    returns: restoring && saved?.isFinished == true,
                     playAgainTitle: QuickStart.nextTitle(for: controller.setup.mode),
                     rematch: online.map {
                         OnlineRematchState.of($0.session.rematch, friendName: controller.setup.opponentName,
@@ -557,7 +561,10 @@ struct MatchView: View {
                     record: reviewRecord,
                     backButtonTitle: "Back to Result",
                     stage: reviewStage,
+                    startStep: reviewStart,
+                    onStep: { savedMatches?.noteReview(step: $0, of: controller) },
                     onClose: {
+                        savedMatches?.noteReview(step: nil, of: controller)
                         var noAnimation = Transaction()
                         noAnimation.disablesAnimations = true
                         withTransaction(noAnimation) {
@@ -1021,6 +1028,7 @@ struct MatchView: View {
     private func handleMatchFinished(_ finished: Bool) {
         finishTask?.cancel()
         finishTask = nil
+        if finished, let controller, let saved, saved.isFinished, restoring { return reopenEnd(of: controller, saved) }
         guard finished, !leaving, let controller, let sequence = finishSequence(controller) else { return }
         if online == nil, let savedMatches {
             savedMatches.finish(controller)
@@ -1030,6 +1038,25 @@ struct MatchView: View {
         }
         finishTask = Task { @MainActor in
             await playFinish(sequence, of: controller)
+        }
+    }
+
+    /// The app was closed on the result or in the review: the same page again, without ceremony.
+    private func reopenEnd(of controller: MatchController, _ saved: SavedMatch) {
+        savedMatches?.finish(controller)
+        var noAnimation = Transaction()
+        noAnimation.disablesAnimations = true
+        withTransaction(noAnimation) {
+            showResult = true
+            guard let step = saved.reviewStep, let recorded = controller.recordedMatch,
+                  store.missingMoves(of: recorded) == nil else { return }
+            reviewStart = step
+            review = recorded
+            if isFlat {
+                // The review brings its own flat board, so none of the match's reports.
+                boardReady = true
+                boardSettled = true
+            }
         }
     }
 
