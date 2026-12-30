@@ -24,6 +24,9 @@ struct GameReviewView: View {
     var backButtonTitle: String = "Back"
     /// Set when a 3D board and its garden already stand behind this view; it then draws neither.
     var stage: ReviewStage? = nil
+    /// Where it opens; nil is the last position.
+    var startStep: Int? = nil
+    var onStep: (Int) -> Void = { _ in }
     let onClose: () -> Void
 
     @Environment(AppStore.self) private var store
@@ -103,7 +106,7 @@ struct GameReviewView: View {
         case .failure(let problem):
             state = .unavailable(problem.message)
         case .success(let game):
-            state = .ready(GameReview(game))
+            state = .ready(GameReview(game, at: startStep))
         }
     }
 
@@ -212,6 +215,7 @@ struct GameReviewView: View {
         .onChange(of: snapshot, initial: true) { _, now in
             stage?.board = now.boardView == .topDown ? .hidden : .shows(now)
         }
+        .onChange(of: review.index, initial: true) { _, index in onStep(index) }
         .onChange(of: review.index) { _, _ in
             let spoken = review.step.kind == .start ? "Start position" : review.step.text.spoken
             AccessibilityNotification.Announcement(spoken).post()

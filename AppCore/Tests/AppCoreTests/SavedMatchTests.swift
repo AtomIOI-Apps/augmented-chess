@@ -312,7 +312,7 @@ final class SavedMatchTests: XCTestCase {
     ]
 
     func testKilledAnywhereAroundTheEnd() throws {
-        enum Kill: CaseIterable { case beforeRecord, afterRecord, afterClear }
+        enum Kill: CaseIterable { case beforeRecord, afterRecord, afterClose }
         for (name, fen, end) in ends {
             // What one win, loss or draw is worth.
             let plain = AppStore(fileURL: nil)
@@ -328,9 +328,13 @@ final class SavedMatchTests: XCTestCase {
                 let finished = try Data(contentsOf: phone.matchFile)
                 if kill != .beforeRecord {
                     saved.finish(c)
-                    XCTAssertFalse(phone.hasMatch)
+                    XCTAssertTrue(phone.hasMatch, "its result is on the screen")
                 }
                 if kill == .afterRecord { try finished.write(to: phone.matchFile) }
+                if kill == .afterClose {
+                    saved.close(c)
+                    XCTAssertFalse(phone.hasMatch)
+                }
                 // Two more launches: nothing may be counted again.
                 for _ in 0..<2 {
                     let next = phone.launch()
@@ -340,13 +344,111 @@ final class SavedMatchTests: XCTestCase {
                     XCTAssertEqual(next.history.matches.first?.result, plain.matches.first?.result)
                     XCTAssertEqual(next.history.profile.rating, plain.profile.rating, "\(name) \(kill)")
                     XCTAssertEqual(next.history.profile.xp, plain.profile.xp, "\(name) \(kill)")
-                    XCTAssertFalse(phone.hasMatch, "\(name) \(kill)")
+                    XCTAssertEqual(phone.hasMatch, kill != .afterClose, "\(name) \(kill)")
                     XCTAssertEqual(next.saved.status, .none)
-                    XCTAssertNil(next.saved.matchToReopen())
+                    XCTAssertEqual(next.saved.matchToReopen() != nil, kill != .afterClose, "\(name) \(kill)")
                 }
                 _ = history
+                // The result screen never came up in either: it is not tried again.
+                XCTAssertNil(phone.launch().saved.matchToReopen())
+                XCTAssertFalse(phone.hasMatch)
             }
         }
+    }
+
+    /// The app was left on the result screen and closed by the system.
+    func testAFinishedMatchIsBackUntilItIsLeft() throws {
+        for (name, fen, end) in ends {
+            let phone = try Phone()
+            defer { phone.remove() }
+            let (_, saved) = phone.launch()
+            let c = vsBot(mode: .ranked, fen: fen, time: .blitz5, rules: 3)
+            saved.open(c)
+            end(c)
+            saved.finish(c)
+            c.setPaused(true)
+            for _ in 0..<3 {
+                let next = phone.launch()
+                XCTAssertEqual(next.saved.status, .none, "nothing waits on Play")
+                let match = try XCTUnwrap(next.saved.matchToReopen(), name)
+                XCTAssertEqual(match.id, c.setup.id)
+                let again = match.makeController(settings: settings())
+                XCTAssertTrue(again.isFinished)
+                XCTAssertEqual(again.endReason, c.endReason, name)
+                XCTAssertEqual(again.matchResult, c.matchResult, name)
+                next.saved.open(again)
+                next.saved.finish(again)
+                next.saved.clocksRun(in: again)
+                XCTAssertEqual(next.history.matches.count, 1)
+                XCTAssertEqual(again.recordedMatch, next.history.matches.first, "the stored numbers")
+            }
+            let last = phone.launch()
+            let again = try XCTUnwrap(last.saved.matchToReopen()).makeController(settings: settings())
+            last.saved.close(again)
+            XCTAssertFalse(phone.hasMatch, "left for Play")
+            XCTAssertNil(phone.launch().saved.matchToReopen())
+        }
+    }
+
+    /// The system took the screens, but the app went on running: the same store is asked again.
+    func testTheOpenMatchIsBackWhenOnlyTheScreensWent() throws {
+        let phone = try Phone()
+        defer { phone.remove() }
+        let (history, saved) = phone.launch()
+        XCTAssertNil(saved.matchStillOpen())
+        let c = vsBot(rules: 3)
+        saved.open(c)
+        tapMove(c, "e2", "e4")
+        XCTAssertEqual(saved.matchStillOpen()?.state, c.state, "in the middle of the match")
+        c.resign()
+        saved.finish(c)
+        saved.noteReview(step: 1, of: c)
+        c.setPaused(true)
+        for _ in 0..<4 {
+            let match = try XCTUnwrap(saved.matchStillOpen())
+            XCTAssertTrue(match.isFinished)
+            XCTAssertEqual(match.id, c.setup.id)
+            XCTAssertEqual(match.reviewStep, 1)
+            let again = match.makeController(settings: settings())
+            saved.finish(again)
+            XCTAssertEqual(again.recordedMatch, history.matches.first)
+        }
+        XCTAssertEqual(history.matches.count, 1)
+
+        // Play again on the same screen, whose entry still has the first match's setup.
+        let next = vsBot(rules: 3)
+        saved.open(next)
+        XCTAssertEqual(saved.matchStillOpen()?.id, next.setup.id)
+        saved.releaseScreen()
+        guard case .waiting = saved.status else { return XCTFail("it waits on Play") }
+        XCTAssertNil(saved.matchStillOpen())
+    }
+
+    func testTheReviewIsBackAtItsStep() throws {
+        let phone = try Phone()
+        defer { phone.remove() }
+        let (_, saved) = phone.launch()
+        let c = vsBot(rules: 3)
+        saved.open(c)
+        saved.noteReview(step: 1, of: c)
+        tapMove(c, "e2", "e4")
+        c.resign()
+        saved.finish(c)
+        func reopened() throws -> SavedMatch { try JSONDecoder().decode(SavedMatch.self, from: Data(contentsOf: phone.matchFile)) }
+        XCTAssertNil(try reopened().reviewStep, "a running match has no review")
+        saved.noteReview(step: 1, of: c)
+        // Going to the background writes the match again.
+        c.setPaused(true)
+        XCTAssertEqual(try reopened().reviewStep, 1)
+        XCTAssertEqual(phone.launch().saved.matchToReopen()?.reviewStep, 1)
+        saved.noteReview(step: nil, of: c)
+        XCTAssertNil(try reopened().reviewStep)
+
+        // The next match takes its place.
+        let next = vsBot(rules: 3)
+        saved.open(next)
+        XCTAssertEqual(try reopened().id, next.setup.id)
+        XCTAssertEqual(phone.launch().history.matches.map(\.id), [c.setup.id])
     }
 
     func testAFailedRecordKeepsTheMatch() throws {

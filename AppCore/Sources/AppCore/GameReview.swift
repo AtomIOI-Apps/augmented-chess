@@ -94,7 +94,8 @@ public struct ReviewGame: Sendable {
                 let kind: Step.Kind = if case .ability = action { .ability } else { state.lastEvents.count > 1 ? .pair : .move }
                 add(kind, number: number, mover: color,
                     text: MoveNotation.turn(action, by: color, before: before, after: state,
-                                            isMate: state.isOver && record.endReason == .checkmate, engine: engine),
+                                            isMate: state.outcome?.reason == .checkmate && [.checkmate, .sixfoldCheck].contains(record.endReason),
+                                            engine: engine),
                     givesCheck: state.outcome == nil && engine.isInCheck(state, color.opponent))
             } else if state.draftHistory.count > before.draftHistory.count, let draft = state.draftHistory.last {
                 add(.draft, number: number,
@@ -152,11 +153,11 @@ public final class GameReview {
     @ObservationIgnored private var playing = 0
     @ObservationIgnored private var projections: [Int: MatchProjection] = [:]
 
-    /// Opens on the last position.
-    public init(_ game: ReviewGame, wait: @escaping Wait = OnlineSession.sleep) {
+    /// Opens on the last position, or on `step`.
+    public init(_ game: ReviewGame, at step: Int? = nil, wait: @escaping Wait = OnlineSession.sleep) {
         self.game = game
         self.wait = wait
-        index = game.steps.count - 1
+        index = min(max(0, step ?? .max), game.steps.count - 1)
         bottom = game.viewer
         batch = MoveAnimationBatch(sequence: 0, events: [], mover: nil)
     }
@@ -169,7 +170,10 @@ public final class GameReview {
     /// that, but a review never shows the draft panel.
     public var projection: MatchProjection {
         if let known = projections[index] { return known }
-        let made = game.engine.boardProjection(game.state(at: index), viewer: game.viewer)
+        var state = game.state(at: index)
+        // Records from before the sixth check won over mate keep the board they ended with.
+        if game.record.endReason == .sixfoldCheck { state = game.engine.countingSixthCheck(state) }
+        let made = game.engine.boardProjection(state, viewer: game.viewer)
         projections[index] = made
         return made
     }

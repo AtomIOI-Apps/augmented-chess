@@ -6,6 +6,8 @@ import ChessCore
 /// (from `controller.recordedMatch`), optional augment drawer (when enabled), and actions.
 struct MatchResultView: View {
     let controller: MatchController
+    /// It was on the screen when the app was closed: no ceremony again.
+    var returns = false
     var playAgainTitle = "Play Again"
     /// Set after an online game.
     var rematch: OnlineRematchState? = nil
@@ -86,7 +88,7 @@ struct MatchResultView: View {
         ZStack {
             boardScrim
 
-            if tone == .win, !reduceMotion {
+            if tone == .win, !reduceMotion, !returns {
                 ConfettiBurst().zIndex(1)
             }
 
@@ -110,7 +112,7 @@ struct MatchResultView: View {
             startCeremony()
         }
         .onChange(of: appeared) { _, shown in
-            guard shown else { return }
+            guard shown, !returns else { return }
             switch tone {
             case .win: haptics?.play(.win)
             case .loss: haptics?.play(.loss)
@@ -175,7 +177,7 @@ struct MatchResultView: View {
     }
 
     private func startCeremony() {
-        guard !reduceMotion else {
+        guard !reduceMotion, !returns else {
             titleProgress = 1
             laurelProgress = 1
             barFilled = true

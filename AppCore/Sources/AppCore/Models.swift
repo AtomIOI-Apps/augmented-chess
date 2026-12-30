@@ -357,6 +357,10 @@ public struct MatchSetup: Identifiable, Hashable, Sendable {
             scenario = MatchScenario(startFEN: "rnbqkbnr/ppp2ppp/3p4/8/8/8/PPPP1PPP/RNBQKBNR w KQkq - 0 1", replies: ["c7c6", "a7a6", "h7h6"])
             scenario.cards = [ScenarioCard(id: SixfoldCheck.id, counters: [SixfoldCheck.counterKey: 2]),
                               ScenarioCard(id: SixfoldCheck.id, owner: .black, counters: [SixfoldCheck.counterKey: 4])]
+        case "sixthmate":
+            // Ra1-a8 is White's sixth check and mate.
+            scenario = MatchScenario(startFEN: "6k1/5ppp/8/8/8/8/8/R5K1 w - - 0 1", replies: [])
+            scenario.cards = [ScenarioCard(id: SixfoldCheck.id, counters: [SixfoldCheck.counterKey: 5])]
         case "doublecheck":
             // Ne4-f6 opens the Rook's file: two vines, one of them from a Knight.
             scenario = MatchScenario(startFEN: "r2qk2r/ppp2ppp/8/8/4N3/8/PPPP1PPP/R1BQR1K1 w kq - 0 1", replies: ["e8f8", "a7a6"])
