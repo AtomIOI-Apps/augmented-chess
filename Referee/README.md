@@ -15,11 +15,21 @@ Linux and macOS only. The app never depends on this package.
 | `REFEREE_HOST` | `127.0.0.1` | listen address |
 | `REFEREE_PORT` | `8787` | |
 | `REFEREE_DATA` | `referee-data` | data folder, created with mode 0700 |
+| `REFEREE_APPLE_AUDIENCE` | empty | the app's bundle identifier; turns accounts on |
 | `REFEREE_TRUSTED_PROXIES` | empty | comma-separated peers whose `CF-Connecting-IP` is believed |
 
 Limits are in `Sources/RefereeKit/Settings.swift`. The data folder holds one JSON file per room
 (display names, moves and the seat tokens) and a heartbeat. SIGTERM saves and closes. To remove
 the server, stop it and delete the binary and the data folder.
+
+## Accounts
+
+Sign in with Apple, then the player's profile, history and the moves of the newest games follow
+them to any phone. The routes are listed in `Sources/RefereeKit/AccountRoutes.swift`. The server
+stores the data as the app sends it, in `accounts/<id>/` in the data folder, with only the hash of
+each session token. The server needs to reach `appleid.apple.com` for Apple's public keys, and a
+reverse proxy has to pass `/v1/account` on with its `Authorization` and `Account-*` headers. Back up
+the `accounts` folder: unlike a room, it cannot be played again.
 
 ## Run it locally
 

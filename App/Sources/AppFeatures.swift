@@ -7,6 +7,8 @@ enum AppFeatures {
     static let augmentDrafts = true
     /// Online friend duels. Off until the match screen lands; `-uiTestOnline` turns it on.
     static let onlineDuel = true
+    /// Sign in with Apple and the player's data on every phone. Needs a server with accounts turned on.
+    static let accounts = true
     /// Card effects on the 3D board, and their row in Settings. The 2D board has none.
     static let boardEffects = true
     /// The effect gallery's launch arguments show them in any case.

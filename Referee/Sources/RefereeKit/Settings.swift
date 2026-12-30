@@ -24,6 +24,17 @@ public struct Limits: Sendable {
     public var heartbeat = Duration.seconds(5)
     public var sweep = Duration.seconds(180)
 
+    public var signInTries = 30
+    public var signInWindowMs = 10 * 60 * 1_000
+    public var sessionsPerAccount = 20
+    public var maxAccounts = 20_000
+    /// Profile and history.
+    public var maxDocumentBytes = 8 * 1024 * 1024
+    /// The moves of one game.
+    public var maxGameBytes = 512 * 1024
+    /// The app keeps the moves of 200; the rest is room for two phones that sync at once.
+    public var gamesPerAccount = 250
+
     public init() {}
 }
 
@@ -33,6 +44,8 @@ public struct Settings: Sendable {
     public var dataFolder: String
     /// Peers whose `CF-Connecting-IP` header is believed.
     public var trustedProxies: Set<String> = []
+    /// The app's bundle identifier, which Apple's tokens are made out to. Nil: no accounts.
+    public var appleAudience: String?
     public var limits = Limits()
 
     public init(dataFolder: String) {
@@ -57,6 +70,9 @@ public struct Settings: Sendable {
         if let list = environment["REFEREE_TRUSTED_PROXIES"] {
             settings.trustedProxies = Set(
                 list.split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty })
+        }
+        if let audience = environment["REFEREE_APPLE_AUDIENCE"], !audience.isEmpty {
+            settings.appleAudience = audience
         }
         return settings
     }

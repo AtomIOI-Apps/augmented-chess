@@ -389,6 +389,12 @@ public final class SavedMatchStore {
         settle()
     }
 
+    /// The player signed out: the next one must not play or record this match.
+    public func dropForSignOut() {
+        guard onScreen == nil else { return }
+        clear()
+    }
+
     /// The player has read that the file cannot be continued.
     public func dropUnreadable() {
         if case .unreadable = content { clear() }
