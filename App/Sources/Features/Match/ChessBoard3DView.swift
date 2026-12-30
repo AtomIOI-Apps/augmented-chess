@@ -102,6 +102,9 @@ struct ChessBoard3DView: View {
     var framing: GardenSeat.Framing = .match
     /// Every tap on the board, also while input is locked.
     var onAnyTap: (() -> Void)? = nil
+    /// Set where the board can be panned and zoomed. The garden behind it must follow the same one.
+    var look: BoardLookControl? = nil
+    var canLook = true
 
     @Environment(\.hapticsOn) private var hapticsOn
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -124,6 +127,12 @@ struct ChessBoard3DView: View {
                 .font(.system(size: 1))
                 .opacity(0.01)
                 .accessibilityIdentifier("uiTestPlacement")
+            if let look {
+                Text(look.spoken)
+                    .font(.system(size: 1))
+                    .opacity(0.01)
+                    .accessibilityIdentifier("uiTestLook")
+            }
         }
         .allowsHitTesting(false)
     }
@@ -165,6 +174,8 @@ struct ChessBoard3DView: View {
             SpatialTapGesture()
                 .targetedToAnyEntity()
                 .onEnded { value in
+                    // The end of a pan is no tap.
+                    guard look?.fingersMoved != true else { return }
                     scene.effects?.director.skip()
                     onAnyTap?()
                     guard !snapshot.inputLocked, !scene.isAnimating else { return }
@@ -173,7 +184,10 @@ struct ChessBoard3DView: View {
                     }
                 }
         )
+        .simultaneousGesture(BoardLookGesture(control: look, size: size, framing: framing, reduceMotion: reduceMotion,
+                                              isOn: canLook && look != nil))
         .onDisappear {
+            look?.reset()
             scene.cancelTasks()
         }
         .accessibilityIdentifier("board3D")
@@ -182,6 +196,7 @@ struct ChessBoard3DView: View {
 
     private func configureScene() {
         scene.frame(framing)
+        look?.onMove = { [weak scene] in scene?.look(at: $0) }
         scene.onReady = onReady
         scene.onSettled = onSettled
         scene.onLanded = onLanded
@@ -405,6 +420,7 @@ final class BoardScene {
     @ObservationIgnored private var lastSequence: Int = -1
     @ObservationIgnored private var viewSize = CGSize(width: 393, height: 852)
     @ObservationIgnored private var framing = GardenSeat.Framing.match
+    @ObservationIgnored private var look = BoardLook.rest
     @ObservationIgnored private var lastViewer: PlayerColor?
     @ObservationIgnored private var lastThemeKey: ThemeKey?
     @ObservationIgnored private var lastSnapshot: BoardSnapshot?
@@ -911,15 +927,23 @@ final class BoardScene {
         camera.transform = restingCamera
     }
 
-    /// The player's seat at the garden table, so the board stands on the drawn table.
+    /// The player's seat at the garden table, so the board stands on the drawn table, or where the
+    /// player has moved the camera from there.
     private var restingCamera: Transform {
         let seat = GardenSeat(size: viewSize, framing: framing)
-        let at = seat.boardCamera
+        let at = GardenSeat.boardCamera(look, size: viewSize, framing: framing)
         return Transform(
             scale: [1, 1, 1],
             rotation: simd_quatf(angle: -Float(seat.pitch), axis: [1, 0, 0]),
-            translation: [0, Float(at.y), Float(at.z)]
+            translation: [Float(at.x), Float(at.y), Float(at.z)]
         )
+    }
+
+    /// Called for every step of a pan or zoom.
+    func look(at value: BoardLook) {
+        guard value != look else { return }
+        look = value
+        restCamera()
     }
 
     /// The seat depends on the shape of the view.
@@ -1809,7 +1833,7 @@ final class BoardScene {
     private func shakeCamera() {
         guard finishing == nil else { return }
         let base = restingCamera
-        let a = Anim.shakeAmplitude
+        let a = Anim.shakeAmplitude / Float(look.zoom)
         let offsets: [SIMD3<Float>] = [[a, -a * 0.5, 0], [-a, a * 0.5, 0], [0, 0, 0]]
         shakeTask?.cancel()
         shakeTask = Task { [weak self] in
@@ -1850,7 +1874,8 @@ final class BoardScene {
 
     /// Checkmate: close in on the losing king while the final move plays.
     private func dolly(to square: Square) {
-        guard dealAllowed else { return }
+        // Panned or zoomed, the camera goes home instead; the drawn table does the same (`TableCloseUp`).
+        guard dealAllowed, look.isRest else { return }
         let near = approach(square, by: Float(FinishSequence.dollyFraction))
         shakeTask?.cancel()
         shakeTask = nil

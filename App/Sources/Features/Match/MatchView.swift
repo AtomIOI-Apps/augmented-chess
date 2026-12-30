@@ -39,6 +39,8 @@ struct MatchView: View {
     @State private var reviewStart: Int?
     /// What the open review shows on this match's 3D board.
     @State private var reviewStage = ReviewStage()
+    /// Where the player has panned and zoomed the 3D board.
+    @State private var look = BoardLookControl()
     /// A review was closed: the board and HUD of the match are gone until a rematch.
     @State private var reviewed = false
     @State private var confirmClose = false
@@ -159,7 +161,8 @@ struct MatchView: View {
             if let check = moments.check, !showResult, let controller {
                 MatchLayoutReader { layout in
                     CheckLabel(check: check)
-                        .position(layout.checkLabel(over: check.king, viewer: controller.viewerColor, flat: isFlat))
+                        .position(layout.checkLabel(over: check.king, viewer: controller.viewerColor, flat: isFlat,
+                                                    look: look.look))
                 }
                 .allowsHitTesting(false)
             }
@@ -257,9 +260,9 @@ struct MatchView: View {
         ZStack {
             themeGradient(style: style)
             // The review of this match keeps its own seat; board and table change together.
-            GardenStill(forMatch: true, framing: review == nil ? .match : .fitted)
-                .equatable()
-                .modifier(TableCloseUp(fall: isFlat || reduceMotion || review != nil ? nil : controller?.kingFall,
+            MatchGarden(framing: review == nil ? .match : .fitted, look: look)
+                .modifier(TableCloseUp(king: isFlat || reduceMotion || review != nil ? nil : controller?.kingFall,
+                                       look: look,
                                        viewer: controller?.viewerColor ?? .white))
                 .ignoresSafeArea()
                 .modifier(ResultBackdrop(active: showResult && review == nil))
@@ -457,7 +460,9 @@ struct MatchView: View {
                     onLanded: { batch, step in land(batch, step: step) },
                     veil: effectVeil,
                     framing: isReviewing ? .fitted : .match,
-                    onAnyTap: { if controller.isFinished, !showResult { moments.resultRequested = true } }
+                    onAnyTap: { if controller.isFinished, !showResult { moments.resultRequested = true } },
+                    look: look,
+                    canLook: isReviewing || (introLifted && !controller.isFinished)
                 )
                 .modifier(ResultBackdrop(active: showResult && !isReviewing))
                 .ignoresSafeArea()
@@ -565,6 +570,7 @@ struct MatchView: View {
                     record: reviewRecord,
                     backButtonTitle: "Back to Result",
                     stage: reviewStage,
+                    stageLook: look,
                     startStep: reviewStart,
                     onStep: { savedMatches?.noteReview(step: $0, of: controller) },
                     onClose: {
@@ -579,6 +585,8 @@ struct MatchView: View {
                 )
             }
         }
+        .modifier(LookResets(look: look, match: controller.setup.id, viewer: controller.viewerColor,
+                             finished: controller.isFinished, reviewing: isReviewing, flat: isFlat))
         .animation(.easeInOut(duration: 0.22), value: isTopDown)
         .animation(.easeOut(duration: 0.22), value: controller.pendingPromotion != nil)
         .animation(.easeOut(duration: 0.22), value: lingeringDraft != nil || controller.draftOnScreen != nil)
@@ -756,6 +764,9 @@ struct MatchView: View {
             showMenu = true
         }
         .placed(in: layout.cards)
+
+        LookHomeButton(look: look, hidden: controller.isFinished)
+            .placed(in: layout.homeButton)
 
         MatchMenuButton {
             menuCard = nil

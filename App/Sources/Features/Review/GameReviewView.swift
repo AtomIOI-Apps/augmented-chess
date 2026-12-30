@@ -24,6 +24,8 @@ struct GameReviewView: View {
     var backButtonTitle: String = "Back"
     /// Set when a 3D board and its garden already stand behind this view; it then draws neither.
     var stage: ReviewStage? = nil
+    /// The look of that board.
+    var stageLook: BoardLookControl? = nil
     /// Where it opens; nil is the last position.
     var startStep: Int? = nil
     var onStep: (Int) -> Void = { _ in }
@@ -47,6 +49,9 @@ struct GameReviewView: View {
     @State private var inspectedAugment: AugmentInfo?
     @State private var boardReady = false
     @State private var effectVeil = EffectVeilState()
+    @State private var ownLook = BoardLookControl()
+
+    private var look: BoardLookControl { stageLook ?? ownLook }
 
     private var boardTheme: BoardTheme { BoardTheme(rawValue: store.profile.boardTheme) ?? .courtyard }
     private var pieceTheme: PieceTheme { PieceTheme(rawValue: store.profile.pieceTheme) ?? .classic }
@@ -157,7 +162,8 @@ struct GameReviewView: View {
                             dealsIn: false,
                             onLanded: { batch, step in land(batch, step: step) },
                             veil: effectVeil,
-                            framing: .fitted
+                            framing: .fitted,
+                            look: look
                         )
                         .ignoresSafeArea()
                     }
@@ -203,6 +209,11 @@ struct GameReviewView: View {
                         }
                     }
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .overlay(alignment: .bottomTrailing) {
+                        LookHomeButton(look: look, hidden: review.step.kind == .draft)
+                            .padding(.trailing, 14)
+                            .padding(.bottom, 6)
+                    }
 
                     playerRow(review, color: review.bottom, isNarrow: isNarrow)
                         .padding(.horizontal, 8)
@@ -226,8 +237,7 @@ struct GameReviewView: View {
         ZStack {
             themeGradient(style: style)
             if !isTopDown {
-                GardenStill(forMatch: true, framing: .fitted)
-                    .equatable()
+                MatchGarden(framing: .fitted, look: look)
                     .ignoresSafeArea()
                 themeGradient(style: style)
                     .opacity(0.4)

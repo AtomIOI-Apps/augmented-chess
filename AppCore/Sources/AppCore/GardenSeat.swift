@@ -110,8 +110,9 @@ public struct GardenSeat: Equatable, Sendable {
 
     /// Where a point on the squares (in the 3D board's space), or `height` above them, appears, as fractions of the view.
     public static func screenPoint(boardX: Double, boardZ: Double, height: Double = 0, size: CGSize,
-                                   framing: Framing = .match) -> (x: Double, y: Double)? {
+                                   framing: Framing = .match, look: BoardLook = .rest) -> (x: Double, y: Double)? {
         let camera = GardenFlight.camera(at: GardenFlight.duration, idle: 0, size: size, framing: framing)
+            .looking(look, size: size, framing: framing)
         guard size.width > 0, size.height > 0,
               let p = GardenScene.project(x: boardX * boardScale, y: GardenScene.boardSurface + height * boardScale,
                                           z: GardenScene.tableZ - boardZ * boardScale,

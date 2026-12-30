@@ -51,12 +51,14 @@ struct GardenStill: View, Equatable {
     /// The table waits for the 3D board: no painted pieces and no arrival light.
     let forMatch: Bool
     var framing: GardenSeat.Framing = .match
+    /// Must be the look of the 3D board on the table.
+    var look = BoardLook.rest
 
     var body: some View {
-        let match = forMatch, framing = framing
+        let match = forMatch, framing = framing, look = look
         Canvas(opaque: true) { context, size in
             let painter = GardenPainter(size: size, flight: GardenFlight.duration, idle: 0, forMatch: match,
-                                        framing: framing)
+                                        framing: framing, look: look)
             painter.paint(context)
         }
         .allowsHitTesting(false)
@@ -64,7 +66,7 @@ struct GardenStill: View, Equatable {
     }
 
     nonisolated static func == (lhs: GardenStill, rhs: GardenStill) -> Bool {
-        lhs.forMatch == rhs.forMatch && lhs.framing == rhs.framing
+        lhs.forMatch == rhs.forMatch && lhs.framing == rhs.framing && lhs.look == rhs.look
     }
 }
 
@@ -150,12 +152,13 @@ private struct GardenPainter {
     let camera: GardenCamera
 
     init(size: CGSize, flight: TimeInterval?, idle: TimeInterval, forMatch: Bool,
-         framing: GardenSeat.Framing = .match) {
+         framing: GardenSeat.Framing = .match, look: BoardLook = .rest) {
         self.size = size
         self.flight = flight
         self.idle = idle
         self.forMatch = forMatch
         camera = GardenFlight.camera(at: flight, idle: idle, size: size, framing: framing)
+            .looking(look, size: size, framing: framing)
     }
 
     /// At rest, seen from a place of its own.
