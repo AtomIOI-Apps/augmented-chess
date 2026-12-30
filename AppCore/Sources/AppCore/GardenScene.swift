@@ -223,7 +223,7 @@ public enum GardenScene {
     public static let tableTop: Double = 1.3
     /// Height of the 3D board's squares. The board lies in the stone and stands out this little.
     public static let boardSurface: Double = tableTop + 0.04
-    /// One square of the small board drawn during the flight.
+    /// One square of the board.
     public static let tableSquare: Double = 0.36
     /// The slab is square.
     public static let tableHalfWidth: Double = 1.77
@@ -381,25 +381,29 @@ extension GardenScene {
         return CGRect(x: left - 1, y: edge.y, width: right - left + 2, height: bottom - edge.y + 1)
     }
 
-    /// The set-up board, back rank to front rank. Standing at `tableTop`; `h` includes the empty
-    /// space above the shorter pieces, because every piece image has the same shape.
-    public static let tablePieces: [GardenProp] = {
-        let backRank = ["rook", "knight", "bishop", "queen", "king", "bishop", "knight", "rook"]
-        var list: [GardenProp] = []
-        for row in [7, 6, 1, 0] {
-            let side = row > 3 ? "dark" : "light"
-            for column in 0..<8 {
-                let isPawn = row == 1 || row == 6
-                let kind = isPawn ? "pawn" : backRank[column]
-                let w = isPawn ? 0.29 : 0.36
-                list.append(GardenProp(sprite: "garden-board-\(kind)-\(side)",
-                                       x: (Double(column) - 3.5) * tableSquare,
-                                       z: tableZ + (Double(row) - 3.6) * tableSquare,
-                                       w: w, h: w * 1.7))
+    /// Half the side of the 3D board with its frame, and the height of a king with room to spare.
+    static let boardHalfWidth: Double = 0.54 * GardenSeat.boardScale
+    static let boardHeight: Double = 0.25 * GardenSeat.boardScale
+
+    /// The part of the level picture the 3D board and its pieces can be seen in, cut off at the
+    /// edges of the view. `nil` when nothing of them is in view.
+    public static func boardArea(camera: GardenCamera, size: CGSize) -> CGRect? {
+        var left = Double.infinity, right = -Double.infinity, top = Double.infinity, bottom = -Double.infinity
+        for x in [-boardHalfWidth, boardHalfWidth] {
+            for z in [-boardHalfWidth, boardHalfWidth] {
+                for y in [boardSurface - 0.03, boardSurface + boardHeight] {
+                    guard let p = project(x: x, y: y, z: tableZ + z, camera: camera, size: size) else { return nil }
+                    left = min(left, p.x)
+                    right = max(right, p.x)
+                    top = min(top, p.y)
+                    bottom = max(bottom, p.y)
+                }
             }
         }
-        return list
-    }()
+        let seen = CGRect(x: left - 1, y: top - 1, width: right - left + 2, height: bottom - top + 2)
+            .intersection(CGRect(origin: .zero, size: size))
+        return seen.isEmpty ? nil : seen
+    }
 
     // MARK: Camera roll
 

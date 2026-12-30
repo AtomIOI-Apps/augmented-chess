@@ -53,7 +53,7 @@ struct SignUpView: View {
         }
         .task {
             _ = await Pawnie.load()
-            await BoardScene.preloadTemplates()
+            await GardenBoard.shared.prepare(GardenBoard.Look(profile: store.profile))
         }
     }
 
@@ -76,7 +76,7 @@ struct SignUpView: View {
             ZStack {
                 GardenArchView(top: creating ? title + 8 : height * GardenCamera.archAtRest.top,
                                foot: creating ? buttons + 10 : height * GardenCamera.archAtRest.foot,
-                               gate: 0.6)
+                               gate: 0.6, board: GardenBoard.Look(profile: store.profile))
                 if creating {
                     LinearGradient(stops: [
                         .init(color: Palette.parchmentTop.opacity(0.72), location: 0),
