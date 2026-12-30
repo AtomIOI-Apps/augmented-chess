@@ -45,7 +45,8 @@ extension MatchController {
         var setup = MatchSetup(
             mode: .duel, opponent: nil, opponentName: replica.names[me.opponent.rawValue],
             playerName: replica.names[me.rawValue], timeControl: time ?? .untimed, draftStyle: .classic,
-            playedWhite: me == .white)
+            playedWhite: me == .white,
+            augmentsEnabled: !replica.state.config.draft.stagesAfterFullTurns.isEmpty)
         setup.isRemote = true
         setup.opponentPicture = replica.pictures[me.opponent.rawValue].flatMap(ProfilePicture.init(rawValue:))
         return setup
