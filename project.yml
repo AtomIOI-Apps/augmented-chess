@@ -73,6 +73,8 @@ targets:
         group: App/UITests
       - path: AppCore/Sources/AppCore/GardenScene.swift
         group: App/UITests
+      - path: AppCore/Sources/AppCore/BoardLook.swift
+        group: App/UITests
     dependencies:
       - target: AugmentedChess
     settings:

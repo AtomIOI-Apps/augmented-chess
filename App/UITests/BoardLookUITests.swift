@@ -1,4 +1,3 @@
-import AppCore
 import XCTest
 
 /// Panning and zooming the 3D board with real touches.
