@@ -24,28 +24,7 @@ struct BotWheel: View {
 
     var body: some View {
         ScrollView(.horizontal) {
-            HStack(spacing: Self.gap) {
-                ForEach(bots) { bot in
-                    Button { show(bot) } label: {
-                        BotCard(bot: bot, selected: bot.id == pick)
-                    }
-                    .buttonStyle(.pressable)
-                    // Smaller and paler with the distance from the middle, like the numbers of a wheel.
-                    .visualEffect { [reduceMotion] content, card in
-                        let middle = (card.bounds(of: .scrollView(axis: .horizontal))?.width ?? 0) / 2
-                        let away = abs(card.frame(in: .scrollView(axis: .horizontal)).midX - middle)
-                        let turn = min(1, away / 240)
-                        return content
-                            .scaleEffect(reduceMotion ? 1 : 1 - 0.14 * turn)
-                            .opacity(1 - 0.35 * turn)
-                    }
-                    .id(bot.id)
-                    .accessibilityAddTraits(bot.id == pick ? .isSelected : [])
-                    .accessibilityIdentifier("bot-\(bot.id)")
-                }
-            }
-            .padding(.vertical, 8)
-            .scrollTargetLayout()
+            row
         }
         .scrollIndicators(.hidden)
         // The cards' shadows reach above and below the row.
@@ -59,12 +38,48 @@ struct BotWheel: View {
             if phase == .interacting { ready = true }
         }
         .onScrollGeometryChange(for: Int.self) { [count = bots.count] geometry in
-            let x = geometry.contentOffset.x + geometry.contentInsets.leading
-            return min(count - 1, max(0, Int((x / (BotCard.width + Self.gap)).rounded())))
+            Self.place(in: geometry, of: count)
         } action: { _, place in
             passed(place)
         }
         .sensoryFeedback(.impact(flexibility: .rigid, intensity: 0.7), trigger: pick) { _, _ in hapticsOn }
+    }
+
+    private var row: some View {
+        HStack(spacing: Self.gap) {
+            ForEach(bots) { bot in
+                Button { show(bot) } label: {
+                    BotCard(bot: bot, selected: bot.id == pick)
+                }
+                .buttonStyle(.pressable)
+                // Smaller and paler with the distance from the middle, like the numbers of a wheel.
+                .visualEffect { [reduceMotion] content, card in
+                    let turn = Self.turn(of: card)
+                    return content
+                        .scaleEffect(reduceMotion ? 1 : 1 - 0.14 * turn)
+                        .opacity(1 - 0.35 * turn)
+                }
+                .id(bot.id)
+                .accessibilityAddTraits(bot.id == pick ? .isSelected : [])
+                .accessibilityIdentifier("bot-\(bot.id)")
+            }
+        }
+        .padding(.vertical, 8)
+        .scrollTargetLayout()
+    }
+
+    /// How far a card has turned away: 0 in the middle of the wheel, 1 at 240 points from it.
+    private nonisolated static func turn(of card: GeometryProxy) -> CGFloat {
+        let wheel: CGFloat = card.bounds(of: .scrollView(axis: .horizontal))?.width ?? 0
+        let middle: CGFloat = card.frame(in: .scrollView(axis: .horizontal)).midX
+        return min(1, abs(middle - wheel / 2) / 240)
+    }
+
+    /// The bot in the middle, counted from the left.
+    private nonisolated static func place(in geometry: ScrollGeometry, of count: Int) -> Int {
+        let x: CGFloat = geometry.contentOffset.x + geometry.contentInsets.leading
+        let place: CGFloat = (x / (BotCard.width + gap)).rounded()
+        return min(count - 1, max(0, Int(place)))
     }
 
     private func passed(_ place: Int) {
