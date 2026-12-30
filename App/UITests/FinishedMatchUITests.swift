@@ -30,6 +30,8 @@ final class FinishedMatchUITests: ReviewUITestCase {
         XCUIDevice.shared.press(.home)
         Thread.sleep(forTimeInterval: 2)
         app.activate()
+        // For about 0.4 s the system still opens the app: a tap gets lost or lands too low.
+        Thread.sleep(forTimeInterval: 1)
     }
 
     private func comeBack(flat: Bool) {
@@ -112,7 +114,9 @@ final class FinishedMatchUITests: ReviewUITestCase {
         XCTAssertTrue(waitUntil(timeout: 25) { position.exists && !self.element("draftOverlay").exists }, "the match runs")
         Thread.sleep(forTimeInterval: 2)
         leaveAndReturn()
-        XCTAssertTrue(waitUntil(timeout: 25) { self.app.buttons["matchMenu"].firstMatch.isHittable }, "the running match is back")
+        let menu = app.buttons["matchMenu"].firstMatch
+        XCTAssertTrue(menu.waitForExistence(timeout: 25), "the match screen is there again")
+        XCTAssertTrue(waitUntil(timeout: 25) { menu.isHittable }, "the running match is back")
         XCTAssertFalse(element("draftOverlay").exists, "not a new match")
 
         resignLocalMatch(app)
