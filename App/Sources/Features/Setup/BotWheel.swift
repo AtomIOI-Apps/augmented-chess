@@ -14,7 +14,7 @@ struct BotWheel: View {
     @Environment(\.hapticsOn) private var hapticsOn
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    private static let gap: CGFloat = 12
+    private nonisolated static let gap: CGFloat = 12
 
     init(bots: [BotProfile], pick: Binding<String>) {
         self.bots = bots
@@ -54,10 +54,10 @@ struct BotWheel: View {
                 .buttonStyle(.pressable)
                 // Smaller and paler with the distance from the middle, like the numbers of a wheel.
                 .visualEffect { [reduceMotion] content, card in
-                    let turn = Self.turn(of: card)
-                    return content
-                        .scaleEffect(reduceMotion ? 1 : 1 - 0.14 * turn)
-                        .opacity(1 - 0.35 * turn)
+                    let turn: Double = Self.turn(of: card)
+                    let scale: Double = reduceMotion ? 1.0 : 1.0 - 0.14 * turn
+                    let opacity: Double = 1.0 - 0.35 * turn
+                    return content.scaleEffect(CGFloat(scale)).opacity(opacity)
                 }
                 .id(bot.id)
                 .accessibilityAddTraits(bot.id == pick ? .isSelected : [])
@@ -69,10 +69,10 @@ struct BotWheel: View {
     }
 
     /// How far a card has turned away: 0 in the middle of the wheel, 1 at 240 points from it.
-    private nonisolated static func turn(of card: GeometryProxy) -> CGFloat {
+    private nonisolated static func turn(of card: GeometryProxy) -> Double {
         let wheel: CGFloat = card.bounds(of: .scrollView(axis: .horizontal))?.width ?? 0
         let middle: CGFloat = card.frame(in: .scrollView(axis: .horizontal)).midX
-        return min(1, abs(middle - wheel / 2) / 240)
+        return Double(min(1, abs(middle - wheel / 2) / 240))
     }
 
     /// The bot in the middle, counted from the left.

@@ -134,7 +134,7 @@ struct RadioDot: View {
 }
 
 struct BotCard: View {
-    static let width: CGFloat = 112
+    nonisolated static let width: CGFloat = 112
 
     let bot: BotProfile
     let selected: Bool
