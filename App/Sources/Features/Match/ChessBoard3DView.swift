@@ -680,10 +680,12 @@ final class BoardScene {
         above.scale = SIMD3(repeating: Anim.dealStartScale)
         entity.transform = above
         entity.isEnabled = true
-        entity.move(to: landed, relativeTo: entity.parent, duration: Anim.dealDrop, timingFunction: .easeIn)
+        let fall = entity.move(to: landed, relativeTo: entity.parent, duration: Anim.dealDrop, timingFunction: .easeIn)
         Task { @MainActor [weak entity] in
             try? await Task.sleep(for: .seconds(Anim.dealDrop))
             guard let entity, !Task.isCancelled else { return }
+            // On a busy phone the fall can still be running; it would then write into the squash.
+            fall.stop()
             var squashed = landed
             squashed.scale = [1.06, 0.92, 1.06]
             entity.transform = squashed
@@ -1819,9 +1821,11 @@ final class BoardScene {
             flashShield(at: event.move.to.index)
         }
         dust(at: end)
-        pieceEntity.move(to: Transform(scale: Anim.squashScale, translation: end), relativeTo: boardRoot,
-                         duration: Anim.squashDuration * 0.45, timingFunction: .easeOut)
+        let squash = pieceEntity.move(to: Transform(scale: Anim.squashScale, translation: end), relativeTo: boardRoot,
+                                      duration: Anim.squashDuration * 0.45, timingFunction: .easeOut)
         try? await Task.sleep(nanoseconds: UInt64(Anim.squashDuration * 0.45 * 1_000_000_000))
+        // On a busy phone both would run at once, and the piece could stay flat.
+        squash.stop()
         pieceEntity.move(to: Transform(translation: end), relativeTo: boardRoot,
                          duration: Anim.squashDuration * 0.55, timingFunction: .easeOut)
         try? await Task.sleep(nanoseconds: UInt64(Anim.squashDuration * 0.55 * 1_000_000_000))
