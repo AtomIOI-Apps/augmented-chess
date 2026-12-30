@@ -45,6 +45,9 @@ public struct GardenCamera: Equatable, Sendable {
 public enum GardenFlight {
     public static let duration: TimeInterval = 0.95
 
+    /// Where the camera stands before the gate, and how high.
+    static let restZ: Double = -1.6
+    static let restHeight: Double = 1.75
     /// Behind the second arch the camera starts to rise over the table.
     private static let riseZ: Double = 16.4
     /// The height at the table the camera keeps looking at while it rises.
@@ -74,9 +77,9 @@ public enum GardenFlight {
         let sway = resting ? sin(idle * 0.35) * 0.1 : sin(e * .pi * 2) * 0.32 * (1 - e)
         let bob = resting ? sin(idle * 0.5) * 0.03 : sin(e * .pi) * 0.35
         // Low through both arches, then up over the table while always looking at it.
-        let z = M.lerp(-1.6, seat.z, go)
+        let z = M.lerp(restZ, seat.z, go)
         let rise = M.smoothstep(riseZ, seat.z, z)
-        let y = M.lerp(1.75, seat.y, rise) + bob
+        let y = M.lerp(restHeight, seat.y, rise) + bob
         let correction = seat.pitch / aim(y: seat.y, z: seat.z)
         let look = aim(y: y, z: z) * M.lerp(1, correction, rise) * M.smoothstep(0.05, 0.4, e)
         return GardenCamera(
@@ -91,6 +94,31 @@ public enum GardenFlight {
     private static func aim(y: Double, z: Double) -> Double {
         atan2(y - aimHeight, GardenScene.tableZ - z)
     }
+}
+
+extension GardenCamera {
+    /// The camera at rest, moved so that the first arch stands between two heights on the screen
+    /// (points from the top).
+    public static func framingArch(top: Double, foot: Double, gate: Double, idle: TimeInterval,
+                                   size: CGSize) -> GardenCamera {
+        let height = Double(size.height), middle = height / 2
+        var camera = GardenFlight.camera(at: nil, idle: idle, size: size)
+        // The picture is enlarged about its middle when it is drawn.
+        let archTop = middle + (top - middle) / GardenScene.overscan
+        let archFoot = max(archTop + 1, middle + (foot - middle) / GardenScene.overscan)
+        let scale = (archFoot - archTop) / GardenScene.archHeight
+        camera.z = GardenScene.archZ - camera.focal * height / GardenScene.referenceHeight / scale
+        camera.centre = (archFoot - GardenFlight.restHeight * scale) / height
+        camera.gate = gate
+        return camera
+    }
+
+    /// Where `framingArch` finds the arch when the camera has not moved, as fractions of the height.
+    public static let archAtRest: (top: Double, foot: Double) = {
+        let scale = GardenScene.focalLength / GardenScene.referenceHeight / (GardenScene.archZ - GardenFlight.restZ)
+        return ((GardenFlight.restHeight - GardenScene.archHeight) * scale * GardenScene.overscan + 0.5,
+                GardenFlight.restHeight * scale * GardenScene.overscan + 0.5)
+    }()
 }
 
 public enum GardenMath {
@@ -185,6 +213,7 @@ public enum GardenScene {
     public static let gateZ: Double = 6.95
     /// The gate's arch stands just behind the doors and is drawn over them.
     public static let archZ: Double = 7
+    static let archHeight: Double = 6.17
     /// Each gate door is hinged at x = plus or minus this.
     public static let gateHalfWidth: Double = 1.68
     public static let gateHeight: Double = 3.64
@@ -272,8 +301,8 @@ public enum GardenScene {
 
         add("hedge", -7.1, 7.2, 9, 2.45)
         add("hedge", 7.1, 7.2, 9, 2.45)
-        add("arch", 0, archZ, 5.5, 6.17)
-        add("arch2", 0, 17.4, 5.5, 6.17)
+        add("arch", 0, archZ, 5.5, archHeight)
+        add("arch2", 0, 17.4, 5.5, archHeight)
         add("hedge2", 0, 31.5, 11, 3)
         add("hedge2", -10.6, 31.4, 11, 3)
         add("hedge2", 10.6, 31.4, 11, 3)

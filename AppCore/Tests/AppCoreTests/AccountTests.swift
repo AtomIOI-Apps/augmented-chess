@@ -50,6 +50,41 @@ final class AccountTests: XCTestCase {
         guard case .done = b.sync else { return XCTFail("\(b.sync)") }
     }
 
+    func testTheWelcomeKnowsANewAccountFromAnOldOne() async {
+        let server = LocalAccountServer()
+        let first = phone(), second = phone()
+        XCTAssertTrue(first.awaitsFirstPlayer)
+        let a = session(first, server), b = session(second, server)
+        await signIn(a, name: "Rowan")
+        XCTAssertEqual(a.found, .newAccount)
+        clock += 1
+        first.update { $0.onboarded = true }
+        XCTAssertFalse(first.awaitsFirstPlayer)
+        await a.syncNow()
+        XCTAssertEqual(a.found, .newAccount)
+        await signIn(b)
+        XCTAssertEqual(b.found, .existing)
+        XCTAssertEqual(second.profile.name, "Rowan")
+        XCTAssertFalse(second.awaitsFirstPlayer)
+        _ = await b.signOut()
+        XCTAssertNil(b.found)
+    }
+
+    func testAnUnreadAccountIsNotCalledNew() async {
+        let server = LocalAccountServer()
+        await server.replace(Data(#"{"version": 99}"#.utf8))
+        let a = session(phone(), server)
+        await signIn(a)
+        XCTAssertNil(a.found)
+    }
+
+    func testOnlyAPhoneWithoutHistoryAwaitsAPlayer() {
+        let store = phone()
+        store.record(match(at: 10))
+        XCTAssertFalse(store.awaitsFirstPlayer)
+        XCTAssertFalse(AppStore.demo().awaitsFirstPlayer)
+    }
+
     func testBothPhonesPlayedWhileApart() async {
         let server = LocalAccountServer()
         let first = phone(), second = phone()

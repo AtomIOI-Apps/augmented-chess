@@ -13,6 +13,9 @@ struct AugmentedChessApp: App {
     @State private var online: OnlineService?
     /// Nil when accounts are not offered.
     @State private var account: AccountSession?
+    /// The first launch of a new player, until an account or playing without one is chosen.
+    @State private var showsSignUp: Bool
+    @State private var playsAtOnce = false
     @Environment(\.scenePhase) private var scenePhase
 
     init() {
@@ -20,18 +23,24 @@ struct AugmentedChessApp: App {
         let args = ProcessInfo.processInfo.arguments
         // The scripted win records a ranked result: never into the real player's save.
         let demo = args.contains("-demo") || args.contains("-uiTestMate")
-        let store = demo ? AppStore.demo() : AppStore.live()
+        let store = demo ? AppStore.demo()
+            : args.contains("-uiTestSignUp") ? AppStore(fileURL: nil) : AppStore.live()
         if demo, args.contains("-uiTestReview") { store.addUITestReviewGame() }
         if demo, args.contains("-uiTestMatch") || args.contains("-uiTestSavedMatch") { Self.applyUITestOptions(args, to: store) }
         _store = State(initialValue: store)
-        _savedMatches = State(initialValue: SavedMatchStore.forLaunch(arguments: args, history: store))
-        _online = State(initialValue: OnlineService.make(
+        let savedMatches = SavedMatchStore.forLaunch(arguments: args, history: store)
+        _savedMatches = State(initialValue: savedMatches)
+        let online = OnlineService.make(
             enabled: AppFeatures.onlineDuel, arguments: args,
             address: Bundle.main.object(forInfoDictionaryKey: "RefereeURL") as? String,
-            settings: store.profile.settings))
-        _account = State(initialValue: AccountSession.make(
+            settings: store.profile.settings)
+        _online = State(initialValue: online)
+        let account = AccountSession.make(
             enabled: AppFeatures.accounts, arguments: args,
-            address: Bundle.main.object(forInfoDictionaryKey: "RefereeURL") as? String, store: store))
+            address: Bundle.main.object(forInfoDictionaryKey: "RefereeURL") as? String, store: store)
+        _account = State(initialValue: account)
+        _showsSignUp = State(initialValue: account?.isSignedIn == false && store.awaitsFirstPlayer
+            && savedMatches.status == .none && online?.session.savedMatch == nil)
         _showingUITestMatch = State(initialValue: args.contains("-uiTestMatch"))
     }
 
@@ -65,10 +74,23 @@ struct AugmentedChessApp: App {
         return args.contains("-uiTestDraft") ? .uiTestDraft : .uiTest
     }
 
+    private func finishSignUp(plays: Bool) {
+        store.update { $0.onboarded = true }
+        playsAtOnce = plays
+        withAnimation(.easeOut(duration: 0.35)) { showsSignUp = false }
+    }
+
     var body: some Scene {
         WindowGroup {
             ZStack {
-                RootView()
+                if showsSignUp {
+                    SignUpView(onDone: finishSignUp)
+                        .zIndex(1)
+                } else {
+                    RootView(playsAtOnce: playsAtOnce)
+                        // At once, under the sign-up screen that fades away.
+                        .transition(.identity)
+                }
                 if AppFeatures.showsEffectGallery { EffectGalleryView() }
                 if showingUITestMatch {
                     MatchView(setup: Self.uiTestSetup,

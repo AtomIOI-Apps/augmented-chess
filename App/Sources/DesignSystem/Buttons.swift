@@ -4,6 +4,8 @@ import AppCore
 /// Sage capsule with a gold rim: the one primary action per screen.
 struct PrimaryButtonStyle: ButtonStyle {
     var height: CGFloat = 56
+    /// A darker sage, without the light on top.
+    var deep = false
     @Environment(\.hapticsOn) private var hapticsOn
     @Environment(\.isEnabled) private var isEnabled
     @Environment(\.sound) private var sound
@@ -17,8 +19,8 @@ struct PrimaryButtonStyle: ButtonStyle {
             .frame(height: height)
             .background {
                 Capsule()
-                    .fill(Gradients.sageButton)
-                    .overlay(Capsule().fill(LinearGradient(colors: [.white.opacity(0.22), .clear], startPoint: .top, endPoint: .center)))
+                    .fill(deep ? Gradients.sageButtonDeep : Gradients.sageButton)
+                    .overlay(Capsule().fill(LinearGradient(colors: [.white.opacity(deep ? 0 : 0.22), .clear], startPoint: .top, endPoint: .center)))
                     .overlay(Capsule().strokeBorder(Gradients.goldRim, lineWidth: 1.5))
                     .shadow(color: Palette.sage700.opacity(configuration.isPressed ? 0.18 : 0.32),
                             radius: configuration.isPressed ? 6 : 11, y: configuration.isPressed ? 3 : 8)
@@ -38,6 +40,7 @@ struct PrimaryButtonStyle: ButtonStyle {
 /// Ivory capsule with a gold hairline ("Watch Replay", "Home").
 struct SecondaryButtonStyle: ButtonStyle {
     var height: CGFloat = 52
+    var rim: Color = Palette.hairline
     @Environment(\.hapticsOn) private var hapticsOn
     @Environment(\.sound) private var sound
 
@@ -50,7 +53,7 @@ struct SecondaryButtonStyle: ButtonStyle {
             .frame(height: height)
             .background {
                 Capsule().fill(Color(hex: 0xFFFDF8))
-                    .overlay(Capsule().strokeBorder(Palette.hairline, lineWidth: 1))
+                    .overlay(Capsule().strokeBorder(rim, lineWidth: 1))
                     .shadow(color: Palette.shadow.opacity(0.08), radius: 8, y: 4)
             }
             .scaleEffect(configuration.isPressed ? 0.97 : 1)
@@ -108,11 +111,14 @@ struct PressableStyle: ButtonStyle {
 
 extension ButtonStyle where Self == PrimaryButtonStyle {
     static var primary: PrimaryButtonStyle { PrimaryButtonStyle() }
-    static func primary(height: CGFloat) -> PrimaryButtonStyle { PrimaryButtonStyle(height: height) }
+    static func primary(height: CGFloat = 56, deep: Bool = false) -> PrimaryButtonStyle {
+        PrimaryButtonStyle(height: height, deep: deep)
+    }
 }
 
 extension ButtonStyle where Self == SecondaryButtonStyle {
     static var secondary: SecondaryButtonStyle { SecondaryButtonStyle() }
+    static var outlined: SecondaryButtonStyle { SecondaryButtonStyle(height: 56, rim: Palette.outline) }
 }
 
 extension ButtonStyle where Self == PressableStyle {
