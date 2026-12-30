@@ -637,7 +637,8 @@ public final class MatchController {
             timeControl: setup.timeControl,
             playerAugments: state[player: me].augments.map(\.id.rawValue),
             opponentAugments: state[player: me.opponent].augments.map(\.id.rawValue),
-            stageTiers: state.tierPattern, online: remote == nil ? nil : true)
+            stageTiers: setup.kind == .classic ? [] : state.tierPattern, online: remote == nil ? nil : true,
+            classic: setup.kind == .classic ? true : nil)
         // The moves first: killed in between, the match is recorded on the next launch. Without them
         // the result still counts. A scenario does not start where its log does.
         if setup.scenario == nil { store.archive.save(archivedGame(), id: record.id) }

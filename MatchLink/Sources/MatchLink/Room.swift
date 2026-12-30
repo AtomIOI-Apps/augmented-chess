@@ -68,6 +68,9 @@ public struct Room: Codable, Sendable {
     private(set) var rulesNumber: Int?
     /// The creator's protocol. Rooms saved before it was kept have none and are protocol 1.
     private(set) var protocolNumber: Int?
+    /// False: classic chess, without drafts, rematches included. Rooms saved before it existed have none
+    /// and draft.
+    private(set) var augments: Bool?
 
     // Indexed by Seat.rawValue.
     private var tokens: [String]
@@ -117,7 +120,7 @@ public struct Room: Codable, Sendable {
         _ message: ClientMessage, roomID: String, code: String, token: String, seed: UInt64,
         hostPlaysWhite: Bool, now: Int
     ) -> Result<(room: Room, deliveries: [Delivery]), RefusalReason> {
-        guard case .create(let versions, let name, let clock, let picture) = message else { return .failure(.badRequest) }
+        guard case .create(let versions, let name, let clock, let picture, let augments) = message else { return .failure(.badRequest) }
         guard versions.isServed else { return .failure(.wrongVersion) }
         guard let clock else { return .failure(.untimed) }
         guard (1...maxInitialMs).contains(clock.initialMs), (0...maxIncrementMs).contains(clock.incrementMs) else {
@@ -127,14 +130,14 @@ public struct Room: Codable, Sendable {
         let room = Room(
             id: roomID, code: code, clock: clock, createdAt: now, tokens: [token], names: [displayName(name)],
             pictures: [pictureID(picture)],
-            hostColor: hostPlaysWhite ? .white : .black, seed: seed, versions: versions)
+            hostColor: hostPlaysWhite ? .white : .black, seed: seed, versions: versions, augments: augments)
         return .success((room, [Delivery(.host, .seated(roomID: roomID, token: token, code: code, color: nil))]))
     }
 
     private init(
         id: String, code: String, clock: ClockConfig, createdAt: Int, tokens: [String], names: [String],
         pictures: [String?],
-        hostColor: PlayerColor, seed: UInt64, versions: Versions
+        hostColor: PlayerColor, seed: UInt64, versions: Versions, augments: Bool
     ) {
         self.id = id
         self.code = code
@@ -147,6 +150,7 @@ public struct Room: Codable, Sendable {
         self.seed = seed
         rulesNumber = versions.rulesNumber
         protocolNumber = versions.protocolNumber
+        self.augments = augments
     }
 
     /// Handles `join`. On success the sender is the guest seat. A code works once.
@@ -422,7 +426,7 @@ public struct Room: Codable, Sendable {
 
     private func newMatch(seed: UInt64) -> MatchState? {
         guard let rules = RulesLists.config(self.rules) else { return nil }
-        var draft = DraftConfig()
+        var draft = augments == false ? DraftConfig.none : DraftConfig()
         draft.tierPatterns = [TierPattern([.silver, .gold, .prismatic], weight: 1)]
         return try? engine?.newMatch(MatchConfig(seed: MatchSeed(seed), rules: rules, clock: clock, draft: draft))
     }

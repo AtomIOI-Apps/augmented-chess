@@ -33,6 +33,7 @@ struct OnlineFlowView: View {
     }
 
     private var timeControl: TimeControl { store.profile.prefs.duel.onlineTimeControl }
+    private var kind: GameKind { store.profile.prefs.kind }
     private var connecting: Bool { session.phase == .connecting }
 
     private var failure: OnlineFailureCopy? {
@@ -154,6 +155,12 @@ struct OnlineFlowView: View {
                     }
                 }
             }
+            if AppFeatures.augmentDrafts {
+                VStack(alignment: .leading, spacing: 8) {
+                    Text("Game").font(Typo.section).foregroundStyle(Palette.sage900)
+                    GameKindPicker()
+                }
+            }
             nameField
         }
         .padding(16)
@@ -238,7 +245,7 @@ struct OnlineFlowView: View {
                 .frame(minHeight: 44)
                 .accessibilityIdentifier("waitingForFriend")
             // A rejoined game no longer knows its time control here.
-            Text(entry == .create ? "\(timeControl.label) · Random sides" : "Random sides")
+            Text(entry == .create ? "\(timeControl.label) · \(kind.title) · Random sides" : "Random sides")
                 .font(.footnote)
                 .foregroundStyle(Palette.ink2)
         }
@@ -330,7 +337,8 @@ struct OnlineFlowView: View {
     private func submitCreate() {
         focused = false
         saveName()
-        session.create(name: store.profile.name, picture: store.profile.sharedPicture, timeControl: timeControl)
+        session.create(name: store.profile.name, picture: store.profile.sharedPicture, timeControl: timeControl,
+                       kind: kind)
     }
 
     private func saveName() {
