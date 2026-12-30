@@ -116,7 +116,8 @@ final class CardBoardUITests: XCTestCase {
     /// Nothing is there before the first capture; then only the player who took something has a counter.
     func testTheFirstCapture() {
         open("toll")
-        XCTAssertFalse(element("capturesBottom").exists, "White has taken nothing")
+        // White starts a Rook down and has taken nothing.
+        waitFor("capturesBottom", "label == 'Player took nothing. 5 points behind'", timeout: 5)
         shot("captures-first-before")
         tap("e4", "d5")
         waitFor("capturesBottom", "label BEGINSWITH 'Player took 1 pawn'", timeout: 5)

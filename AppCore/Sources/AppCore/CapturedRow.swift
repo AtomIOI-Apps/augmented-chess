@@ -10,7 +10,8 @@ public enum CapturedRow {
     /// Every piece but the King.
     public static let room = 15
 
-    private static let end = 0.51
+    /// From the seat the front edge of the table is in view up to 0.53; a Queen needs 0.03 beside her middle.
+    private static let end = 0.475
     /// Half the width of a Sixfold flower, which lies in the middle of the strip, with a piece's foot.
     private static let flower = 0.115
 

@@ -19,7 +19,12 @@ final class BoardLookUITests: XCTestCase {
         wait("the board is ready", 25) { self.label("uiTestBoardReady") == "ready" }
         // The table is built after the start; before that the board stays put.
         pause(3.5)
-        XCTAssertEqual(look, start ?? .rest)
+        // The report has four decimals.
+        let now = look, wanted = start ?? .rest
+        for (part, a, b) in [("x", now.x, wanted.x), ("z", now.z, wanted.z), ("zoom", now.zoom, wanted.zoom), ("turn", now.turn, wanted.turn),
+                             ("lean", now.lean, wanted.lean)] {
+            XCTAssertEqual(a, b, accuracy: 0.0002, part)
+        }
     }
 
     private func element(_ id: String) -> XCUIElement { app.descendants(matching: .any)[id].firstMatch }
@@ -90,7 +95,8 @@ final class BoardLookUITests: XCTestCase {
         element("board3D").pinch(withScale: 1.8, velocity: 2)
         let near = settledLook()
         XCTAssertGreaterThan(near.zoom, 1.3)
-        XCTAssertEqual(near.turn, 0, accuracy: 0.05)
+        // The fingers of a test do not keep their line exactly.
+        XCTAssertEqual(near.turn, 0, accuracy: 0.12)
         shot("92-look-near")
         element("board3D").rotate(0.8, withVelocity: 1)
         XCTAssertGreaterThan(abs(settledLook().turn), 0.3)
@@ -142,7 +148,7 @@ final class BoardLookUITests: XCTestCase {
 
     /// The table from all around at the limits of the view.
     func testFarAndLow() {
-        open("captured", from: BoardLook(zoom: 0.6, turn: 1.2, lean: (28 - 77) * .pi / 180))
+        open("captured", from: BoardLook(zoom: 0.7, turn: 1.2, lean: (28 - 77) * .pi / 180))
         shot("100-look-far-low")
     }
 
@@ -152,7 +158,7 @@ final class BoardLookUITests: XCTestCase {
     }
 
     func testFarAbove() {
-        open("captured", from: BoardLook(zoom: 0.6, lean: 0.19))
+        open("captured", from: BoardLook(zoom: 0.7, lean: 0.19))
         shot("102-look-far-above")
     }
 

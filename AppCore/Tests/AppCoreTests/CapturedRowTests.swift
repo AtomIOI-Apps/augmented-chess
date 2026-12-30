@@ -7,8 +7,8 @@ final class CapturedRowTests: XCTestCase {
             for count in 0...16 {
                 let places = CapturedRow.places(count, leavesMiddle: leavesMiddle)
                 XCTAssertEqual(places.count, min(count, 15))
-                XCTAssertTrue(places.allSatisfy { abs($0) <= 0.511 })
-                for (a, b) in zip(places, places.dropFirst()) { XCTAssertGreaterThan(b - a, 0.055) }
+                XCTAssertTrue(places.allSatisfy { abs($0) <= 0.476 })
+                for (a, b) in zip(places, places.dropFirst()) { XCTAssertGreaterThan(b - a, 0.051) }
                 if leavesMiddle { XCTAssertTrue(places.allSatisfy { abs($0) >= 0.114 }) }
                 XCTAssertEqual(Array(CapturedRow.places(count + 1, leavesMiddle: leavesMiddle).prefix(places.count)), places,
                                "a new piece moves none of the others")
@@ -24,7 +24,7 @@ final class CapturedRowTests: XCTestCase {
             for z in [-CapturedRow.distance, CapturedRow.distance] {
                 for x in CapturedRow.places(15, leavesMiddle: false) {
                     let p = try XCTUnwrap(GardenSeat.screenPoint(boardX: x, boardZ: z, height: CapturedRow.height, size: size))
-                    XCTAssertTrue((0.02...0.98).contains(p.x), "\(size) \(p)")
+                    XCTAssertTrue((0.045...0.955).contains(p.x), "\(size) \(p)")
                     let y = p.y * Double(size.height)
                     XCTAssertGreaterThan(y, Double(layout.bar.maxY), "\(size)")
                     if !layout.coversFrontRow { XCTAssertLessThan(y, Double(layout.cards.minY) - 20, "\(size)") }

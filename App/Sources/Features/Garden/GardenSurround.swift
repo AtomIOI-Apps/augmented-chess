@@ -5,7 +5,7 @@ import UIKit
 import simd
 import AppCore
 
-/// The table on its pedestal, with the ground and the flowers around it, as real objects, for every place but the seat. From the
+/// The table on its pedestal, with a piece of ground that ends in mist, as real objects, for every place but the seat. From the
 /// seat the drawn garden is seen instead (`GardenStill`), and the change between them must not show: the
 /// parts in view from there have the drawing's sizes, places and colours.
 ///
@@ -27,6 +27,8 @@ final class GardenSurround {
         static let pathHalf: Float = 1.6
         /// Rows of flowers this far from the table are not worth drawing.
         static let borderReach = 10.5
+        /// The ground is clear up to here from the table's middle, and gone in the mist from there on.
+        static let mist: (from: Float, to: Float) = (5.5, 12.5)
     }
 
     // MARK: - Showing
@@ -73,6 +75,8 @@ final class GardenSurround {
         let lawn: CGImage
         let border: CGImage
         let shadow: CGImage
+        let column: CGImage
+        let mist: CGImage
     }
 
     /// The match screen lays the theme's colours over the drawing; here they are mixed in.
@@ -104,10 +108,22 @@ final class GardenSurround {
                 context.fill(area)
             }
         }
+        func gradient(_ context: CGContext, _ area: CGRect, _ colour: UIColor, _ stops: [(at: CGFloat, alpha: CGFloat)], down: Bool = false) {
+            let colors = stops.map { colour.withAlphaComponent($0.alpha).cgColor } as CFArray
+            guard let space = CGColorSpace(name: CGColorSpace.sRGB),
+                  let made = CGGradient(colorsSpace: space, colors: colors, locations: stops.map(\.at)) else { return }
+            context.saveGState()
+            context.clip(to: area)
+            context.drawLinearGradient(made, start: area.origin, end: down ? CGPoint(x: area.minX, y: area.maxY) : CGPoint(x: area.maxX, y: area.minY),
+                                       options: [])
+            context.restoreGState()
+        }
         func tile(_ tile: GardenAtlas.Tile) -> CGRect { CGRect(x: tile.x, y: tile.y, width: tile.width, height: tile.height) }
 
         guard let floor = load("garden-floor"),
               let table = load("garden-table").flatMap({ veiled($0, size: CGSize(width: 1024, height: 1024)) { context, area in
+                  // The far side is lighter in the drawing.
+                  gradient(context, area, UIColor(red: 1, green: 0.98, blue: 0.93, alpha: 1), [(0, 0.22), (0.5, 0.13), (1, 0)], down: true)
                   // The joint around the board, as the drawing has it: dark under the frame, soft outside.
                   let ink = UIColor(red: 0.227, green: 0.188, blue: 0.094, alpha: 1)
                   let side = area.width * GardenScene.boardShadeHalfWidth / GardenScene.tableHalfWidth
@@ -121,7 +137,11 @@ final class GardenSurround {
               } }),
               let apron = load("garden-apron").flatMap({ veiled($0) }),
               let stone = load("garden-stone").flatMap({ veiled($0) }),
-              let path = veiled(floor, crop: tile(GardenAtlas.path), size: CGSize(width: 512, height: 1024), hazy: true),
+              let path = veiled(floor, crop: tile(GardenAtlas.path), size: CGSize(width: 512, height: 1024), hazy: true, extra: { context, area in
+                  // The stones are darker towards the grass, as in GardenFloor.metal.
+                  let edge = CGFloat((1.63 - 1.28) / 3.26)
+                  gradient(context, area, .black, [(0, 0.28), (edge, 0), (1 - edge, 0), (1, 0.28)])
+              }),
               let lawn = veiled(floor, crop: tile(GardenAtlas.lawn), size: CGSize(width: 512, height: 512), hazy: true),
               let border = load("garden-border").flatMap({ veiled($0, clear: true) }),
               let shadow = draw(CGSize(width: 128, height: 128), clear: true, { context, area in
@@ -130,9 +150,84 @@ final class GardenSurround {
                   guard let fade = CGGradient(colorsSpace: CGColorSpace(name: CGColorSpace.sRGB), colors: colors, locations: [0, 0.5, 1]) else { return }
                   let centre = CGPoint(x: area.midX, y: area.midY)
                   context.drawRadialGradient(fade, startCenter: centre, startRadius: 0, endCenter: centre, endRadius: area.midX, options: [])
+              }),
+              let column = draw(CGSize(width: 1024, height: 1024), { context, area in
+                  // One band for each part of the column, the lowest at the bottom.
+                  let bands = rings.count - 1, tall = area.height / CGFloat(bands), wide = area.width / 4
+                  for band in 0..<bands {
+                      let (r0, y0) = rings[band], (r1, y1) = rings[band + 1]
+                      let place = CGRect(x: 0, y: area.height - CGFloat(band + 1) * tall, width: area.width, height: tall)
+                      context.saveGState()
+                      context.clip(to: place)
+                      // The marble keeps its proportions around the outer steps.
+                      let length = CGFloat(max(0.03, hypot(r1 - r0, y1 - y0))), whole = max(tall, tall / length * 1.9)
+                      let shift = CGFloat(band * 7 % 5) / 5 * (whole - tall)
+                      // Every other one is mirrored, so that they join.
+                      for part in 0..<4 {
+                          UIImage(cgImage: stone, scale: 1, orientation: part % 2 == 0 ? .up : .upMirrored)
+                              .draw(in: CGRect(x: CGFloat(part) * wide, y: place.minY - shift, width: wide, height: whole))
+                      }
+                      context.restoreGState()
+                      let steps = 32
+                      gradient(context, place, .black, (0...steps).map { step in
+                          let share = CGFloat(step) / CGFloat(steps)
+                          return (at: share, alpha: 1 - CGFloat(tone(band: band, angle: Float(share) * 2 * .pi)))
+                      })
+                      if band == gilt {
+                          UIColor(red: 0.82, green: 0.64, blue: 0.31, alpha: 0.6).setFill()
+                          context.fill(place.insetBy(dx: 0, dy: tall * 0.22))
+                      }
+                  }
+              }),
+              let mist = draw(CGSize(width: 512, height: 512), clear: true, { context, area in
+                  let base = haze.color.cgColor.components ?? [1, 1, 1, 1], over = rgb(colour)
+                  let mixed = UIColor(red: base[0] * (1 - veil) + over.0 * veil, green: base[1] * (1 - veil) + over.1 * veil,
+                                      blue: base[2] * (1 - veil) + over.2 * veil, alpha: 1)
+                  let from = CGFloat(Layout.mist.from / Layout.mist.to)
+                  // Eased at both ends, so that no ring shows.
+                  let stops: [(CGFloat, CGFloat)] = (0...10).map { step in
+                      let t = CGFloat(step) / 10
+                      return (from + (1 - from) * t, t * t * (3 - 2 * t))
+                  }
+                  let colors = stops.map { mixed.withAlphaComponent($0.1).cgColor } as CFArray
+                  guard let space = CGColorSpace(name: CGColorSpace.sRGB),
+                        let made = CGGradient(colorsSpace: space, colors: colors, locations: stops.map(\.0)) else { return }
+                  let centre = CGPoint(x: area.midX, y: area.midY)
+                  context.drawRadialGradient(made, startCenter: centre, startRadius: 0, endCenter: centre, endRadius: area.midX - 2,
+                                             options: [.drawsAfterEndLocation])
               })
         else { return nil }
-        return Pictures(table: table, apron: apron, stone: stone, path: path, lawn: lawn, border: border, shadow: shadow)
+        return Pictures(table: table, apron: apron, stone: stone, path: path, lawn: lawn, border: border, shadow: shadow, column: column,
+                        mist: mist)
+    }
+
+    nonisolated private static func rgb(_ color: UIColor) -> (CGFloat, CGFloat, CGFloat) {
+        var (r, g, b, a): (CGFloat, CGFloat, CGFloat, CGFloat) = (0, 0, 0, 0)
+        color.getRed(&r, green: &g, blue: &b, alpha: &a)
+        return (r, g, b)
+    }
+
+    // MARK: - The column
+
+    /// Radius and height of the column and the two steps under the slab, as `gardenPedestal` in GardenFloor.metal has them.
+    nonisolated private static let rings: [(Float, Float)] = [
+        (1.86, 0), (1.86, 0.13), (1.82, 0.16), (1.52, 0.16), (1.52, 0.27), (1.48, 0.30), (1.06, 0.30), (1.11, 0.34), (1.11, 0.38),
+        (1.04, 0.42), (0.82, 0.44), (0.72, 0.50), (0.68, 0.60), (0.68, 0.70), (0.74, 0.78), (0.88, 0.83), (0.94, 0.86),
+    ]
+    /// The band with the gold line.
+    nonisolated private static let gilt = 7
+
+    /// How light one band of the column is at an angle: the light comes from the front left, and the slab's shade lies on
+    /// what is under it.
+    nonisolated private static func tone(band: Int, angle: Float) -> Float {
+        let (r0, y0) = rings[band], (r1, y1) = rings[band + 1]
+        let light = simd_normalize(SIMD3<Float>(-0.55, 0.75, 0.45))
+        let profile = simd_normalize(SIMD2<Float>(y1 - y0, r0 - r1))
+        let normal = SIMD3<Float>(sin(angle) * profile.x, profile.y, cos(angle) * profile.x)
+        let under: Float = 1 - max(0, min(1, ((r0 + r1) / 2 - 1.3) / 0.6))
+        let shade: Float = 0.32 * under * (0.35 + (y0 + y1) / 2)
+        let lit: Float = 0.78 + 0.22 * simd_dot(normal, light)
+        return max(0.45, min(1, lit * (1 - shade)))
     }
 
     // MARK: - Building
@@ -143,11 +238,11 @@ final class GardenSurround {
         guard let pictures = await Task.detached(priority: .utility, operation: { GardenSurround.paint(veil: veil) }).value,
               !Task.isCancelled else { return nil }
 
-        func texture(_ image: CGImage) async -> MaterialParameters.Texture? {
+        func texture(_ image: CGImage, repeats: Bool = true) async -> MaterialParameters.Texture? {
             guard let made = try? await TextureResource(image: image, options: .init(semantic: .color, mipmapsMode: .allocateAndGenerateAll))
             else { return nil }
             let sampler = MTLSamplerDescriptor()
-            (sampler.sAddressMode, sampler.tAddressMode) = (.repeat, .repeat)
+            (sampler.sAddressMode, sampler.tAddressMode) = repeats ? (.repeat, .repeat) : (.clampToEdge, .clampToEdge)
             (sampler.minFilter, sampler.magFilter, sampler.mipFilter) = (.linear, .linear, .linear)
             sampler.maxAnisotropy = 8
             return MaterialParameters.Texture(made, sampler: .init(sampler))
@@ -155,7 +250,8 @@ final class GardenSurround {
         guard let table = await texture(pictures.table), let apron = await texture(pictures.apron),
               let stone = await texture(pictures.stone), let path = await texture(pictures.path),
               let lawn = await texture(pictures.lawn), let border = await texture(pictures.border),
-              let shadow = await texture(pictures.shadow),
+              let shadow = await texture(pictures.shadow), let column = await texture(pictures.column),
+              let mist = await texture(pictures.mist, repeats: false),
               !Task.isCancelled else { return nil }
 
         let garden = GardenSurround()
@@ -163,8 +259,9 @@ final class GardenSurround {
         garden.root.scale = V(repeating: Float(1 / GardenSeat.boardScale))
         garden.root.position.y = -Float(GardenScene.boardSurface / GardenSeat.boardScale)
         garden.addGround(path: path, lawn: lawn, shadow: shadow)
-        garden.addTable(top: table, apron: apron, stone: stone)
+        garden.addTable(top: table, apron: apron, stone: stone, column: column)
         garden.addBorders(border)
+        garden.addMist(mist)
         garden.root.components.set(OpacityComponent(opacity: 0))
         garden.root.isEnabled = false
         garden.leaveShadowsToTheBoard(garden.root)
@@ -185,7 +282,8 @@ final class GardenSurround {
 
         var stones = Sheet()
         stones.quad([[-half - 0.2, 0, far], [half + 0.2, 0, far], [half + 0.2, 0, -far], [-half - 0.2, 0, -far]], uv: pathUV)
-        paint(stones, path)
+        // The tree shade that lies over the drawn ground.
+        paint(stones, path, tint: [0.93, 0.94, 0.95])
 
         // Grass grows unevenly over the edge of the stones near the table, straight further off.
         var grass = Sheet()
@@ -204,11 +302,12 @@ final class GardenSurround {
                 (z, edge) = (next, other)
             }
         }
-        paint(grass, lawn)
+        paint(grass, lawn, tint: V(repeating: 0.97))
         blot(at: [0.04, 0.010, 0], radius: 2.5, shadow)
     }
 
-    private func addTable(top: MaterialParameters.Texture, apron: MaterialParameters.Texture, stone: MaterialParameters.Texture) {
+    private func addTable(top: MaterialParameters.Texture, apron: MaterialParameters.Texture, stone: MaterialParameters.Texture,
+                          column: MaterialParameters.Texture) {
         let half = Float(GardenScene.tableHalfWidth), y = Float(GardenScene.tableTop), low = y - 0.2
         var slab = Sheet()
         slab.quad([[-half, y, half], [half, y, half], [half, y, -half], [-half, y, -half]],
@@ -227,33 +326,19 @@ final class GardenSurround {
         under.quad([[-half, low, -half], [half, low, -half], [half, low, half], [-half, low, half]], uv: { [$0.x * 0.42, $0.z * 0.42] })
         paint(under, stone, tint: V(repeating: 0.55))
 
-        // The column and the two steps under the slab, as `gardenPedestal` in GardenFloor.metal has them.
-        let rings: [(Float, Float)] = [
-            (1.86, 0), (1.86, 0.13), (1.82, 0.16), (1.52, 0.16), (1.52, 0.27), (1.48, 0.30), (1.06, 0.30), (1.11, 0.34), (1.11, 0.38),
-            (1.04, 0.42), (0.82, 0.44), (0.72, 0.50), (0.68, 0.60), (0.68, 0.70), (0.74, 0.78), (0.88, 0.83), (0.94, 0.86),
-        ]
-        let light = simd_normalize(V(-0.55, 0.75, 0.45)), around = 48
-        // Flat tones per ring and side; twelve tones are enough and make twelve parts.
-        var tones: [Int: Sheet] = [:]
-        for i in 0..<(rings.count - 1) {
-            let (r0, y0) = rings[i], (r1, y1) = rings[i + 1]
+        let rings = Self.rings, around = 64, bands = Float(rings.count - 1)
+        var turned = Sheet()
+        for band in 0..<(rings.count - 1) {
+            let (r0, y0) = rings[band], (r1, y1) = rings[band + 1]
+            // Just inside the band, so that its neighbours do not show.
+            let v0 = (Float(band) + 0.04) / bands, v1 = (Float(band) + 0.96) / bands
             for k in 0..<around {
-                let a = Float(k) / Float(around) * 2 * .pi, b = Float(k + 1) / Float(around) * 2 * .pi, m = (a + b) / 2
+                let u0 = Float(k) / Float(around), u1 = Float(k + 1) / Float(around), a = u0 * 2 * .pi, b = u1 * 2 * .pi
                 func at(_ angle: Float, _ r: Float, _ y: Float) -> V { [sin(angle) * r, y, cos(angle) * r] }
-                let profile = simd_normalize(SIMD2<Float>(y1 - y0, r0 - r1))
-                let normal = V(sin(m) * profile.x, profile.y, cos(m) * profile.x)
-                let middle = (r0 + r1) / 2
-                // The slab's own shade lies on what is under it.
-                let under: Float = 1 - max(0, min(1, (middle - 1.3) / 0.6))
-                let shade: Float = 0.32 * under * (0.35 + (y0 + y1) / 2)
-                let lit: Float = 0.78 + 0.22 * simd_dot(normal, light)
-                let tone: Float = max(0.45, min(1, lit * (1 - shade)))
-                tones[Int((tone * 16).rounded()), default: Sheet()].quad(
-                    [at(a, r0, y0), at(b, r0, y0), at(b, r1, y1), at(a, r1, y1)],
-                    uvs: [[a * 0.55, y0 + r0 * 0.2], [b * 0.55, y0 + r0 * 0.2], [b * 0.55, y1 + r1 * 0.2], [a * 0.55, y1 + r1 * 0.2]])
+                turned.quad([at(a, r0, y0), at(b, r0, y0), at(b, r1, y1), at(a, r1, y1)], uvs: [[u0, v0], [u1, v0], [u1, v1], [u0, v1]])
             }
         }
-        for (tone, sheet) in tones { paint(sheet, stone, tint: V(repeating: Float(tone) / 16)) }
+        paint(turned, column)
         box([1.26, 0.86, 1.26], [1.26, 0.97, 1.26], stone, tone: 0.74)
         box([1.58, 0.97, 1.58], [1.58, 1.105, 1.58], stone, tone: 0.82)
     }
@@ -275,17 +360,36 @@ final class GardenSurround {
         wall([[-w, y1, d], [w, y1, d], [w, y1, -d], [-w, y1, -d]], min(1, tone * 1.14))
     }
 
-    /// The flowers along the path stand exactly where the drawing has them, and look up like it.
+    /// The flowers along the path as beds that lie on the ground: from the seat they look as drawn, and from nowhere
+    /// like cut-out cardboard.
     private func addBorders(_ texture: MaterialParameters.Texture) {
+        // Upright pictures shorten to this from the seat; lying ones have to be a little longer.
+        let seat = GardenSeat.Framing.match.pitchDegrees * .pi / 180
+        let long = Float(max(0.62, cos(seat)) / sin(seat))
+        var beds = Sheet()
         for prop in GardenScene.props where prop.sprite == "garden-border" && abs(prop.z - GardenScene.tableZ) < Layout.borderReach {
-            let w = Float(prop.w) / 2, h = Float(prop.h * 0.62)
-            var sheet = Sheet()
-            sheet.quad([[-w, 0, 0], [w, 0, 0], [w, h, 0], [-w, h, 0]], uvs: [[0, 0], [1, 0], [1, 1], [0, 1]])
-            let flower = paint(sheet, texture, cutOut: true)
-            flower.position = [Float(prop.x), 0.03, Float(GardenScene.tableZ - prop.z)]
-            flower.components.set(BillboardComponent())
+            let x = Float(prop.x), z = Float(GardenScene.tableZ - prop.z), w = Float(prop.w) / 2, h = Float(prop.h) * long
+            beds.quad([[x - w, 0.014, z], [x + w, 0.014, z], [x + w, 0.014, z - h], [x - w, 0.014, z - h]], uvs: [[0, 0], [1, 0], [1, 1], [0, 1]])
         }
+        lay(paint(beds, texture, soft: true), 1)
     }
+
+    /// Hides where the ground ends and keeps the eye on the table.
+    private func addMist(_ texture: MaterialParameters.Texture) {
+        let far = Layout.ground, half = Layout.mist.to
+        var sheet = Sheet()
+        // Beyond the picture its edge goes on.
+        sheet.quad([[-far, 0.022, far], [far, 0.022, far], [far, 0.022, -far], [-far, 0.022, -far]],
+                   uv: { [0.5 + $0.x / (2 * half), 0.5 - $0.z / (2 * half)] })
+        lay(paint(sheet, texture, soft: true), 2)
+    }
+
+    /// See-through sheets that lie on each other on the ground, lowest first.
+    private func lay(_ entity: ModelEntity, _ order: Int32) {
+        entity.components.set(ModelSortGroupComponent(group: sheets, order: order))
+    }
+
+    private let sheets = ModelSortGroup(depthPass: nil)
 
     // MARK: - Parts
 
@@ -318,18 +422,17 @@ final class GardenSurround {
     }
 
     @discardableResult
-    private func paint(_ sheet: Sheet, _ texture: MaterialParameters.Texture, tint: V = V(1, 1, 1), cutOut: Bool = false,
-                       soft: Bool = false) -> ModelEntity {
+    private func paint(_ sheet: Sheet, _ texture: MaterialParameters.Texture, tint: V = V(1, 1, 1), soft: Bool = false,
+                       dims: Bool = true) -> ModelEntity {
         // As the picture has it: no exposure and no tone curve.
         var material = UnlitMaterial(applyPostProcessToneMap: false)
         material.color = .init(tint: Self.color(tint), texture: texture)
         // The picture's own alpha counts.
-        if cutOut || soft { material.blending = .transparent(opacity: 1.0) }
-        if cutOut { material.opacityThreshold = 0.5 }
+        if soft { material.blending = .transparent(opacity: 1.0) }
         let entity = ModelEntity()
         if let mesh = sheet.mesh { entity.model = ModelComponent(mesh: mesh, materials: [material]) }
         root.addChild(entity)
-        if !soft { painted.append((entity, tint)) }
+        if dims { painted.append((entity, tint)) }
         return entity
     }
 
@@ -337,7 +440,7 @@ final class GardenSurround {
     private func blot(at: V, radius r: Float, _ texture: MaterialParameters.Texture) {
         var sheet = Sheet()
         sheet.quad([at + [-r, 0, r], at + [r, 0, r], at + [r, 0, -r], at + [-r, 0, -r]], uvs: [[0, 0], [1, 0], [1, 1], [0, 1]])
-        paint(sheet, texture, soft: true)
+        lay(paint(sheet, texture, soft: true, dims: false), 0)
     }
 
     private static func color(_ c: V) -> UIColor {
