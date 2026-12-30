@@ -181,7 +181,7 @@ final class BoardLookTests: XCTestCase {
         }
         XCTAssertTrue(fingers.swipes)
         XCTAssertFalse(fingers.pinches)
-        XCTAssertEqual(moved, 108, accuracy: 0.001, "all but the first 12 points")
+        XCTAssertEqual(moved, 120 - 10 * 6 / 37.0.squareRoot(), accuracy: 0.001, "all but the first 10 points")
     }
 
     func testAPinchThatDriftsOnlyZooms() {
@@ -199,6 +199,16 @@ final class BoardLookTests: XCTestCase {
         XCTAssertTrue(fingers.swipes && fingers.pinches)
         XCTAssertEqual(fingers.take(.init(swipe: CGPoint(x: 8, y: 2), spread: 1.02, twist: 0.01)),
                        .init(swipe: CGPoint(x: 8, y: 2), spread: 1.02, twist: 0.01))
+    }
+
+    /// Touches can come in a few large steps when the phone is busy.
+    func testAQuickPinchIsNotLost() {
+        var fingers = BoardLookFingers()
+        let first = fingers.take(.init(swipe: CGPoint(x: 3, y: 2), spread: 1.6, twist: 0.05))
+        XCTAssertEqual(first.spread, 1.6 * exp(-0.06), accuracy: 1e-9)
+        XCTAssertEqual(first.twist, 0)
+        XCTAssertEqual(first.swipe, .zero)
+        XCTAssertEqual(fingers.take(.init(spread: 1.1)).spread, 1.1)
     }
 
     func testATwistTurns() {

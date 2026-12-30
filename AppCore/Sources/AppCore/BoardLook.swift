@@ -347,7 +347,6 @@ public struct BoardLookFingers: Sendable {
     /// What of this step moves the view.
     public mutating func take(_ step: Step) -> Step {
         guard step.spread > 0, step.spread.isFinite else { return Step() }
-        // Not counted up to here, so nothing jumps when a movement begins.
         let ran = (swipes: swipes, pinches: pinches)
         if !swipes {
             way = CGPoint(x: way.x + step.swipe.x, y: way.y + step.swipe.y)
@@ -360,6 +359,10 @@ public struct BoardLookFingers: Sendable {
         let asked = (swipe: ran.pinches ? Self.joins.swipe : Self.starts.swipe,
                      spread: ran.swipes ? Self.joins.spread : Self.starts.spread,
                      twist: ran.swipes ? Self.joins.twist : Self.starts.twist)
+        // What a movement needed to begin is not counted, so nothing jumps; what it already has beyond that is, or
+        // a quick one that comes in a few large steps would be lost.
+        func beyond(_ value: Double, _ least: Double) -> Double { value > 0 ? max(0, value - least) : min(0, value + least) }
+        let begun = (way: way, depth: depth, angle: angle)
         let swipe = swipes ? 1 : far / asked.swipe
         let pinch = pinches ? 1 : max(abs(depth) / asked.spread, abs(angle) / asked.twist)
         if !ran.swipes, !ran.pinches {
@@ -371,7 +374,18 @@ public struct BoardLookFingers: Sendable {
             if swipe >= 1 { swipes = true }
             if pinch >= 1 { pinches = true }
         }
-        return Step(swipe: ran.swipes ? step.swipe : .zero, spread: ran.pinches ? step.spread : 1,
-                    twist: ran.pinches ? step.twist : 0)
+        var taken = Step()
+        if ran.swipes {
+            taken.swipe = step.swipe
+        } else if swipes, far > 0 {
+            let share = max(0, far - asked.swipe) / far
+            taken.swipe = CGPoint(x: Double(begun.way.x) * share, y: Double(begun.way.y) * share)
+        }
+        if ran.pinches {
+            (taken.spread, taken.twist) = (step.spread, step.twist)
+        } else if pinches {
+            (taken.spread, taken.twist) = (exp(beyond(begun.depth, asked.spread)), beyond(begun.angle, asked.twist))
+        }
+        return taken
     }
 }

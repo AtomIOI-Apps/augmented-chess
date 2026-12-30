@@ -25,7 +25,8 @@ public struct MatchLayout: Equatable, Sendable {
     public let actions: CGRect
     /// The player's own cards, between the board and the actions.
     public let cards: CGRect
-    /// The round button that brings the 3D camera back to the seat, over the cards' right end.
+    /// The round button that brings the 3D camera back to the seat: over the cards' right end, or on a short phone, where
+    /// the board reaches down to the cards, under the middle of the bar.
     public let homeButton: CGRect
     /// The flat board. The 3D board fills the screen and stands around the same middle.
     public let flatBoard: CGRect
@@ -51,9 +52,12 @@ public struct MatchLayout: Equatable, Sendable {
         bottomCaptures = CGRect(x: Double(bar.maxX) - chip, y: chipTop, width: chip, height: 24)
         let cardsTop = bottom - button - 10 - 84
         cards = CGRect(x: 12, y: cardsTop, width: side, height: 84)
-        homeButton = CGRect(x: width - 16 - 46, y: cardsTop - 8 - 46, width: 46, height: 46)
         // Over the cards where a notice has room there, else on them for the short time it is up.
         let overCards = cardsTop - 6, boardEnd = middle + side / 2
+        let home = 46.0
+        homeButton = cardsTop - 8 - home > boardEnd
+            ? CGRect(x: width - 16 - home, y: cardsTop - 8 - home, width: home, height: home)
+            : CGRect(x: (width - home) / 2, y: Double(bar.maxY) + 4, width: home, height: home)
         bannerBottom = overCards - 60 > boardEnd ? overCards : bottom - button - 6
         toastBottom = overCards - 34 > boardEnd ? overCards : bottom - button - 18
     }

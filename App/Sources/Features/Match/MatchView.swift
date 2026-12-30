@@ -755,7 +755,7 @@ struct MatchView: View {
         CaptureCounter(controller: controller, color: controller.topColor, pieceTheme: pieceTheme, showsPieces: isFlat)
             .placed(in: layout.topCaptures)
         CaptureCounter(controller: controller, color: controller.bottomColor, pieceTheme: pieceTheme,
-                       showsPieces: isFlat || layout.coversFrontRow)
+                       showsPieces: isFlat || layout.coversFrontRow && controller.ownedAugments(of: controller.bottomColor) > 0)
             .placed(in: layout.bottomCaptures)
 
         testControls(controller: controller)

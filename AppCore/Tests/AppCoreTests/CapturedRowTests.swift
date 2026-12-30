@@ -21,6 +21,8 @@ final class CapturedRowTests: XCTestCase {
         for (size, top, bottom) in [(CGSize(width: 393, height: 852), 59.0, 34.0), (CGSize(width: 375, height: 667), 20, 0), (CGSize(width: 440, height: 956), 62, 34)] {
             let layout = MatchLayout(size: size, safeTop: top, safeBottom: bottom)
             XCTAssertEqual(layout.coversFrontRow, size.height < 700, "only on the small phone")
+            XCTAssertFalse(layout.homeButton.intersects(layout.flatBoard), "the way home hides no square: \(size)")
+            XCTAssertFalse(layout.homeButton.intersects(layout.cards) || layout.homeButton.intersects(layout.bar), "\(size)")
             for z in [-CapturedRow.distance, CapturedRow.distance] {
                 for x in CapturedRow.places(15, leavesMiddle: false) {
                     let p = try XCTUnwrap(GardenSeat.screenPoint(boardX: x, boardZ: z, height: CapturedRow.height, size: size))
