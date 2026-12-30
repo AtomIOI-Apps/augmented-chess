@@ -34,7 +34,11 @@ struct SignUpView: View {
             // The iPhones without a home indicator are the short ones.
             let short = g.safeAreaInsets.bottom == 0
             fitting {
-                if step == .create { create(short: short) } else { welcome }
+                if step == .create {
+                    create(short: short)
+                } else {
+                    welcome(screen: g.size.height + g.safeAreaInsets.top + g.safeAreaInsets.bottom, top: g.safeAreaInsets.top)
+                }
             }
             .frame(width: g.size.width, height: g.size.height)
         }
@@ -84,6 +88,14 @@ struct SignUpView: View {
         .accessibilityHidden(true)
     }
 
+    /// The share of the arch that is stone and roses above its opening.
+    private static let archVault: CGFloat = 0.2
+
+    /// Keeps the mascot's head below the roses, and gives way before the mascot gets too small.
+    private func headroom(_ height: CGFloat) -> some View {
+        Color.clear.frame(minHeight: 0, idealHeight: 0, maxHeight: max(0, height)).layoutPriority(1)
+    }
+
     // MARK: Create an account
 
     private func create(short: Bool) -> some View {
@@ -104,9 +116,10 @@ struct SignUpView: View {
             .padding(.top, short ? 6 : 33)
             .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).maxY } action: { titleFoot = $0 }
 
+            headroom(8 + Self.archVault * ((buttonsTop ?? 0) - (titleFoot ?? 0)))
             MascotStage()
                 .frame(maxHeight: 240)
-                .frame(minHeight: 96, idealHeight: 96, maxHeight: .infinity, alignment: .bottom)
+                .frame(minHeight: 72, idealHeight: 72, maxHeight: .infinity, alignment: .bottom)
                 .padding(.bottom, short || problem != nil ? 14 : 62)
 
             if let problem { notice(problem).padding(.bottom, 14) }
@@ -181,27 +194,32 @@ struct SignUpView: View {
 
     // MARK: Welcome
 
-    private var welcome: some View {
-        VStack(spacing: 0) {
+    private func welcome(screen: CGFloat, top: CGFloat) -> some View {
+        let arch = GardenCamera.archAtRest
+        let opening = screen * (arch.top + Self.archVault * (arch.foot - arch.top))
+        let crest: CGFloat = 60
+        return VStack(spacing: 0) {
             Avatar(profile: store.profile, size: 49, ring: 2.5, showLevel: true)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.horizontal, 18)
                 .padding(.top, 6)
+                .frame(height: crest, alignment: .top)
                 .accessibilityHidden(true)
+            headroom(opening - top - crest)
             MascotStage()
                 .frame(maxHeight: 280)
-                .frame(minHeight: 96, idealHeight: 96, maxHeight: .infinity, alignment: .bottom)
+                .frame(minHeight: 72, idealHeight: 72, maxHeight: .infinity, alignment: .bottom)
                 // It stands behind the card.
                 .padding(.bottom, -36)
             card.padding(.horizontal, 21)
             VStack(spacing: 12) {
                 if step == .welcome(.existing) {
                     Button("Continue") { onDone(false) }
-                        .buttonStyle(.primary(deep: true))
+                        .buttonStyle(.primary(deep: true, scales: true))
                         .accessibilityIdentifier("signUpContinue")
                 } else {
                     Button("Play \(rival)") { onDone(true) }
-                        .buttonStyle(.primary(deep: true))
+                        .buttonStyle(.primary(deep: true, scales: true))
                         .accessibilityIdentifier("signUpPlay")
                     Button("Look around first") { onDone(false) }
                         .buttonStyle(.outlined)

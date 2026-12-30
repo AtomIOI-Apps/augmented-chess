@@ -6,13 +6,16 @@ struct PrimaryButtonStyle: ButtonStyle {
     var height: CGFloat = 56
     /// A darker sage, without the light on top.
     var deep = false
+    /// The title grows with the text size of the phone.
+    var scales = false
+    @ScaledMetric(relativeTo: .headline) private var growth: CGFloat = 1
     @Environment(\.hapticsOn) private var hapticsOn
     @Environment(\.isEnabled) private var isEnabled
     @Environment(\.sound) private var sound
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .font(.system(size: 19, weight: .semibold))
+            .font(.system(size: 19 * (scales ? growth : 1), weight: .semibold))
             .labelStyle(ButtonLabelStyle())
             .foregroundStyle(.white)
             .frame(maxWidth: .infinity)
@@ -41,12 +44,14 @@ struct PrimaryButtonStyle: ButtonStyle {
 struct SecondaryButtonStyle: ButtonStyle {
     var height: CGFloat = 52
     var rim: Color = Palette.hairline
+    var scales = false
+    @ScaledMetric(relativeTo: .headline) private var growth: CGFloat = 1
     @Environment(\.hapticsOn) private var hapticsOn
     @Environment(\.sound) private var sound
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .font(.system(size: 17, weight: .semibold))
+            .font(.system(size: 17 * (scales ? growth : 1), weight: .semibold))
             .labelStyle(ButtonLabelStyle(iconColor: Palette.ink2))
             .foregroundStyle(Palette.ink)
             .frame(maxWidth: .infinity)
@@ -111,14 +116,14 @@ struct PressableStyle: ButtonStyle {
 
 extension ButtonStyle where Self == PrimaryButtonStyle {
     static var primary: PrimaryButtonStyle { PrimaryButtonStyle() }
-    static func primary(height: CGFloat = 56, deep: Bool = false) -> PrimaryButtonStyle {
-        PrimaryButtonStyle(height: height, deep: deep)
+    static func primary(height: CGFloat = 56, deep: Bool = false, scales: Bool = false) -> PrimaryButtonStyle {
+        PrimaryButtonStyle(height: height, deep: deep, scales: scales)
     }
 }
 
 extension ButtonStyle where Self == SecondaryButtonStyle {
     static var secondary: SecondaryButtonStyle { SecondaryButtonStyle() }
-    static var outlined: SecondaryButtonStyle { SecondaryButtonStyle(height: 56, rim: Palette.outline) }
+    static var outlined: SecondaryButtonStyle { SecondaryButtonStyle(height: 56, rim: Palette.outline, scales: true) }
 }
 
 extension ButtonStyle where Self == PressableStyle {
