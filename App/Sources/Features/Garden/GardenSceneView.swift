@@ -47,6 +47,9 @@ struct GardenSceneView: View {
         var picture: GardenBoard.Picture?
         if paused, board != nil {
             picture = GardenBoard.shared.latest
+        } else if reduceMotion, let board, flight != nil {
+            let seat = GardenFlight.camera(at: GardenFlight.duration, idle: 0, size: size)
+            picture = GardenBoard.shared.picture(from: seat, size: size, density: displayScale, look: board)
         } else if let board, let time = flight {
             let frame = FlowTiming.measure(.gardenBoard) {
                 GardenBoard.shared.frame(at: time, size: size, displayScale: displayScale, look: board) {
@@ -521,18 +524,17 @@ private struct GardenPainter {
     /// The veil of `MatchView.matchBackdrop`, so that the match opens on the same picture.
     private func arrivalVeil(_ screen: GraphicsContext) {
         guard let veil else { return }
+        // One after the other: SwiftUI gives a stack's opacity to each view in it.
         var context = screen
         context.opacity = arrival * MatchVeil.opacity
-        context.drawLayer { layer in
-            let all = Path(CGRect(x: 0, y: 0, width: width, height: height))
-            layer.fill(all, with: .linearGradient(
-                Gradient(colors: [veil.backgroundTop, veil.backgroundMid, veil.backgroundBottom]),
-                startPoint: .zero, endPoint: CGPoint(x: 0, y: height)))
-            layer.fill(all, with: .radialGradient(
-                Gradient(colors: [veil.ambientGlow.opacity(MatchVeil.glow), .clear]),
-                center: CGPoint(x: width * MatchVeil.glowCentre.x, y: height * MatchVeil.glowCentre.y),
-                startRadius: MatchVeil.glowRadii.lowerBound, endRadius: MatchVeil.glowRadii.upperBound))
-        }
+        let all = Path(CGRect(x: 0, y: 0, width: width, height: height))
+        context.fill(all, with: .linearGradient(
+            Gradient(colors: [veil.backgroundTop, veil.backgroundMid, veil.backgroundBottom]),
+            startPoint: .zero, endPoint: CGPoint(x: 0, y: height)))
+        context.fill(all, with: .radialGradient(
+            Gradient(colors: [veil.ambientGlow.opacity(MatchVeil.glow), .clear]),
+            center: CGPoint(x: width * MatchVeil.glowCentre.x, y: height * MatchVeil.glowCentre.y),
+            startRadius: MatchVeil.glowRadii.lowerBound, endRadius: MatchVeil.glowRadii.upperBound))
     }
 
     // MARK: - Shapes

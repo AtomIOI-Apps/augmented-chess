@@ -55,7 +55,9 @@ final class GardenBoard {
     private static let logger = Logger(subsystem: Bundle.main.bundleIdentifier ?? "AugmentedChess", category: "GardenBoard")
     /// While the camera flies, a picture this coarse (pixels per point) is sharp enough.
     private static let movingDensity: Double = 2
-    /// Longest wait for the GPU. Without a picture the last one stays.
+    /// Longest waits for the GPU in milliseconds: for one frame of the flight, and for a picture that
+    /// is not part of a flight.
+    private static let flightPatience: UInt64 = 25
     private static let patience: UInt64 = 250
 
     /// The board stands and can be drawn.
@@ -64,12 +66,16 @@ final class GardenBoard {
     @ObservationIgnored private let scene = BoardScene()
     @ObservationIgnored private let eye = PerspectiveCamera()
     @ObservationIgnored private var renderer: RealityRenderer?
+    @ObservationIgnored private var light: EnvironmentResource?
     @ObservationIgnored private var event: (any MTLSharedEvent)?
     @ObservationIgnored private var tickets: UInt64 = 0
     @ObservationIgnored private var texture: (any MTLTexture)?
     @ObservationIgnored private var look: Look?
     @ObservationIgnored private var last: (picture: Picture, size: CGSize, density: Double, look: Look)?
+    /// The next frame of the flight, already on the GPU.
     @ObservationIgnored private var ahead: Shot?
+    /// The frame of the flight that is on the screen.
+    @ObservationIgnored private var shown: (time: TimeInterval, picture: Picture, size: CGSize, look: Look)?
 
     // MARK: - Setting up
 
@@ -77,6 +83,11 @@ final class GardenBoard {
     /// screen calls it long before the flight.
     func prepare(_ look: Look) async {
         await scene.loadTemplates()
+        if light == nil {
+            do { light = try await StudioLight.make() } catch {
+                Self.logger.error("No light for the garden board: \(error.localizedDescription, privacy: .public)")
+            }
+        }
         guard !Task.isCancelled else { return }
         if renderer == nil { build(look) }
         guard isReady else { return }
@@ -91,6 +102,7 @@ final class GardenBoard {
         do {
             let renderer = try RealityRenderer()
             renderer.cameraSettings.colorBackground = .color(UIColor.clear.cgColor)
+            renderer.lighting.resource = light
             event = MTLCreateSystemDefaultDevice()?.makeSharedEvent()
             guard event != nil else { return }
             scene.reveal(true)
@@ -114,6 +126,7 @@ final class GardenBoard {
         scene.seat(new.viewer, showCoordinates: new.showsCoordinates)
         self.look = new
         ahead = nil
+        shown = nil
     }
 
     private static let matchID = UUID()
@@ -136,32 +149,34 @@ final class GardenBoard {
     var latest: Picture? { last?.picture }
 
     /// The board for one frame of the flight, and the moment of the flight it shows: the rest of the
-    /// garden has to be drawn for that same moment. The next frame's picture is started right away, so
-    /// the GPU works while the main thread draws the garden.
+    /// garden has to be drawn for that same moment, or the board would slip on the table.
+    ///
+    /// Each frame starts the picture for the next one, so the GPU works while the main thread draws the
+    /// garden. A picture that is late holds the flight for a frame instead of blocking the main thread.
     func frame(at time: TimeInterval, size: CGSize, displayScale: Double, look: Look,
                camera: (TimeInterval) -> GardenCamera) -> (time: TimeInterval, picture: Picture?) {
         guard isReady, time > 0 else { return (time, nil) }
-        let end = GardenFlight.duration
-        func density(_ time: TimeInterval) -> Double {
-            time >= end ? displayScale : min(displayScale, Self.movingDensity)
-        }
-        guard time < end else {
-            return (time, picture(from: camera(end), size: size, density: density(end), look: look))
-        }
         show(look)
-        var shown = time
-        let picture: Picture?
-        if let ahead, ahead.size == size, ahead.look == look, abs(ahead.time - time) < 0.01 {
-            shown = ahead.time
-            picture = finish(ahead)
-        } else {
-            picture = self.picture(from: camera(time), size: size, density: density(time), look: look)
+        let end = GardenFlight.duration, step = 1.0 / 60
+        // Left over from another flight.
+        if let shown, shown.size != size || shown.look != look || shown.time > min(time, end) + step { self.shown = nil }
+        if let ahead, ahead.size != size || ahead.look != look || ahead.time > min(time, end) + 2 * step { self.ahead = nil }
+
+        if let shot = ahead {
+            if let picture = finish(shot, within: Self.flightPatience) {
+                shown = (shot.time, picture, size, look)
+                ahead = nil
+            }
         }
-        ahead = nil
-        let next = min(end, shown + 1.0 / 60)
-        ahead = shoot(from: camera(next), size: size, density: density(next), look: look)
-        ahead?.time = next
-        return (shown, picture)
+        if ahead == nil, shown?.time != end {
+            let next = min(end, time + step)
+            let density = next == end ? displayScale : min(displayScale, Self.movingDensity)
+            ahead = shoot(from: camera(next), size: size, density: density, look: look)
+            ahead?.time = next
+        }
+        // Nothing to show yet: this is behind the closed gate, before the table can be seen.
+        guard let shown else { return (time, nil) }
+        return (shown.time == end ? time : shown.time, shown.picture)
     }
 
     /// The board from one place. The same place again costs nothing.
@@ -172,12 +187,13 @@ final class GardenBoard {
         if let last, last.size == size, last.density == density, last.look == look,
            last.picture.camera.isClose(to: camera, within: slack) { return last.picture }
         show(look)
-        if let ahead, ahead.size == size, ahead.density == density, ahead.look == look, ahead.camera == camera {
-            self.ahead = nil
-            return finish(ahead)
-        }
         ahead = nil
-        return shoot(from: camera, size: size, density: density, look: look).flatMap(finish)
+        guard let shot = shoot(from: camera, size: size, density: density, look: look) else { return nil }
+        guard let picture = finish(shot, within: Self.patience) else {
+            Self.logger.error("The board's picture came too late")
+            return latest
+        }
+        return picture
     }
 
     /// Roll and gate change nothing here, and the canvas puts the picture at the height of `centre`.
@@ -227,11 +243,9 @@ final class GardenBoard {
         return Shot(camera: camera, area: area, size: size, density: density, look: look, ticket: tickets, texture: target)
     }
 
-    private func finish(_ shot: Shot) -> Picture? {
-        guard let event, event.wait(untilSignaledValue: shot.ticket, timeoutMS: Self.patience) else {
-            Self.logger.error("The board's picture came too late")
-            return last?.picture
-        }
+    /// `nil` if the GPU is not done in time.
+    private func finish(_ shot: Shot, within patience: UInt64) -> Picture? {
+        guard let event, event.wait(untilSignaledValue: shot.ticket, timeoutMS: patience) else { return nil }
         let texture = shot.texture
         let scale = shot.density * GardenScene.overscan
         let left = Double(texture.width) / 2 - shot.size.width / 2 * scale
@@ -247,7 +261,8 @@ final class GardenBoard {
         let layout = CGBitmapInfo(rawValue: CGImageAlphaInfo.premultipliedFirst.rawValue)
             .union(.byteOrder32Little)
         guard let provider = CGDataProvider(data: bytes as CFData),
-              let space = CGColorSpace(name: CGColorSpace.sRGB),
+              // The colours a `RealityView` shows: the same numbers are Display P3 there.
+              let space = CGColorSpace(name: CGColorSpace.displayP3),
               let image = CGImage(width: width, height: height, bitsPerComponent: 8, bitsPerPixel: 32,
                                   bytesPerRow: row, space: space, bitmapInfo: layout, provider: provider,
                                   decode: nil, shouldInterpolate: true, intent: .defaultIntent) else { return nil }
