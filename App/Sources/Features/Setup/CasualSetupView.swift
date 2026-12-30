@@ -8,9 +8,12 @@ struct CasualSetupView: View {
     let onStart: (MatchSetup) -> Void
 
     @Environment(AppStore.self) private var store
+    /// The bot in the middle of the wheel until it is remembered. Writing the profile for every bot
+    /// that passes would make the wheel stutter.
+    @State private var passingBot: String?
 
     private var prefs: CasualPrefs { store.profile.prefs.casual }
-    private var bot: BotProfile { prefs.bot }
+    private var bot: BotProfile { passingBot.flatMap(BotRoster.bot(id:)) ?? prefs.bot }
     private var timeControl: TimeControl { prefs.timeControl }
     private var draftStyle: DraftStyle { prefs.draftStyle }
     private var sideBinding: Binding<SidePreference> {
@@ -21,34 +24,7 @@ struct CasualSetupView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
                 label("Opponent", trailing: "\(BotRoster.all.count) bots")
-                // Only a tap chooses a bot. Scrolling must not: the end cards can never be in the centre.
-                ScrollViewReader { proxy in
-                    ScrollView(.horizontal) {
-                        HStack(spacing: 12) {
-                            ForEach(BotRoster.all) { b in
-                                Button {
-                                    withAnimation(.spring(response: 0.35, dampingFraction: 0.75)) {
-                                        store.updatePrefs { $0.casual.botID = b.id }
-                                        proxy.scrollTo(b.id, anchor: .center)
-                                    }
-                                } label: {
-                                    BotCard(bot: b, selected: b.id == prefs.botID)
-                                }
-                                .buttonStyle(.pressable)
-                                .id(b.id)
-                                .accessibilityIdentifier("bot-\(b.id)")
-                            }
-                        }
-                        .padding(.vertical, 8)
-                        .scrollTargetLayout()
-                    }
-                    .scrollIndicators(.hidden)
-                    .scrollTargetBehavior(.viewAligned)
-                    .contentMargins(.horizontal, 18, for: .scrollContent)
-                    .sensoryFeedback(.selection, trigger: prefs.botID)
-                    .onAppear { proxy.scrollTo(prefs.botID, anchor: .center) }
-                    .task { proxy.scrollTo(prefs.botID, anchor: .center) }
-                }
+                BotWheel(bots: BotRoster.all, pick: Binding(get: { bot.id }, set: { passingBot = $0 }))
 
                 label("Time Control", trailing: timeControl.kind)
                 FadingScrollRow {
@@ -99,8 +75,15 @@ struct CasualSetupView: View {
             }
         }
         .scrollIndicators(.hidden)
+        .task(id: passingBot) {
+            guard passingBot != nil else { return }
+            try? await Task.sleep(for: .milliseconds(500))
+            if !Task.isCancelled { rememberBot() }
+        }
+        .onDisappear { rememberBot() }
         .safeAreaInset(edge: .bottom) {
             PinnedAction {
+                rememberBot()
                 onStart(QuickStart.setup(for: .casual, prefs: store.profile.prefs, profile: store.profile,
                                          augments: AppFeatures.augmentDrafts))
             } label: {
@@ -108,6 +91,12 @@ struct CasualSetupView: View {
             }
             .accessibilityIdentifier("sheetPlay")
         }
+    }
+
+    private func rememberBot() {
+        guard let passingBot else { return }
+        store.updatePrefs { $0.casual.botID = passingBot }
+        self.passingBot = nil
     }
 
     private func label(_ title: String, trailing: String?) -> some View {
@@ -145,6 +134,8 @@ struct RadioDot: View {
 }
 
 struct BotCard: View {
+    static let width: CGFloat = 112
+
     let bot: BotProfile
     let selected: Bool
 
@@ -160,7 +151,7 @@ struct BotCard: View {
             StrengthPips(filled: bot.strength)
         }
         .padding(.vertical, 9)
-        .frame(width: 112)
+        .frame(width: Self.width)
         .cardSurface(selected ? .gold : .ivory, radius: 20, highlighted: selected)
         .overlay(alignment: .topTrailing) {
             if selected {
