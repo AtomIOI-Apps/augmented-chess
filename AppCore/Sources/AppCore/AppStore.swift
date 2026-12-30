@@ -18,11 +18,20 @@ public final class AppStore {
     @ObservationIgnored public var now: () -> Date = { Date() }
     /// Sample career for screenshots; fixed spotlight etc.
     @ObservationIgnored public private(set) var isDemo = false
+    /// When the player last changed the profile. Between two phones, the later one counts.
+    @ObservationIgnored private(set) var profileChangedAt: Date?
+    /// The account whose data is in here. Nil: what was played without one.
+    @ObservationIgnored private(set) var syncedAccount: String?
+    /// Told after every change made on this phone, not after one that came from the account.
+    @ObservationIgnored var onChange: (() -> Void)?
 
     struct Snapshot: Codable {
         var version = 1
         var profile: PlayerProfile
         var matches: [MatchRecord]
+        // Optional so saves from older builds still decode.
+        var profileChangedAt: Date?
+        var syncedAccount: String?
     }
 
     /// `fileURL` nil = in-memory (previews, demo, tests); `games` nil = the moves are kept in memory.
@@ -33,6 +42,8 @@ public final class AppStore {
            let snap = try? Self.decoder.decode(Snapshot.self, from: data) {
             profile = snap.profile
             matches = snap.matches
+            profileChangedAt = snap.profileChangedAt
+            syncedAccount = snap.syncedAccount
             lacksOldRecords = FileManager.default.fileExists(atPath: Self.unreadableCopy(of: fileURL).path)
         } else {
             lacksOldRecords = fileURL.map { url in
@@ -76,14 +87,24 @@ public final class AppStore {
         return s
     }
 
-    public var stats: CareerStats { CareerStats(records: matches, profile: profile, now: now()) }
+    /// Nobody has played or chosen anything here yet: the sign-up screen comes first.
+    public var awaitsFirstPlayer: Bool { !profile.onboarded && matches.isEmpty }
+
+    public var stats: CareerStats { stats(for: nil) }
+
+    /// Of one mode, or of every match.
+    public func stats(for mode: GameMode?) -> CareerStats {
+        CareerStats(records: mode.map { mode in matches.filter { $0.mode == mode } } ?? matches, profile: profile, now: now())
+    }
 
     public func update(_ body: (inout PlayerProfile) -> Void) {
         var p = profile
         body(&p)
         guard p != profile else { return }
         profile = p
+        profileChangedAt = now()
         save()
+        onChange?()
     }
 
     /// Remembers a setup the player just started, so the Play button repeats it.
@@ -121,7 +142,42 @@ public final class AppStore {
         }
         profile.xp += PlayerProfile.xp(for: m.result)
         matches.insert(m, at: 0)
+        defer { onChange?() }
         return save()
+    }
+
+    // MARK: Account
+
+    var accountDocument: AccountDocument {
+        AccountDocument(profile: profile, matches: matches, profileChangedAt: profileChangedAt)
+    }
+
+    /// Takes over what the account and this phone know together. False when it is not on disk.
+    @discardableResult
+    func adopt(_ document: AccountDocument, account: String) -> Bool {
+        if profile != document.profile { profile = document.profile }
+        if matches != document.matches { matches = document.matches }
+        profileChangedAt = document.profileChangedAt
+        syncedAccount = account
+        guard save() else { return false }
+        pruneArchive()
+        return true
+    }
+
+    /// The account is gone, or its session is over: the data stays here and belongs to no account.
+    func leaveAccount() {
+        syncedAccount = nil
+        save()
+    }
+
+    /// Back to a new player, with nothing left of the last one.
+    func reset() {
+        profile = PlayerProfile()
+        matches = []
+        profileChangedAt = nil
+        syncedAccount = nil
+        save()
+        archive.remove { _ in true }
     }
 
     func removeMatch(id: UUID) {
@@ -145,18 +201,19 @@ public final class AppStore {
     @discardableResult
     public func save() -> Bool {
         guard let fileURL else { return true }
-        let snap = Snapshot(profile: profile, matches: matches)
+        let snap = Snapshot(profile: profile, matches: matches, profileChangedAt: profileChangedAt,
+                            syncedAccount: syncedAccount)
         guard let data = try? Self.encoder.encode(snap) else { return false }
         return (try? data.write(to: fileURL, options: .atomic)) != nil
     }
 
-    static let encoder: JSONEncoder = {
+    nonisolated static let encoder: JSONEncoder = {
         let e = JSONEncoder()
         e.dateEncodingStrategy = .deferredToDate   // full precision; ISO 8601 drops sub-seconds
         return e
     }()
 
-    static let decoder: JSONDecoder = {
+    nonisolated static let decoder: JSONDecoder = {
         let d = JSONDecoder()
         d.dateDecodingStrategy = .deferredToDate
         return d

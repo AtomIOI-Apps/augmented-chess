@@ -167,15 +167,15 @@ final class OnlineEntryUITests: XCTestCase {
         appears(start)
         start.tap()
         let title = app.staticTexts["draftTitle"].firstMatch
-        let card = app.buttons["draftCard-0"].firstMatch
+        let choose = app.buttons["draftChoose"].firstMatch
         let curtain = app.descendants(matching: .any)["curtain"].firstMatch
-        appears(card)
+        appears(choose)
         wait(for: app.descendants(matching: .any)["matchIntro"].firstMatch, "exists == false")
         Thread.sleep(forTimeInterval: 1)
         let first = title.label
 
         // The second tap of a double tap must not pick for the other player.
-        card.doubleTap()
+        choose.doubleTap()
         wait(for: title, "label == 'Player 2\\'s Pick'")
         XCTAssertNotEqual(first, title.label)
         Thread.sleep(forTimeInterval: 1.5)
@@ -183,7 +183,7 @@ final class OnlineEntryUITests: XCTestCase {
         XCTAssertFalse(curtain.exists)
         shot("122-same-phone-second-draft")
 
-        card.tap()
+        choose.tap()
         wait(for: app.descendants(matching: .any)["draftOverlay"].firstMatch, "exists == false")
         Thread.sleep(forTimeInterval: 1.5)
         move((4, 1), (4, 3), flipped: false)

@@ -13,6 +13,16 @@ struct MatchEntry: Identifiable {
     var id: UUID { setup.id }
 }
 
+/// What the system may do to an app in the background: throw its screens away while it goes on running.
+enum UITestRebuild {
+    private static let arguments = ProcessInfo.processInfo.arguments
+    private static let what = arguments.firstIndex(of: "-uiTestRebuild").flatMap { i in
+        arguments.indices.contains(i + 1) ? arguments[i + 1] : nil
+    }
+    static let match = what == "match"
+    static let everything = what == "everything"
+}
+
 /// The match as a full-screen cover without the system's slide: the hub shows through until the match
 /// has drawn its first frame, and again while the match fades out.
 struct MatchCover: View {
@@ -28,6 +38,9 @@ struct MatchCover: View {
 
     @State private var opacity: Double
     @State private var leaving = false
+    /// UI tests only: `-uiTestRebuild match` builds the match screen anew after the home screen.
+    @State private var rebuilds = 0
+    @Environment(\.scenePhase) private var scenePhase
 
     init(entry: MatchEntry, onCovered: @escaping () -> Void, onLeaving: @escaping () -> Void,
          onLeft: @escaping () -> Void) {
@@ -40,6 +53,10 @@ struct MatchCover: View {
 
     var body: some View {
         MatchView(setup: entry.setup, flight: entry.flight, saved: entry.saved, onExit: { leave() })
+            .id(rebuilds)
+            .onChange(of: scenePhase) { _, phase in
+                if phase == .background, UITestRebuild.match { rebuilds += 1 }
+            }
             .opacity(opacity)
             .allowsHitTesting(!leaving)
             .onAppear {

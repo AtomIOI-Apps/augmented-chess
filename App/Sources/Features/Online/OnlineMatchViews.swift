@@ -33,6 +33,7 @@ struct OnlineMatch {
 
 /// Who plays whom. It covers the board until the match has started for both.
 struct OnlineJoinedCard: View {
+    @Environment(AppStore.self) private var store
     let setup: MatchSetup
     let entry: OnlineEntry
     let finished: Bool
@@ -46,9 +47,11 @@ struct OnlineJoinedCard: View {
                 .capsStyle()
                 .multilineTextAlignment(.center)
                 .accessibilityIdentifier("friendJoined")
-            player(friend, white: !white, hue: 0.08)
+            player(friend, white: !white) {
+                Avatar(person: friend, picture: setup.opponentPicture, hue: 0.08, size: 76)
+            }
             Text("VS").font(Typo.section).foregroundStyle(Palette.goldDeep)
-            player("\(setup.playerName) (you)", white: white, hue: 0.33)
+            player("\(setup.playerName) (you)", white: white) { Avatar(profile: store.profile, size: 76) }
             Text(finished ? "This match has ended." : OnlineMatchCopy.starting)
                 .font(.footnote)
                 .foregroundStyle(Palette.ink2)
@@ -59,9 +62,9 @@ struct OnlineJoinedCard: View {
         .padding(.horizontal, 18)
     }
 
-    private func player(_ name: String, white: Bool, hue: Double) -> some View {
+    private func player(_ name: String, white: Bool, @ViewBuilder avatar: () -> some View) -> some View {
         VStack(spacing: 4) {
-            Avatar(content: .monogram(String(name.prefix(1)).uppercased(), hue: hue), size: 76)
+            avatar()
             Text(name)
                 .font(.system(size: 22, weight: .bold))
                 .foregroundStyle(Palette.ink)
@@ -89,13 +92,23 @@ struct OnlineBannerLayer: View {
     }
 
     var body: some View {
-        VStack {
-            if !atTop { Spacer() }
-            if let shown, shown == banner { card(shown) }
-            if atTop { Spacer() }
+        ZStack {
+            if let shown, shown == banner {
+                if atTop {
+                    card(shown)
+                        .padding(8)
+                        .padding(.horizontal, 4)
+                        .frame(maxHeight: .infinity, alignment: .top)
+                } else {
+                    MatchLayoutReader { layout in
+                        card(shown)
+                            .padding(.horizontal, 12)
+                            .placed(above: layout.bannerBottom)
+                    }
+                }
+            }
         }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 8)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
         .task(id: banner) { await show(banner) }
         .onChange(of: session.draw) { _, draw in
             if draw == .offeredByYou { onToast(OnlineMatchCopy.drawSent) }
@@ -155,54 +168,6 @@ struct OnlineBannerLayer: View {
     }
 }
 
-/// The line under the friend's name; while they are away, with the time they have to come back.
-struct OnlineFriendStatus: View {
-    let session: OnlineSession
-    let controller: MatchController
-    let color: PlayerColor
-
-    var body: some View {
-        let theirTurn = !controller.isFinished && controller.state.draft == nil && controller.state.sideToMove == color
-        let away = !controller.isFinished && session.friend == .away
-        TimelineView(.periodic(from: .now, by: away ? 0.25 : 60)) { _ in
-            Text(OnlineMatchCopy.friendStatus(
-                color, theirTurn: theirTurn, away: away,
-                secondsLeft: session.friendBackBy.map { OnlineMatchCopy.secondsLeft(until: $0, now: Date()) }))
-                .monospacedDigit()
-                .lineLimit(1)
-                .accessibilityIdentifier("friendStatus")
-        }
-    }
-}
-
-/// The line under your own name; a sent move shows only when the answer is slow.
-struct OnlineOwnStatus: View {
-    let session: OnlineSession
-    let controller: MatchController
-
-    @State private var sending = false
-
-    private var offline: Bool {
-        if case .reconnecting = session.connection { true } else { false }
-    }
-
-    var body: some View {
-        let color = controller.setup.humanColor
-        let yourTurn = !controller.isFinished && controller.state.draft == nil && controller.state.sideToMove == color
-        Text(OnlineMatchCopy.ownStatus(color, yourTurn: yourTurn, offline: offline, sending: sending))
-            .font(.system(size: 12, weight: .semibold))
-            .foregroundStyle(yourTurn && !offline ? Palette.sage700 : Palette.ink3)
-            .lineLimit(1)
-            .accessibilityIdentifier("ownStatus")
-            .task(id: controller.awaitingReferee) {
-                sending = false
-                guard controller.awaitingReferee else { return }
-                try? await Task.sleep(for: .milliseconds(OnlineMatchCopy.sendingDelayMs))
-                if !Task.isCancelled { sending = true }
-            }
-    }
-}
-
 /// Your pick is in; the friend is still choosing. Never what.
 struct OnlineDraftWait: View {
     let controller: MatchController
@@ -212,14 +177,14 @@ struct OnlineDraftWait: View {
         VStack(spacing: 4) {
             Text(OnlineMatchCopy.pickLocked)
                 .font(.system(size: 15, weight: .bold))
-                .foregroundStyle(Palette.ink)
+                .foregroundStyle(Palette.draftText)
             Text(OnlineMatchCopy.waiting(for: controller.setup.opponentName) + (seconds.map { " · \($0)s" } ?? ""))
                 .font(.system(size: 13, weight: .medium))
                 .monospacedDigit()
-                .foregroundStyle(Palette.ink2)
+                .foregroundStyle(Palette.draftText.opacity(0.85))
             Text(OnlineMatchCopy.pickLockedDetail)
                 .font(.footnote)
-                .foregroundStyle(Palette.ink2)
+                .foregroundStyle(Palette.draftText.opacity(0.85))
         }
         .multilineTextAlignment(.center)
         .accessibilityElement(children: .combine)

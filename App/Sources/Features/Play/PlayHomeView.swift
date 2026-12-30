@@ -3,13 +3,12 @@ import AppCore
 import ChessCore
 
 /// Play tab hub: pick a mode once, then one tap on Play starts a match with the remembered setup.
-/// The chess garden fills the screen; the controls dock above the tab bar.
+/// The chess garden fills the screen; the controls stand in its bottom third.
 struct PlayHomeView: View {
+    /// Coming from the sign-up screen, straight into the first match.
+    @Binding var playsAtOnce: Bool
     @Environment(AppStore.self) private var store
     @Environment(SavedMatchStore.self) private var savedMatches
-    /// Space between the Play button and the tab bar.
-    private static let playButtonGap: CGFloat = 11
-
     @State private var editing: GameMode?
     /// The match being opened or played: set at the tap on Play, cleared when the match is left.
     @State private var trip: MatchEntry?
@@ -24,8 +23,9 @@ struct PlayHomeView: View {
     @State private var gardenClock = GardenClock()
     /// False while another tab or a pushed screen hides the hub.
     @State private var visible = false
-    /// Direction of the last mode change: the new card slides in from this side.
-    @State private var slideFromTrailing = true
+    /// The mode picked last, until the profile has it. Writing the profile in the middle of a swipe
+    /// would make the cards stutter.
+    @State private var pickedMode: GameMode?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.sound) private var sound
@@ -37,14 +37,16 @@ struct PlayHomeView: View {
     /// The launch has looked for a match that was on the screen.
     @State private var launched = false
 
-    private var mode: GameMode { store.profile.prefs.hubMode }
+    private var mode: GameMode { pickedMode ?? store.profile.prefs.hubMode }
     private var modeBinding: Binding<GameMode> {
         Binding(get: { mode },
-                set: { m in
-                    let all = GameMode.playable
-                    slideFromTrailing = (all.firstIndex(of: m) ?? 0) >= (all.firstIndex(of: mode) ?? 0)
-                    withAnimation(reduceMotion ? Motion.fade : Motion.settle) { store.setMode(m) }
-                })
+                set: { m in withAnimation(reduceMotion ? Motion.fade : Motion.settle) { pickedMode = m } })
+    }
+
+    private func saveMode() {
+        guard let pickedMode else { return }
+        store.setMode(pickedMode)
+        self.pickedMode = nil
     }
 
     /// The garden only animates while it can be seen: at rest, and in a flight until the match takes over.
@@ -73,37 +75,33 @@ struct PlayHomeView: View {
 
     var body: some View {
         let profile = store.profile
-        VStack(spacing: 0) {
-            header(profile)
+        ThirdsLayout {
+            header
                 .entrance(0)
                 .offset(y: departed ? -150 : 0)
-            if let online, let seat = online.savedMatch {
-                RejoinCard(seat: seat,
-                           isOnTop: visible && onlineEntry == nil && scenePhase == .active,
-                           onRejoin: { rejoin(seat) },
-                           onLeave: {
-                               // The referee's answer comes later, with the result.
-                               let store = store
-                               online.leave { $0.recordIfFinished(into: store) }?.recordIfFinished(into: store)
-                           },
-                           onMinuteOver: { if resultAskedFor != seat.backBy { rejoin(seat) } })
-                    .padding(.horizontal, 14)
-                    .padding(.top, 8)
+            VStack(spacing: 8) {
+                if let online, let seat = online.savedMatch {
+                    RejoinCard(seat: seat,
+                               isOnTop: visible && onlineEntry == nil && scenePhase == .active,
+                               onRejoin: { rejoin(seat) },
+                               onLeave: {
+                                   // The referee's answer comes later, with the result.
+                                   let store = store
+                                   online.leave { $0.recordIfFinished(into: store) }?.recordIfFinished(into: store)
+                               },
+                               onMinuteOver: { if resultAskedFor != seat.backBy { rejoin(seat) } })
+                        .padding(.horizontal, 14)
+                }
+                if savedMatches.status != .none {
+                    SavedMatchCard(status: savedMatches.status, onContinue: { continueMatch() },
+                                   onDrop: { savedMatches.dropUnreadable() })
+                        .padding(.horizontal, 14)
+                        // From the middle to above the edge of the tallest iPhone.
+                        .offset(y: departed ? -700 : 0)
+                }
             }
-            if savedMatches.status != .none {
-                SavedMatchCard(status: savedMatches.status, onContinue: { continueMatch() },
-                               onDrop: { savedMatches.dropUnreadable() })
-                    .padding(.horizontal, 14)
-                    .padding(.top, 8)
-                    .offset(y: departed ? -400 : 0)
-            }
-            Group {
+            VStack(spacing: 0) {
                 dock(profile)
-                    .fullScreenCover(item: $onlineEntry) { entry in
-                        if let online {
-                            OnlineFlowView(entry: entry, session: online, onClose: { onlineEntry = nil })
-                        }
-                    }
                 Group {
                     if playsOnline { onlineButtons } else { playButton(profile) }
                 }
@@ -111,10 +109,15 @@ struct PlayHomeView: View {
                 .saturation(locked ? 0 : 1)
                 .opacity(locked ? 0.55 : 1)
                 .entrance(3)
+                .layoutPriority(1)
             }
             .offset(y: departed ? 470 : 0)
+            .fullScreenCover(item: $onlineEntry) { entry in
+                if let online {
+                    OnlineFlowView(entry: entry, session: online, onClose: { onlineEntry = nil })
+                }
+            }
         }
-        .background(alignment: .bottom) { calmGround.opacity(departed ? 0 : 1) }
         .allowsHitTesting(trip == nil)
         .accessibilityHidden(starting != nil)
         .background {
@@ -123,12 +126,20 @@ struct PlayHomeView: View {
         }
         .overlay { skipArea }
         .toolbar(.hidden, for: .navigationBar)
-        .toolbar(tabBarVisibility, for: .tabBar)
         .onAppear {
             visible = true
             reopenAtLaunch()
         }
-        .onDisappear { visible = false }
+        .onDisappear {
+            visible = false
+            saveMode()
+        }
+        .onChange(of: scenePhase) { _, phase in if phase != .active { saveMode() } }
+        .task(id: pickedMode) {
+            guard pickedMode != nil else { return }
+            try? await Task.sleep(for: .milliseconds(600))
+            if !Task.isCancelled { saveMode() }
+        }
         .sheet(item: $editing, onDismiss: {
             // Present the match only once the sheet is fully gone (SwiftUI drops overlapping presentations).
             if awaitingSheet { awaitingSheet = false; coverWhenClear() }
@@ -169,8 +180,6 @@ struct PlayHomeView: View {
         return match
     }
 
-    private var tabBarVisibility: Visibility { departed ? .hidden : .automatic }
-
     /// A tap anywhere skips the flight; the match has its own once it covers the hub.
     @ViewBuilder
     private var skipArea: some View {
@@ -184,7 +193,7 @@ struct PlayHomeView: View {
     }
 
     @ViewBuilder
-    private func modeCard(_ profile: PlayerProfile) -> some View {
+    private func modeCard(_ mode: GameMode, _ profile: PlayerProfile) -> some View {
         let prefs = profile.prefs
         let summary = QuickStart.summary(for: mode, prefs: prefs, profile: profile)
         Group {
@@ -211,10 +220,6 @@ struct PlayHomeView: View {
             }
         }
         .disabled(locked)
-        .id(mode)
-        .transition(reduceMotion ? .opacity : .asymmetric(
-            insertion: .move(edge: slideFromTrailing ? .trailing : .leading).combined(with: .opacity),
-            removal: .move(edge: slideFromTrailing ? .leading : .trailing).combined(with: .opacity)))
     }
 
     private func playLabel(_ profile: PlayerProfile) -> some View {
@@ -225,23 +230,19 @@ struct PlayHomeView: View {
         }
     }
 
-    /// Picker and mode card, resting on the Play button. They scroll when they do not fit.
+    /// Picker and mode card, on top of the Play button. They scroll only when they do not fit.
     private func dock(_ profile: PlayerProfile) -> some View {
-        ScrollView {
-            VStack(spacing: 11) {
-                PillSegmented(options: GameMode.playable, selection: modeBinding) { $0.hubTitle }
-                    .overlay(Capsule().strokeBorder(Palette.hairline, lineWidth: 1))
-                    .entrance(1)
-                modeCard(profile)
-                    .entrance(2)
-            }
-            .padding(.horizontal, 14)
-            .padding(.top, 8)
-            .padding(.bottom, 11)
+        ViewThatFits(in: .vertical) {
+            dockContent(profile)
+            ScrollView { dockContent(profile) }
+                .scrollIndicators(.hidden)
         }
-        .scrollIndicators(.hidden)
-        .scrollBounceBehavior(.basedOnSize)
-        .defaultScrollAnchor(.bottom, for: .alignment)
+    }
+
+    private func dockContent(_ profile: PlayerProfile) -> some View {
+        ModePager(mode: modeBinding) { modeCard($0, profile) }
+        .padding(.top, 8)
+        .padding(.bottom, 11)
     }
 
     private func playButton(_ profile: PlayerProfile) -> some View {
@@ -249,7 +250,7 @@ struct PlayHomeView: View {
             .buttonStyle(.primary(height: 66))
             .accessibilityIdentifier("playButton")
             .padding(.horizontal, 14)
-            .padding(.bottom, Self.playButtonGap)
+            .padding(.bottom, 11)
     }
 
     private var onlineButtons: some View {
@@ -262,24 +263,7 @@ struct PlayHomeView: View {
                 .accessibilityIdentifier("joinWithCode")
         }
         .padding(.horizontal, 14)
-        .padding(.bottom, Self.playButtonGap)
-    }
-
-    /// Quiets the garden from just below the Play button to the screen edge, so the tiles do not
-    /// show through the glass tab bar. Lies over the garden, behind the controls.
-    private var calmGround: some View {
-        let tone = Color(hex: 0xECEEDF)
-        let fade = Gradient(stops: [
-            .init(color: tone.opacity(0), location: 0),
-            .init(color: tone.opacity(0.7), location: 0.12),
-            .init(color: tone.opacity(0.95), location: 0.28),
-            .init(color: tone, location: 1),
-        ])
-        return LinearGradient(gradient: fade, startPoint: .top, endPoint: .bottom)
-            .ignoresSafeArea(edges: .bottom)
-            .frame(height: Self.playButtonGap)
-            .allowsHitTesting(false)
-            .accessibilityHidden(true)
+        .padding(.bottom, 11)
     }
 
     /// The one-tap path: build the remembered setup for the selected mode and go.
@@ -293,6 +277,7 @@ struct PlayHomeView: View {
     }
 
     private func startNow() {
+        saveMode()
         let setup = QuickStart.setup(for: mode, prefs: store.profile.prefs, profile: store.profile,
                                      augments: AppFeatures.augmentDrafts)
         depart(with: setup)
@@ -320,8 +305,27 @@ struct PlayHomeView: View {
     private func reopenAtLaunch() {
         guard !launched else { return }
         launched = true
+        // First: the screens are new, but the app went on running with this match.
+        // Not under the match of a UI test: that one is on the screen, over this hub.
+        if !ProcessInfo.processInfo.arguments.contains("-uiTestMatch") {
+            if let match = savedMatches.matchStillOpen() { return reopen(match) }
+            savedMatches.releaseScreen()
+        }
+        if playsAtOnce {
+            playsAtOnce = false
+            store.setMode(.casual)
+            Task { @MainActor in
+                // The sign-up screen fades first.
+                try? await Task.sleep(for: .milliseconds(450))
+                play()
+            }
+            return
+        }
         if let seat = online?.savedMatch { return rejoin(seat) }
-        guard let match = savedMatches.matchToReopen() else { return }
+        if let match = savedMatches.matchToReopen() { reopen(match) }
+    }
+
+    private func reopen(_ match: SavedMatch) {
         withoutAnimation { departed = true }
         open(match, fadesIn: false)
     }
@@ -398,22 +402,39 @@ struct PlayHomeView: View {
         withTransaction(transaction, change)
     }
 
-    private func header(_ profile: PlayerProfile) -> some View {
-        HStack(alignment: .top) {
-            NavigationLink(value: Route.settings) {
-                Avatar(profile: profile, size: 49, ring: 2.5, showLevel: true)
-            }
-            .buttonStyle(.pressable)
-            .accessibilityLabel("Profile settings")
+    private var header: some View {
+        HStack(spacing: 10) {
             Spacer()
-            NavigationLink(value: Route.settings) { GlassIcon(systemImage: "gearshape") }
-                .buttonStyle(.pressable)
-                .accessibilityLabel("Settings")
-                .accessibilityIdentifier("settingsButton")
+            ProfileButton()
+            MenuButton()
         }
         .padding(.horizontal, 18)
         .padding(.top, 6)
         .padding(.bottom, 10)
+    }
+}
+
+/// Three views: the header at the top, the waiting match in the middle third and the start panel in
+/// the bottom third. A panel taller than its third grows upwards and moves the match up with it.
+private struct ThirdsLayout: Layout {
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        proposal.replacingUnspecifiedDimensions()
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        guard subviews.count == 3 else { return }
+        let free = ProposedViewSize(width: bounds.width, height: nil)
+        let header = subviews[0].sizeThatFits(free).height
+        let match = subviews[1].sizeThatFits(free).height
+        let room = max(0, bounds.height - header - match)
+        let panel = subviews[2].sizeThatFits(ProposedViewSize(width: bounds.width, height: room)).height
+
+        let panelY = min(bounds.minY + bounds.height * 5 / 6 - panel / 2, bounds.maxY - panel)
+        let matchY = max(min(bounds.midY - match / 2, panelY - match), bounds.minY + header)
+        for (view, y, height) in [(subviews[0], bounds.minY, header), (subviews[1], matchY, match),
+                                  (subviews[2], panelY, panel)] {
+            view.place(at: CGPoint(x: bounds.minX, y: y), proposal: ProposedViewSize(width: bounds.width, height: height))
+        }
     }
 }
 
@@ -514,7 +535,7 @@ struct CasualModeCard: View {
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 12)
-        .frame(maxWidth: .infinity, alignment: .leading)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
         .cardSurface()
         .contentShape(Rectangle())
     }
@@ -529,7 +550,7 @@ struct DuelModeCard: View {
         DuelCardRow(names: names, summary: summary)
             .padding(.horizontal, 14)
             .padding(.vertical, 12)
-            .frame(maxWidth: .infinity, alignment: .leading)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
             .cardSurface()
             .contentShape(Rectangle())
     }
@@ -554,7 +575,7 @@ struct DuelCardRow: View {
         HStack(spacing: 14) {
             DuelMedal()
             VStack(alignment: .leading, spacing: 4) {
-                Text("Friend Duel · Pass & play").capsStyle()
+                Text("Friend Duel · Pass & play").capsStyle().lineLimit(1).minimumScaleFactor(0.7)
                 Text("\(names.white) vs \(names.black)")
                     .font(.system(size: 22, weight: .bold))
                     .foregroundStyle(Palette.ink)

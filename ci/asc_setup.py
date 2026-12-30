@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""CI helper: make sure the app's bundle ID is registered with Apple and print the Team ID.
+"""CI helper: make sure the app's bundle ID is registered with Apple, with
+Sign in with Apple turned on, and print the Team ID.
 
   python3 ci/asc_setup.py <bundle_id> "<App Name>"
 
@@ -72,6 +73,15 @@ def main():
     if not apps:
         print(f"::warning::No App Store Connect app record for {bundle_id} yet; the upload will fail until it exists.",
               file=sys.stderr)
+    enabled = {x["attributes"]["capabilityType"]
+               for x in call("GET", f"/v1/bundleIds/{item['id']}/bundleIdCapabilities").get("data", [])}
+    if "APPLE_ID_AUTH" not in enabled:
+        call("POST", "/v1/bundleIdCapabilities", body={"data": {
+            "type": "bundleIdCapabilities",
+            "attributes": {"capabilityType": "APPLE_ID_AUTH", "settings": [
+                {"key": "APPLE_ID_AUTH_APP_CONSENT", "options": [{"key": "PRIMARY_APP_CONSENT"}]}]},
+            "relationships": {"bundleId": {"data": {"type": "bundleIds", "id": item["id"]}}}}})
+        print("Turned on Sign in with Apple", file=sys.stderr)
     print(item["attributes"]["seedId"])
 
 

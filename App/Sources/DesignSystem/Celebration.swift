@@ -4,8 +4,14 @@ import ChessCore
 
 /// Triggers for the match screen's one-shot effects. Replaced whole for every new match.
 struct MatchMoments: Equatable {
-    /// Counts checks as they land.
-    var checks = 0
+    struct Check: Equatable {
+        /// Counts checks, so that the same one twice is shown twice.
+        let count: Int
+        let king: Square
+        let isMate: Bool
+    }
+    /// The last check that landed.
+    var check: Check?
     /// Counts checkmate flashes.
     var flashes = 0
     /// The move that ended the match has landed on the board.
@@ -16,46 +22,44 @@ struct MatchMoments: Equatable {
 
 // MARK: - Match screen
 
-/// "CHECK" slams in with the check bell, holds 0.6 s and fades.
-struct CheckStamp: View {
-    let trigger: Int
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var scale: CGFloat = 1.6
+/// "CHECK" over the King once the vine has reached him. "CHECKMATE" stays until the result.
+struct CheckLabel: View {
+    let check: MatchMoments.Check
     @State private var opacity: Double = 0
 
+    private static let isUITest = ProcessInfo.processInfo.arguments.contains { $0.hasPrefix("-uiTest") }
+
+    private var text: String { check.isMate ? "Checkmate" : "Check" }
+
     var body: some View {
-        Text("CHECK")
-            .font(Typo.ceremony(24))
-            .tracking(3)
-            .foregroundStyle(Palette.loss)
-            .padding(.horizontal, 16)
+        Text(text.uppercased())
+            .font(Typo.wordmark(14))
+            .tracking(1.5)
+            .foregroundStyle(Color(hex: 0x7F1030))
+            .padding(.horizontal, 12)
             .padding(.vertical, 5)
-            .background(RoundedRectangle(cornerRadius: 9, style: .continuous).fill(Palette.parchment.opacity(0.92)))
-            .overlay(RoundedRectangle(cornerRadius: 9, style: .continuous).strokeBorder(Palette.loss, lineWidth: 2.5))
+            .background(Capsule().fill(Color(hex: 0xFFFAF0)))
+            .overlay(Capsule().strokeBorder(Color(hex: 0x87A58C), lineWidth: 1))
             .fixedSize()
-            .rotationEffect(.degrees(-4))
-            .shadow(color: Palette.loss.opacity(0.35), radius: 10, y: 3)
-            .scaleEffect(scale)
+            .shadow(color: Palette.shadow.opacity(0.22), radius: 6, y: 2)
             .opacity(opacity)
-            .allowsHitTesting(false)
-            .accessibilityHidden(true)
-            .task(id: trigger) { await stamp() }
+            // VoiceOver hears the announcement and the board's own words.
+            .accessibilityHidden(!Self.isUITest)
+            .accessibilityIdentifier("checkLabel")
+            .task(id: check) { await show() }
     }
 
     @MainActor
-    private func stamp() async {
+    private func show() async {
         opacity = 0
-        scale = reduceMotion ? 1 : 1.6
-        guard trigger > 0 else { return }
-        try? await Task.sleep(for: .seconds(SoundCues.checkDelay))
+        AccessibilityNotification.Announcement(text).post()
+        try? await Task.sleep(for: .milliseconds(300))
         guard !Task.isCancelled else { return }
-        withAnimation(reduceMotion ? Motion.fade : Motion.pop) {
-            scale = 1
-            opacity = 1
-        }
-        try? await Task.sleep(for: .milliseconds(850))
+        withAnimation(.easeOut(duration: 0.2)) { opacity = 1 }
+        guard !check.isMate else { return }
+        try? await Task.sleep(for: .milliseconds(1400))
         guard !Task.isCancelled else { return }
-        withAnimation(.easeOut(duration: 0.25)) { opacity = 0 }
+        withAnimation(.easeOut(duration: 0.4)) { opacity = 0 }
     }
 }
 

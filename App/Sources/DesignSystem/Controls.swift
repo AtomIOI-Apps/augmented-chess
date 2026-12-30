@@ -5,6 +5,8 @@ struct PillSegmented<Option: Hashable>: View {
     let options: [Option]
     @Binding var selection: Option
     var compact = false
+    /// Place of the capsule in options from the left, for a switch whose pages follow the finger.
+    var position: (() -> CGFloat)? = nil
     let title: (Option) -> String
 
     @Namespace private var ns
@@ -17,20 +19,11 @@ struct PillSegmented<Option: Hashable>: View {
                 Button {
                     withAnimation(.spring(response: 0.34, dampingFraction: 0.8)) { selection = option }
                 } label: {
-                    Text(title(option))
-                        .font(.system(size: compact ? 14 : 16, weight: .semibold))
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.75)
-                        .foregroundStyle(on ? Color.white : Palette.ink2)
-                        .padding(.horizontal, 8)
-                        .frame(maxWidth: .infinity)
-                        .frame(height: compact ? 32 : 40)
+                    label(option)
+                        .foregroundStyle(on && position == nil ? Color.white : Palette.ink2)
                         .background {
-                            if on {
-                                Capsule()
-                                    .fill(Gradients.sageButton)
-                                    .shadow(color: Palette.sage700.opacity(0.32), radius: 4, y: 3)
-                                    .matchedGeometryEffect(id: "selection", in: ns)
+                            if on, position == nil {
+                                SegmentCapsule().matchedGeometryEffect(id: "selection", in: ns)
                             }
                         }
                         .contentShape(Capsule())
@@ -40,6 +33,15 @@ struct PillSegmented<Option: Hashable>: View {
                 .accessibilityAddTraits(on ? .isSelected : [])
             }
         }
+        .background {
+            if let position { SlidingCapsule(position: position(), count: options.count) }
+        }
+        .overlay {
+            if let position {
+                HStack(spacing: 0) { ForEach(options, id: \.self) { label($0) } }
+                    .litUnderCapsule(position: position(), count: options.count)
+            }
+        }
         .padding(4)
         .background {
             Capsule()
@@ -47,6 +49,57 @@ struct PillSegmented<Option: Hashable>: View {
                 .overlay(Capsule().strokeBorder(Color.white.opacity(0.8), lineWidth: 1).blendMode(.plusLighter).opacity(0.5))
         }
         .sensoryFeedback(.selection, trigger: selection) { _, _ in hapticsOn }
+    }
+
+    private func label(_ option: Option) -> some View {
+        Text(title(option))
+            .font(.system(size: compact ? 14 : 16, weight: .semibold))
+            .lineLimit(1)
+            .minimumScaleFactor(0.75)
+            .padding(.horizontal, 8)
+            .frame(maxWidth: .infinity)
+            .frame(height: compact ? 32 : 40)
+    }
+}
+
+extension View {
+    /// White copies of a switch's labels, seen only where the capsule is. So each label stays readable
+    /// while the capsule passes under it.
+    func litUnderCapsule(position: CGFloat, count: Int) -> some View {
+        foregroundStyle(.white)
+            .mask { SlidingCapsule(position: position, count: count) }
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
+    }
+}
+
+extension PillSegmented {
+    /// The switch of a screen whose pages can be swiped.
+    init(pages model: SwipeModel<Option>, title: @escaping (Option) -> String) {
+        self.init(options: model.options, selection: model.binding, position: { model.position }, title: title)
+    }
+}
+
+struct SegmentCapsule: View {
+    var body: some View {
+        Capsule()
+            .fill(Gradients.sageButton)
+            .shadow(color: Palette.sage700.opacity(0.32), radius: 4, y: 3)
+    }
+}
+
+/// The capsule of a switch at any place between its options.
+struct SlidingCapsule: View {
+    let position: CGFloat
+    let count: Int
+
+    var body: some View {
+        GeometryReader { g in
+            let width = g.size.width / CGFloat(max(1, count))
+            SegmentCapsule()
+                .frame(width: width)
+                .offset(x: min(CGFloat(count - 1), max(0, position)) * width)
+        }
     }
 }
 

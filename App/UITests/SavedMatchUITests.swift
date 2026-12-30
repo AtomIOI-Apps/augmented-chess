@@ -71,9 +71,9 @@ final class SavedMatchUITests: XCTestCase {
 
     private func waitForDraft(line: UInt = #line) {
         let card = app.buttons["draftCard-0"].firstMatch
-        // Over the flat board XCTest calls a card in plain sight not hittable; `pickCard` sends a real touch.
+        // XCTest can call a card in plain sight not hittable; `pickCard` sends real touches.
         wait(30, "the draft is open", line: line) {
-            card.exists && (flat || card.isHittable) && !element("matchIntro").exists
+            card.exists && !element("matchIntro").exists
         }
         Thread.sleep(forTimeInterval: 1.2)
     }
@@ -90,12 +90,7 @@ final class SavedMatchUITests: XCTestCase {
     }
 
     private func pickCard() {
-        let card = app.buttons["draftCard-0"].firstMatch
-        if flat {
-            card.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
-        } else {
-            card.tap()
-        }
+        pickCard(0, app)
     }
 
     /// Picks a card, plays e4 and waits for the bot. Returns the position.
@@ -120,7 +115,7 @@ final class SavedMatchUITests: XCTestCase {
         }
         XCTAssertFalse(element("matchIntro").exists, "no card before a match that goes on", line: line)
         XCTAssertEqual(position, expected, line: line)
-        wait(10, "the board can be used", line: line) { app.buttons["matchClose"].firstMatch.isHittable }
+        wait(10, "the board can be used", line: line) { app.buttons["matchMenu"].firstMatch.isHittable }
     }
 
     private func assertAsks(_ text: String, line: UInt = #line) {
@@ -167,7 +162,7 @@ final class SavedMatchUITests: XCTestCase {
         launch("-uiTestSavedMatchReset")
         startMatch()
         let first = offers
-        tap("draftReroll-1")
+        XCTAssertTrue(reroll(1, app), "the second card has its reroll")
         wait(5, "another card") { offers != first }
         Thread.sleep(forTimeInterval: 1)
         let before = offers
@@ -175,15 +170,16 @@ final class SavedMatchUITests: XCTestCase {
         waitForDraft()
         shot("151-draft-after-relaunch")
         XCTAssertEqual(offers, before)
-        XCTAssertTrue(app.buttons["draftReroll-0"].firstMatch.exists, "the other cards still have theirs")
-        XCTAssertFalse(app.buttons["draftReroll-1"].firstMatch.exists, "a used reroll stays used")
+        XCTAssertTrue(app.buttons["draftReroll-0"].firstMatch.isEnabled, "the other cards still have theirs")
+        showCard(1, app)
+        XCTAssertFalse(app.buttons["draftReroll-1"].firstMatch.isEnabled, "a used reroll stays used")
     }
 
     func testLeftMatchWaitsOnPlay() {
         launch("-uiTestSavedMatchReset")
         startMatch()
         let before = playOneTurn()
-        tap("matchClose")
+        matchMenu(app, "matchClose")
         XCTAssertTrue(element("continueMatchCard").waitForExistence(timeout: 5), "the match waits")
         wait(5, "the hub is back") { app.buttons["playButton"].isHittable }
         Thread.sleep(forTimeInterval: 0.6)
@@ -195,7 +191,7 @@ final class SavedMatchUITests: XCTestCase {
         tap("continueMatch")
         assertBoard(before)
 
-        tap("matchClose")
+        matchMenu(app, "matchClose")
         wait(5, "the hub is back") { app.buttons["playButton"].isHittable }
         tap("playButton")
         let name = element("continueMatchCard").label
@@ -210,7 +206,7 @@ final class SavedMatchUITests: XCTestCase {
         app.alerts.buttons["Continue match"].firstMatch.tap()
         assertBoard(before)
 
-        tap("matchClose")
+        matchMenu(app, "matchClose")
         wait(5, "the hub is back") { app.buttons["playButton"].isHittable }
         tap("playButton")
         app.alerts.buttons["Start new"].firstMatch.tap()
@@ -226,6 +222,6 @@ final class SavedMatchUITests: XCTestCase {
         Thread.sleep(forTimeInterval: 0.5)
         shot("154-replace-ranked")
         app.alerts.buttons["Start new"].firstMatch.tap()
-        wait(20, "the new match opens") { app.buttons["matchClose"].firstMatch.exists }
+        wait(20, "the new match opens") { app.buttons["matchMenu"].firstMatch.exists }
     }
 }

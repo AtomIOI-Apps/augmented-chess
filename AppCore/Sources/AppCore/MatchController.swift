@@ -279,7 +279,7 @@ public final class MatchController {
 
     public var endReason: EndReason? {
         if let manual = manualOutcome { return manual.reason }
-        return state.outcome.map { Self.endReason(for: $0.reason) }
+        return engine.countingSixthCheck(state).outcome.map { Self.endReason(for: $0.reason) }
     }
 
     /// The king that topples when the match ended by checkmate or king capture; nil for every other ending.
@@ -739,7 +739,7 @@ public final class MatchController {
     func refreshProjection() {
         // A hot-seat draft must show the offers of whoever is picking, whatever the board orientation.
         let viewer: PlayerColor = (isPassAndPlay && state.draft != nil) ? activeHumanColor : viewerColor
-        projection = engine.boardProjection(state, viewer: viewer)
+        projection = engine.boardProjection(engine.countingSixthCheck(state), viewer: viewer)
     }
 }
 

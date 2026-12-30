@@ -24,6 +24,9 @@ struct GameReviewView: View {
     var backButtonTitle: String = "Back"
     /// Set when a 3D board and its garden already stand behind this view; it then draws neither.
     var stage: ReviewStage? = nil
+    /// Where it opens; nil is the last position.
+    var startStep: Int? = nil
+    var onStep: (Int) -> Void = { _ in }
     let onClose: () -> Void
 
     @Environment(AppStore.self) private var store
@@ -103,7 +106,7 @@ struct GameReviewView: View {
         case .failure(let problem):
             state = .unavailable(problem.message)
         case .success(let game):
-            state = .ready(GameReview(game))
+            state = .ready(GameReview(game, at: startStep))
         }
     }
 
@@ -153,7 +156,8 @@ struct GameReviewView: View {
                             revealed: true,
                             dealsIn: false,
                             onLanded: { batch, step in land(batch, step: step) },
-                            veil: effectVeil
+                            veil: effectVeil,
+                            framing: .fitted
                         )
                         .ignoresSafeArea()
                     }
@@ -211,6 +215,7 @@ struct GameReviewView: View {
         .onChange(of: snapshot, initial: true) { _, now in
             stage?.board = now.boardView == .topDown ? .hidden : .shows(now)
         }
+        .onChange(of: review.index, initial: true) { _, index in onStep(index) }
         .onChange(of: review.index) { _, _ in
             let spoken = review.step.kind == .start ? "Start position" : review.step.text.spoken
             AccessibilityNotification.Announcement(spoken).post()
@@ -221,7 +226,7 @@ struct GameReviewView: View {
         ZStack {
             themeGradient(style: style)
             if !isTopDown {
-                GardenStill(forMatch: true)
+                GardenStill(forMatch: true, framing: .fitted)
                     .equatable()
                     .ignoresSafeArea()
                 themeGradient(style: style)
@@ -423,20 +428,19 @@ struct GameReviewView: View {
     private func playerAvatar(for color: PlayerColor, in game: ReviewGame, size: CGFloat) -> some View {
         if game.setup.opponentKind == .samePhone {
             if color == (game.setup.playedWhite ? .white : .black) {
-                Avatar(profile: store.profile, size: size, ring: 1.5, showLevel: false)
+                Avatar(profile: store.profile, size: size, ring: 1.5)
             } else {
                 let name = game.playerName(for: color)
                 let initial = String(name.prefix(1)).uppercased()
                 Avatar(content: .monogram(initial.isEmpty ? "P" : initial, hue: 0.56), size: size, ring: 1.5, level: nil)
             }
         } else if color == game.setup.humanColor {
-            Avatar(profile: store.profile, size: size, ring: 1.5, showLevel: false)
+            Avatar(profile: store.profile, size: size, ring: 1.5)
         } else if let bot = game.setup.opponent ?? record.opponentBotID.flatMap(BotRoster.bot(id:)) {
             Avatar(bot: bot, size: size, ring: 1.5, showLevel: false)
         } else {
-            let name = game.playerName(for: color)
-            let initial = String(name.prefix(1)).uppercased()
-            Avatar(content: .monogram(initial.isEmpty ? "O" : initial, hue: 0.12), size: size, ring: 1.5, level: nil)
+            Avatar(person: game.playerName(for: color), picture: game.setup.opponentPicture, hue: 0.12, fallback: "O",
+                   size: size, ring: 1.5)
         }
     }
 

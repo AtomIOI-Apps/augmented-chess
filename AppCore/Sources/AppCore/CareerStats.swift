@@ -1,6 +1,6 @@
 import Foundation
 
-/// Aggregates shown on Profile and History. Records are newest first.
+/// Aggregates shown on History. Records are newest first.
 public struct CareerStats: Equatable, Sendable {
     public var wins = 0
     public var losses = 0
@@ -9,14 +9,22 @@ public struct CareerStats: Equatable, Sendable {
     /// Positive = current win streak.
     public var currentStreak = 0
     public var peakRating: Int
-    /// Most-drafted augment across won games.
-    public var topAugment: String?
+    /// Every augment the player has chosen, the most chosen first.
+    public var chosenAugments: [ChosenAugment] = []
     /// Ranked rating after each game inside the window, oldest first.
     public var ratingSeries: [RatingPoint] = []
 
     public struct RatingPoint: Equatable, Sendable {
         public var date: Date
         public var rating: Int
+    }
+
+    public struct ChosenAugment: Equatable, Identifiable, Sendable {
+        public var id: String
+        /// Matches it was chosen in, and how many of them were won.
+        public var matches = 0
+        public var wins = 0
+        public var winRate: Double { matches == 0 ? 0 : Double(wins) / Double(matches) }
     }
 
     public var total: Int { wins + losses + draws }
@@ -35,11 +43,14 @@ public struct CareerStats: Equatable, Sendable {
             bestStreak = max(bestStreak, run)
         }
         currentStreak = run
-        var counts: [String: Int] = [:]
-        for r in records where r.result == .win {
-            for a in r.playerAugments { counts[a, default: 0] += 1 }
+        var chosen: [String: ChosenAugment] = [:]
+        for r in records {
+            for id in Set(r.playerAugments) {
+                chosen[id, default: ChosenAugment(id: id)].matches += 1
+                if r.result == .win { chosen[id]?.wins += 1 }
+            }
         }
-        topAugment = counts.max { a, b in a.value == b.value ? a.key > b.key : a.value < b.value }?.key
+        chosenAugments = chosen.values.sorted { ($1.matches, $1.wins, $0.id) < ($0.matches, $0.wins, $1.id) }
         let start = now.addingTimeInterval(-Double(windowDays) * 86_400)
         ratingSeries = records.reversed()
             .filter { $0.mode == .ranked && $0.date >= start }

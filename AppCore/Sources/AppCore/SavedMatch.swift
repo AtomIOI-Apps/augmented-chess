@@ -19,6 +19,7 @@ public struct StoredSetup: Codable, Equatable, Sendable {
     let draftStyle: String
     let playedWhite: Bool
     let augmentsEnabled: Bool
+    var opponentPicture: String?
 
     init(_ setup: MatchSetup) {
         id = setup.id
@@ -31,6 +32,7 @@ public struct StoredSetup: Codable, Equatable, Sendable {
         draftStyle = setup.draftStyle.rawValue
         playedWhite = setup.playedWhite
         augmentsEnabled = setup.augmentsEnabled
+        opponentPicture = setup.opponentPicture?.rawValue
     }
 
     /// Nil when the mode is unknown. The opponent of a bot match is always a bot.
@@ -40,9 +42,12 @@ public struct StoredSetup: Codable, Equatable, Sendable {
         if mode != .duel {
             bot = botID.flatMap(BotRoster.bot(id:)) ?? botRating.map(BotRoster.closest(to:)) ?? BotRoster.lowest
         }
-        return MatchSetup(id: id, mode: mode, opponent: bot, opponentName: opponentName, playerName: playerName,
-                          timeControl: timeControl, draftStyle: DraftStyle(rawValue: draftStyle) ?? .classic,
-                          playedWhite: playedWhite, augmentsEnabled: augmentsEnabled)
+        var setup = MatchSetup(
+            id: id, mode: mode, opponent: bot, opponentName: opponentName, playerName: playerName,
+            timeControl: timeControl, draftStyle: DraftStyle(rawValue: draftStyle) ?? .classic,
+            playedWhite: playedWhite, augmentsEnabled: augmentsEnabled)
+        setup.opponentPicture = opponentPicture.flatMap(ProfilePicture.init(rawValue:))
+        return setup
     }
 }
 
@@ -80,6 +85,8 @@ public struct SavedMatch: Codable, Equatable, Sendable {
     var effects: EffectMemory.Saved?
     /// The match was on the screen. Set by the store.
     var isOpen = false
+    /// Where the player was in the review of this finished match; nil on its result screen.
+    public internal(set) var reviewStep: Int?
     /// Openings since the clocks last ran: more than one means that opening it may be what crashes.
     var launchAttempts = 0
 
@@ -119,6 +126,7 @@ public struct SavedMatch: Codable, Equatable, Sendable {
         input = value(.input)
         effects = value(.effects)
         isOpen = value(.isOpen) ?? false
+        reviewStep = value(.reviewStep)
         launchAttempts = value(.launchAttempts) ?? 0
     }
 
@@ -159,7 +167,7 @@ public struct SavedMatch: Codable, Equatable, Sendable {
         return MatchController(saved: self, settings: settings)
     }
 
-    var isFinished: Bool { manualReason != nil || state.isOver }
+    public var isFinished: Bool { manualReason != nil || state.isOver }
     public var id: UUID { setup.id }
     /// The setup it was started with. Checked when the file was read.
     public var matchSetup: MatchSetup {
@@ -227,7 +235,7 @@ public final class SavedMatchStore {
         self.fileURL = fileURL
         self.history = history
         content = Self.read(fileURL)
-        settle()
+        settle(keepsOpen: true)
     }
 
     /// Store in Application Support.
@@ -280,17 +288,33 @@ public final class SavedMatchStore {
     // MARK: - Opening
 
     /// The match to put back on the screen as the app starts, unless the last tries never got it running.
+    /// A finished one comes back too: the player had not left its result yet.
     public func matchToReopen() -> SavedMatch? {
         guard case .ready(let match) = content, match.isOpen, match.launchAttempts < 2 else { return nil }
         // Without the count on disk a crash would repeat for ever.
         return matchToContinue(mustCount: true)
     }
 
+    /// The match whose screen should be there, as it was last written. A match screen that is built anew
+    /// goes on with it instead of starting another one.
+    public func matchStillOpen() -> SavedMatch? {
+        guard case .ready(let match) = content, match.isOpen, match.id == onScreen else { return nil }
+        return match
+    }
+
+    /// The hub is there and no match over it: an open one that could not come back waits on Play.
+    public func releaseScreen() {
+        guard onScreen != nil else { return }
+        onScreen = nil
+        settle()
+        refreshStatus()
+    }
+
     /// The waiting match, about to be put on the screen. The try is counted before the board is built.
     public func matchToContinue() -> SavedMatch? { matchToContinue(mustCount: false) }
 
     private func matchToContinue(mustCount: Bool) -> SavedMatch? {
-        guard onScreen == nil, case .ready(var match) = content, !match.isFinished else { return nil }
+        guard onScreen == nil, case .ready(var match) = content, mustCount || !match.isFinished else { return nil }
         match.isOpen = true
         match.launchAttempts += 1
         guard store(match) || !mustCount else { return nil }
@@ -329,6 +353,7 @@ public final class SavedMatchStore {
         if case .ready(let old) = content {
             if old.id == match.id {
                 match.launchAttempts = old.launchAttempts
+                match.reviewStep = old.reviewStep
             } else if old.isFinished, !settle() {
                 // The old result is only in this file. It goes first.
                 return false
@@ -353,24 +378,34 @@ public final class SavedMatchStore {
 
     // MARK: - The end of a match
 
-    /// Records a match that just ended. Its finished state is in the file already; the file goes only
-    /// when the record is on disk.
+    /// Records a match that just ended. Its finished state is in the file already and stays there while
+    /// the result is on the screen.
     public func finish(_ controller: MatchController, now: Date = Date()) {
         controller.recordIfFinished(into: history, now: now)
-        guard controller.recordIsOnDisk, case .ready(let match) = content, match.id == controller.setup.id else { return }
+        guard controller.recordIsOnDisk, onScreen != controller.setup.id,
+              case .ready(let match) = content, match.id == controller.setup.id else { return }
         clear()
+    }
+
+    /// The player is at `step` of the review of the finished match on the screen, or back on its result (nil).
+    public func noteReview(step: Int?, of controller: MatchController) {
+        guard onScreen == controller.setup.id, case .ready(var match) = content, match.id == controller.setup.id,
+              match.isFinished, match.reviewStep != step else { return }
+        match.reviewStep = step
+        store(match)
     }
 
     /// Records a finished match that is still in the file: the app was killed, or could not write.
     /// The history knows its id, so nothing counts twice. False while the result is not on disk.
+    /// - Parameter keepsOpen: a match whose result was on the screen stays for `matchToReopen`.
     @discardableResult
-    func settle() -> Bool {
+    func settle(keepsOpen: Bool = false) -> Bool {
         defer { refreshStatus() }
         guard case .ready(let match) = content, match.isFinished else { return true }
         let controller = MatchController(saved: match, settings: history.profile.settings, now: match.savedAt)
         controller.recordIfFinished(into: history, now: match.savedAt)
         guard controller.recordIsOnDisk else { return false }
-        clear()
+        if !(keepsOpen && match.isOpen && match.launchAttempts < 2) { clear() }
         return true
     }
 
@@ -387,6 +422,12 @@ public final class SavedMatchStore {
             store(match)
         }
         settle()
+    }
+
+    /// The player signed out: the next one must not play or record this match.
+    public func dropForSignOut() {
+        guard onScreen == nil else { return }
+        clear()
     }
 
     /// The player has read that the file cannot be continued.

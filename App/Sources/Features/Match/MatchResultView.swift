@@ -6,6 +6,8 @@ import ChessCore
 /// (from `controller.recordedMatch`), optional augment drawer (when enabled), and actions.
 struct MatchResultView: View {
     let controller: MatchController
+    /// It was on the screen when the app was closed: no ceremony again.
+    var returns = false
     var playAgainTitle = "Play Again"
     /// Set after an online game.
     var rematch: OnlineRematchState? = nil
@@ -86,7 +88,7 @@ struct MatchResultView: View {
         ZStack {
             boardScrim
 
-            if tone == .win, !reduceMotion {
+            if tone == .win, !reduceMotion, !returns {
                 ConfettiBurst().zIndex(1)
             }
 
@@ -110,7 +112,7 @@ struct MatchResultView: View {
             startCeremony()
         }
         .onChange(of: appeared) { _, shown in
-            guard shown else { return }
+            guard shown, !returns else { return }
             switch tone {
             case .win: haptics?.play(.win)
             case .loss: haptics?.play(.loss)
@@ -121,8 +123,6 @@ struct MatchResultView: View {
 
     private var ceremonyContent: some View {
         VStack(spacing: 10) {
-            wordmark
-
             emblem
                 .scaleEffect(appeared || reduceMotion ? 1 : (isLoss ? 0.88 : 1.7))
                 .opacity(appeared ? 1 : 0)
@@ -160,12 +160,6 @@ struct MatchResultView: View {
         }
     }
 
-    /// Light on the darkened board; the tight shadow keeps the thin letters readable over pale squares.
-    private var wordmark: some View {
-        Wordmark(size: 18, tint: Palette.parchmentTop)
-            .shadow(color: Color(hex: 0x1C160E).opacity(0.7), radius: 2, y: 1)
-    }
-
     // MARK: - Ceremony
 
     private var isLoss: Bool { tone == .loss }
@@ -183,7 +177,7 @@ struct MatchResultView: View {
     }
 
     private func startCeremony() {
-        guard !reduceMotion else {
+        guard !reduceMotion, !returns else {
             titleProgress = 1
             laurelProgress = 1
             barFilled = true

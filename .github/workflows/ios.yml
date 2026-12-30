@@ -155,6 +155,8 @@ jobs:
           # The build must hold the referee address it was given, or online play is silently missing.
           # Never print either value: the repo's logs are public.
           APP=$(find "$RUNNER_TEMP/AugmentedChess.xcarchive/Products/Applications" -maxdepth 1 -name '*.app' | head -1)
+          # An unsigned archive carries no entitlements, and the export only keeps those it finds.
+          codesign --force --sign - --entitlements App/AugmentedChess.entitlements "$APP"
           BUILT_URL=$(/usr/libexec/PlistBuddy -c 'Print :RefereeURL' "$APP/Info.plist" 2>/dev/null || true)
           if [ -z "$REFEREE_URL" ]; then
             echo "::notice::Online play is OFF in this build: no referee address is set."

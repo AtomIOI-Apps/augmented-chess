@@ -50,11 +50,13 @@ struct GardenSceneView: View {
 struct GardenStill: View, Equatable {
     /// The table waits for the 3D board: no painted pieces and no arrival light.
     let forMatch: Bool
+    var framing: GardenSeat.Framing = .match
 
     var body: some View {
-        let match = forMatch
+        let match = forMatch, framing = framing
         Canvas(opaque: true) { context, size in
-            let painter = GardenPainter(size: size, flight: GardenFlight.duration, idle: 0, forMatch: match)
+            let painter = GardenPainter(size: size, flight: GardenFlight.duration, idle: 0, forMatch: match,
+                                        framing: framing)
             painter.paint(context)
         }
         .allowsHitTesting(false)
@@ -62,7 +64,37 @@ struct GardenStill: View, Equatable {
     }
 
     nonisolated static func == (lhs: GardenStill, rhs: GardenStill) -> Bool {
-        lhs.forMatch == rhs.forMatch
+        lhs.forMatch == rhs.forMatch && lhs.framing == rhs.framing
+    }
+}
+
+/// The garden at the gate, with the first arch between two heights on the screen (points from the top).
+/// Changes of the three numbers can be animated.
+struct GardenArchView: View, Animatable {
+    var top: Double
+    var foot: Double
+    /// 0 (closed) to 1.
+    var gate: Double
+
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var clock = GardenClock()
+
+    var animatableData: AnimatablePair<AnimatablePair<Double, Double>, Double> {
+        get { AnimatablePair(AnimatablePair(top, foot), gate) }
+        set { (top, foot, gate) = (newValue.first.first, newValue.first.second, newValue.second) }
+    }
+
+    var body: some View {
+        TimelineView(.animation(minimumInterval: 1.0 / 30, paused: reduceMotion)) { timeline in
+            let idle: TimeInterval = reduceMotion ? 0 : clock.time(at: timeline.date)
+            let (top, foot, gate) = (top, foot, gate)
+            Canvas(opaque: true) { context, size in
+                let camera = GardenCamera.framingArch(top: top, foot: foot, gate: gate, idle: idle, size: size)
+                GardenPainter(size: size, idle: idle, camera: camera).paint(context)
+            }
+        }
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
     }
 }
 
@@ -117,12 +149,22 @@ private struct GardenPainter {
     let forMatch: Bool
     let camera: GardenCamera
 
-    init(size: CGSize, flight: TimeInterval?, idle: TimeInterval, forMatch: Bool) {
+    init(size: CGSize, flight: TimeInterval?, idle: TimeInterval, forMatch: Bool,
+         framing: GardenSeat.Framing = .match) {
         self.size = size
         self.flight = flight
         self.idle = idle
         self.forMatch = forMatch
-        camera = GardenFlight.camera(at: flight, idle: idle, size: size)
+        camera = GardenFlight.camera(at: flight, idle: idle, size: size, framing: framing)
+    }
+
+    /// At rest, seen from a place of its own.
+    init(size: CGSize, idle: TimeInterval, camera: GardenCamera) {
+        self.size = size
+        flight = nil
+        self.idle = idle
+        forMatch = false
+        self.camera = camera
     }
 
     private var width: Double { Double(size.width) }

@@ -54,12 +54,10 @@ final class OnlineEntryTests: XCTestCase {
         let old = try JSONDecoder().decode(DuelPrefs.self, from: Data(#"{"whiteName":"Rowan"}"#.utf8))
         XCTAssertEqual(old.place, .samePhone)
         XCTAssertEqual(old.onlineTimeControl, .blitz5)
-        XCTAssertEqual(old.onlineName(profileName: "Morgan"), "Morgan")
         let odd = try JSONDecoder().decode(
             DuelPrefs.self, from: Data(#"{"place":"moon","onlineTimeControl":7,"onlineName":"Kit"}"#.utf8))
         XCTAssertEqual(odd.place, .samePhone)
         XCTAssertEqual(odd.onlineTimeControl, .blitz5)
-        XCTAssertEqual(odd.onlineName(profileName: "Morgan"), "Kit")
         var kept = DuelPrefs()
         kept.place = .online
         kept.onlineTimeControl = .rapid10

@@ -113,6 +113,19 @@ final class BigMomentsTests: XCTestCase {
         XCTAssertEqual(fall?.square, .named("e8"))
     }
 
+    func testTheBriarHoldsTheFallAndTheResultBack() {
+        let mate = FinishSequence(reason: .checkmate, steps: 1, reduceMotion: false, briar: true)
+        XCTAssertEqual([mate.fallDelay, mate.impactDelay, mate.resultDelay], [0.6, 0.94, 2.6])
+        XCTAssertTrue(mate.kingFalls && mate.tapOpensResult)
+        XCTAssertFalse(mate.flashes)
+        for reason in [EndReason.kingCaptured, .resignation, .sixfoldCheck, .timeout] {
+            XCTAssertEqual(FinishSequence(reason: reason, steps: 1, reduceMotion: false, briar: true),
+                           FinishSequence(reason: reason, steps: 1, reduceMotion: false))
+        }
+        XCTAssertEqual(FinishSequence(reason: .checkmate, steps: 1, reduceMotion: true, briar: true),
+                       FinishSequence(reason: .checkmate, steps: 1, reduceMotion: true))
+    }
+
     func testFinishTimingByReason() {
         let mate = FinishSequence(reason: .checkmate, steps: 1, reduceMotion: false)
         XCTAssertEqual(mate, FinishSequence(reason: .kingCaptured, steps: 1, reduceMotion: false))

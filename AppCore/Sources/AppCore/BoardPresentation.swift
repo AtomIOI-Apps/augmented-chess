@@ -87,20 +87,6 @@ extension MoveHint {
     }
 }
 
-extension MatchController {
-    /// True with a card in hand that puts a prompt or a button above the player's bar: the strip
-    /// then keeps its room for the whole match.
-    public var keepsCardStrip: Bool {
-        let players: [PlayerColor] = setup.opponentKind == .samePhone ? [.white, .black] : [bottomColor]
-        return players.contains { player in
-            augmentSlots(for: player).contains { slot in
-                guard case .owned(let pill) = slot else { return false }
-                return [DoubleTime.id, TwinStep.id, VanguardSwap.id].contains(pill.id)
-            }
-        }
-    }
-}
-
 public enum BoardSpeech {
     /// The lasting marks on the board. Empty in a match without these cards.
     public static func marks(_ squares: [SquareView]) -> String {
@@ -113,6 +99,21 @@ public enum BoardSpeech {
             parts.append("Shield on \(view.square.name) back in \(left) \(left == 1 ? "turn" : "turns")")
         }
         return parts.joined(separator: ". ")
+    }
+
+    /// Who is in check and from where.
+    public static func checks(_ checks: [CheckView], isMate: Bool) -> String {
+        checks.map { check in
+            let from = check.attackers.map(\.name).joined(separator: " and ")
+            return "\(isMate ? "Checkmate" : "Check"). \(check.color == .white ? "White" : "Black") king on \(check.king.name)"
+                + (from.isEmpty ? "" : ", attacked from \(from)")
+        }
+        .joined(separator: ". ")
+    }
+
+    /// `whose`: "Your" or "Elena's".
+    public static func sixfold(_ whose: String, _ progress: HUDProgress) -> String {
+        "\(whose) Sixfold flower: \(progress.value) of \(progress.goal) checks"
     }
 
     public static func swap(_ squares: [Square]) -> String? {

@@ -101,8 +101,8 @@ public final class OnlineSession {
     // MARK: The current attempt
 
     private enum Opening {
-        case create(name: String, clock: ClockConfig?)
-        case join(code: String, name: String)
+        case create(name: String, picture: String?, clock: ClockConfig?)
+        case join(code: String, name: String, picture: String?)
         case resume
     }
 
@@ -170,16 +170,17 @@ public final class OnlineSession {
 
     // MARK: - Commands
 
-    public func create(name: String, timeControl: TimeControl) {
+    /// `picture`: raw value of a `ProfilePicture`, for the friend to see.
+    public func create(name: String, picture: String? = nil, timeControl: TimeControl) {
         guard canBegin else { return }
-        begin(.create(name: name, clock: timeControl.clock))
+        begin(.create(name: name, picture: picture, clock: timeControl.clock))
     }
 
-    public func join(code: String, name: String) {
+    public func join(code: String, name: String, picture: String? = nil) {
         guard canBegin else { return }
         let code = OnlineCode.normalized(code)
         guard !code.isEmpty else { return fail(.wrongCode) }
-        begin(.join(code: code, name: name))
+        begin(.join(code: code, name: name, picture: picture))
     }
 
     public func rejoin() {
@@ -322,10 +323,10 @@ public final class OnlineSession {
     private func open() {
         let first: ClientMessage
         switch opening {
-        case .create(let name, let clock):
-            first = .create(versions: .current, name: name, clock: clock)
-        case .join(let code, let name):
-            first = .join(versions: .current, code: code, name: name)
+        case .create(let name, let picture, let clock):
+            first = .create(versions: .current, name: name, clock: clock, picture: picture)
+        case .join(let code, let name, let picture):
+            first = .join(versions: .current, code: code, name: name, picture: picture)
         case .resume:
             guard let seat = savedMatch else { return fail(.matchGone) }
             first = .resume(versions: .current, roomID: seat.roomID, token: seat.token)

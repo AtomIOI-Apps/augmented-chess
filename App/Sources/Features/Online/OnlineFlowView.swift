@@ -93,7 +93,7 @@ struct OnlineFlowView: View {
             if let boardMatch { match = boardMatch }
         }
         .onAppear {
-            name = store.profile.prefs.duel.onlineName(profileName: store.profile.name)
+            name = store.profile.name
             match = boardMatch
             if entry == .rejoin { return session.rejoin() }
             // A game that ended while its screen was closed is not shown again.
@@ -163,9 +163,10 @@ struct OnlineFlowView: View {
             .accessibilityIdentifier("createOnline")
     }
 
+    /// The username of the profile. Changed here, it changes there.
     private var nameField: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text("Your name").font(Typo.section).foregroundStyle(Palette.sage900)
+            Text("Username").font(Typo.section).foregroundStyle(Palette.sage900)
             TextField("", text: $name, prompt: Text("Player").foregroundStyle(Palette.ink2.opacity(0.75)))
                 .font(.system(size: 17))
                 .foregroundStyle(Palette.ink)
@@ -177,14 +178,10 @@ struct OnlineFlowView: View {
                 .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(Palette.field))
                 .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous)
                     .strokeBorder(Palette.hairline.opacity(0.7), lineWidth: 1))
-                .accessibilityLabel("Your name")
+                .accessibilityLabel("Username")
                 .accessibilityIdentifier("onlineName")
                 .onChange(of: name) { _, typed in
-                    if typed.count > onlineNameLimit {
-                        name = String(typed.prefix(onlineNameLimit))
-                    } else if typed != store.profile.prefs.duel.onlineName(profileName: store.profile.name) {
-                        store.updatePrefs { $0.duel.onlineName = typed }
-                    }
+                    if typed.count > PlayerProfile.nameLimit { name = String(typed.prefix(PlayerProfile.nameLimit)) }
                 }
         }
     }
@@ -332,7 +329,13 @@ struct OnlineFlowView: View {
 
     private func submitCreate() {
         focused = false
-        session.create(name: name, timeControl: timeControl)
+        saveName()
+        session.create(name: store.profile.name, picture: store.profile.sharedPicture, timeControl: timeControl)
+    }
+
+    private func saveName() {
+        store.rename(name)
+        name = store.profile.name
     }
 
     private func submitJoin() {
@@ -340,7 +343,8 @@ struct OnlineFlowView: View {
         focused = false
         code = OnlineCode.entry(code)
         submittedCode = code
-        session.join(code: code, name: name)
+        saveName()
+        session.join(code: code, name: store.profile.name, picture: store.profile.sharedPicture)
     }
 
     private func retry() {

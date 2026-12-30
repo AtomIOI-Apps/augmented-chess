@@ -46,6 +46,8 @@ struct EffectBoardAccess {
     let slides: @MainActor () -> Bool
     /// A move or the deal is running.
     let isAnimating: @MainActor () -> Bool
+    /// The King who tipped over at the end of the match.
+    let fallen: @MainActor () -> Transform?
     /// A loose piece as it would stand on this square, for drawing only.
     let copy: @MainActor (PieceKind, PlayerColor, Square) -> Entity
 }
@@ -59,6 +61,7 @@ final class EffectBoard: EffectHost {
     private lazy var figures = EffectFigures(make: access.copy, paint: { [unowned self] entity, look in
         self.paint(entity, self.material(look))
     })
+    private let numbers = EffectNumbers()
     private let intensities: [Float]
     /// How the key light stands when no effect turns the sun.
     private let noon: Transform?
@@ -155,11 +158,20 @@ final class EffectBoard: EffectHost {
             pieces.append(shown)
         }
         stage.pieces = pieces.sorted { ($0.z0, $0.x0) < ($1.z0, $1.x0) }
+        if snapshot.hidesOwnFlower { stage.facts.hiddenFlowers = [snapshot.viewer] }
         stage.stones = stones(of: snapshot.boardTheme)
         return stage
     }
 
     func effectPiecesMove() -> Bool { access.slides() }
+
+    func effectFall() -> EffectPlace? {
+        guard let king = access.fallen() else { return nil }
+        let sign: Float = isBlack ? -1 : 1
+        let turn = simd_float3x3(isBlack ? Self.halfTurn.inverse * king.rotation * Self.halfTurn : king.rotation)
+        let at = king.translation
+        return EffectPlace(EffectBasis(x: turn.columns.0, y: turn.columns.1, z: turn.columns.2), at: [at.x * sign, at.y, at.z * sign])
+    }
 
     /// What a broken square or a turntable is made of.
     private func stones(of theme: BoardTheme) -> (light: SIMD3<Float>, dark: SIMD3<Float>) {
@@ -292,6 +304,7 @@ final class EffectBoard: EffectHost {
         }
         layer.draw(canvas)
         deepen(canvas.holes)
+        numbers.draw(canvas.numbers, in: layer)
         effectWork(.figure) { figures.draw(canvas, black: isBlack, layer: layer) }
     }
 
@@ -339,7 +352,7 @@ final class EffectBoard: EffectHost {
         }
         let camera = access.camera()
         let jolt = mood.shake * 0.003
-        access.cameraAnchor.position = camera.rotation.act([0, 0, -1]) * (mood.push * 3.77)
+        access.cameraAnchor.position = camera.rotation.act([0, 0, -1]) * (mood.push * simd_length(camera.translation))
             + [jolt * Fx.sine(mood.shake * 91), jolt, 0]
         access.veil?.dusk = Double(mood.dusk)
         access.veil?.warm = Double(mood.warm)

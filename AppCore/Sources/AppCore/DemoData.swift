@@ -10,7 +10,7 @@ public enum DemoData {
     }
 
     public static func profile() -> PlayerProfile {
-        var p = PlayerProfile(name: "Rowan", crest: Crest.hooded.asset, rating: 1438)
+        var p = PlayerProfile(name: "Rowan", rating: 1438)
         p.peakRating = 1452
         p.xp = 13 * PlayerProfile.xpPerLevel + 150
         p.rankedGames = 30

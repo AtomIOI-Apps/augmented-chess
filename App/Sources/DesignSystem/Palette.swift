@@ -29,6 +29,8 @@ enum Palette {
     static let titleInk = Color(hex: 0x3A342A)
     static let ink2 = Color(hex: 0x6B665A)
     static let ink3 = Color(hex: 0x9C978A)
+    /// Text on the dark ground of the draft.
+    static let draftText = Color(hex: 0xFFFAF0)
 
     // Sage forest
     static let sage900 = Color(hex: 0x304936)
@@ -46,6 +48,8 @@ enum Palette {
     static let goldInk = Color(hex: 0x7C5800)
     static let goldTint = Color(hex: 0xFDF5E2)
     static let goldRim = Color(hex: 0xD9C085)
+    /// An outline that stands out from parchment by more than 3 : 1.
+    static let outline = Color(hex: 0x8A7A52)
 
     // States
     static let teal = Color(hex: 0x5EC4AE)
@@ -68,6 +72,8 @@ enum Gradients {
                                         startPoint: .topLeading, endPoint: .bottomTrailing)
     static let sageButton = LinearGradient(colors: [Color(hex: 0x87A58C), Color(hex: 0x5C7C64)],
                                            startPoint: .top, endPoint: .bottom)
+    /// White text on it keeps a contrast of 5 : 1 or more.
+    static let sageButtonDeep = LinearGradient(colors: [Palette.sage600, Palette.sage700], startPoint: .top, endPoint: .bottom)
     static let rating = LinearGradient(stops: [
         .init(color: Color(hex: 0x5E7B5C), location: 0),
         .init(color: Color(hex: 0x8FA77F), location: 0.62),
