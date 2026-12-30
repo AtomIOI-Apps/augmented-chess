@@ -263,7 +263,7 @@ final class GardenBoard {
                                                               height: height, mipmapped: false)
         format.usage = [.renderTarget, .shaderRead]
         format.storageMode = .shared
-        texture = event?.device.makeTexture(descriptor: format) ?? MTLCreateSystemDefaultDevice()?.makeTexture(descriptor: format)
+        texture = (event?.device ?? MTLCreateSystemDefaultDevice())?.makeTexture(descriptor: format)
         return texture
     }
 }
