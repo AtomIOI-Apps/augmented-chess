@@ -101,7 +101,10 @@ struct HistoryView: View {
         let now = store.now()
         let ofMode = store.matches.filter { filter.mode == nil || $0.mode == filter.mode }
         let shown = ofMode.filter(matchesQuery)
-        return LazyVStack(alignment: .leading, spacing: 0) {
+        let groups = dayGroups(Array(shown.prefix(Self.rowsAtOnce)), now: now)
+        // Not lazy: a page that slides in from beside the screen has to be there already. Only what is
+        // far below may come later.
+        return VStack(alignment: .leading, spacing: 0) {
             // A search is after matches.
             if !searching, !ofMode.isEmpty {
                 let stats = store.stats(for: filter.mode)
@@ -118,20 +121,35 @@ struct HistoryView: View {
                     .frame(maxWidth: .infinity)
                     .padding(.top, 48)
             }
-            ForEach(dayGroups(shown, now: now), id: \.title) { group in
-                Text(group.title).capsStyle()
-                    .padding(.leading, 4)
-                    .padding(.top, 18)
-                    .padding(.bottom, 8)
-                ForEach(group.items) { m in
-                    Button { reviewRecord = m } label: {
-                        MatchRow(match: m, now: now, hasArchive: store.archive.has(m.id))
+            ForEach(groups, id: \.title) { day($0, now: now) }
+            if shown.count > Self.rowsAtOnce {
+                LazyVStack(alignment: .leading, spacing: 0) {
+                    ForEach(dayGroups(Array(shown.dropFirst(Self.rowsAtOnce)), now: now), id: \.title) { group in
+                        // The day may have begun above.
+                        day(group, titled: group.title != groups.last?.title, now: now)
                     }
-                    .buttonStyle(.pressable)
-                    .accessibilityIdentifier("historyRow-\(m.id.uuidString)")
-                    .padding(.bottom, 12)
                 }
             }
+        }
+    }
+
+    private static let rowsAtOnce = 20
+
+    @ViewBuilder
+    private func day(_ group: DayGroup, titled: Bool = true, now: Date) -> some View {
+        if titled {
+            Text(group.title).capsStyle()
+                .padding(.leading, 4)
+                .padding(.top, 18)
+                .padding(.bottom, 8)
+        }
+        ForEach(group.items) { m in
+            Button { reviewRecord = m } label: {
+                MatchRow(match: m, now: now, hasArchive: store.archive.has(m.id))
+            }
+            .buttonStyle(.pressable)
+            .accessibilityIdentifier("historyRow-\(m.id.uuidString)")
+            .padding(.bottom, 12)
         }
     }
 
