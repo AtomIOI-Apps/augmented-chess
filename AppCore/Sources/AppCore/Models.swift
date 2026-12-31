@@ -512,6 +512,10 @@ public struct MatchSetup: Identifiable, Hashable, Sendable {
             scenario.lostByBlack = pieces + [.knight] + pawns
         case "hud":
             scenario.cards = [double, swap, ScenarioCard(id: TwinStep.id, uses: 1)]
+        case "foe":
+            // The other player has three cards, with long names and a count.
+            scenario.cards = [double, ScenarioCard(id: KnightlyMajesty.id, owner: .black), ScenarioCard(id: AscendedMonarch.id, owner: .black),
+                              ScenarioCard(id: SixfoldCheck.id, owner: .black)]
         default: return nil
         }
         setup.scenario = scenario

@@ -26,6 +26,10 @@ struct CaptureCounter: View {
                     row(count, icon: 19)
                     row(count, icon: 16)
                     row(count, icon: 13)
+                    // Beside three cards on a short phone.
+                    Text(count.signed ?? "=")
+                        .font(.system(size: 11.5, weight: .bold).monospacedDigit())
+                        .foregroundStyle(count.balance > 0 ? Palette.sage700 : Palette.ink2)
                 }
                 .padding(.horizontal, 7)
                 .frame(maxHeight: .infinity)

@@ -30,7 +30,7 @@ struct MatchMenuButton: View {
 
 /// What opens after the menu has closed: iOS shows no dialog over an open sheet.
 enum MatchMenuChoice {
-    case boardSettings, offerDraw, resign, leave
+    case moves, boardSettings, offerDraw, resign, leave
 }
 
 /// Everything about a match that is not needed for the next move: the full rules of the cards, the view and the way out.
@@ -58,8 +58,11 @@ struct MatchMenu: View {
                 boardSwitch
                 VStack(spacing: 10) {
                     pair {
+                        button("Moves", id: "menuMoves", .moves)
                         button("Board settings", id: "menuBoardSettings", .boardSettings)
-                        if let canOfferDraw {
+                    }
+                    if let canOfferDraw {
+                        pair {
                             button("Offer draw", id: "menuOfferDraw", .offerDraw)
                                 .disabled(!canOfferDraw)
                                 .opacity(canOfferDraw ? 1 : 0.5)
