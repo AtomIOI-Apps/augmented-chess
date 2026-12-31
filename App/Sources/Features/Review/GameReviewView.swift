@@ -666,29 +666,31 @@ struct GameReviewView: View {
 
     /// The rating of the shown move and what would have been better. Its height stays, so nothing jumps.
     private func ratingLine(_ review: GameReview, mark: ReviewAnalysis.Mark?) -> some View {
-        HStack(spacing: 6) {
+        ZStack {
             if let mark {
-                RatingBadge(rating: mark.rating, size: 17)
-                Text(mark.rating.title)
-                    .fontWeight(.bold)
-                    .foregroundStyle(mark.rating.ink)
-                if let better = mark.better {
-                    Text("Better: \(better.text)")
-                        .foregroundStyle(Color(hex: 0x5B564B))
+                HStack(spacing: 6) {
+                    RatingBadge(rating: mark.rating, size: 17)
+                    Text(mark.rating.title)
+                        .fontWeight(.bold)
+                        .foregroundStyle(mark.rating.ink)
+                    if let better = mark.better {
+                        Text("Better: \(better.text)")
+                            .foregroundStyle(Color(hex: 0x5B564B))
+                    }
                 }
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel(mark.spoken)
+                .accessibilityIdentifier("reviewRating")
             } else if review.step.mover != nil, analysis?.isDone == false {
                 Text("Rating…")
                     .foregroundStyle(Color(hex: 0x6B665A))
+                    .accessibilityHidden(true)
             }
         }
         .font(.system(size: 14, weight: .medium))
         .lineLimit(1)
         .minimumScaleFactor(0.8)
         .frame(height: 20)
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(mark?.spoken ?? "")
-        .accessibilityHidden(mark == nil)
-        .accessibilityIdentifier("reviewRating")
     }
 
     private func stepLineText(_ step: ReviewGame.Step) -> String {
