@@ -52,13 +52,17 @@ struct MatchPathBar: View {
             .accessibilityIdentifier("matchPathOpen")
             .accessibilityShowsLargeContentViewer { Label("All moves", systemImage: "list.bullet") }
         }
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("matchPath")
         .background {
-            // On something clear, or the picture's own width counts as the bar's.
-            Color.clear
-                .overlay(alignment: .leading) { Image("path-hedge").resizable().scaledToFill() }
-                .clipped()
-                .allowsHitTesting(false)
-                .accessibilityHidden(true)
+            // Drawn, because an image view that is wider than the bar would count as part of it.
+            Canvas { context, size in
+                let hedge = context.resolve(Image("path-hedge"))
+                let width = size.height * hedge.size.width / max(1, hedge.size.height)
+                context.draw(hedge, in: CGRect(x: 0, y: 0, width: max(width, size.width), height: size.height))
+            }
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
         }
         .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
         .overlay {
@@ -67,8 +71,6 @@ struct MatchPathBar: View {
                 .allowsHitTesting(false)
         }
         .shadow(color: Palette.shadow.opacity(0.3), radius: 6, y: 3)
-        .accessibilityElement(children: .contain)
-        .accessibilityIdentifier("matchPath")
     }
 
     /// The next augment stands at the right end, so as much of the past as fits is in view with it.
