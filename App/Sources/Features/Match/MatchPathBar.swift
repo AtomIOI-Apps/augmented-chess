@@ -66,10 +66,10 @@ struct MatchPathBar: View {
         case .turn(let number, let white, let black):
             // VoiceOver has the button beside it, which names the last move and opens the list.
             PathTurn(number: number, white: white, black: black, progress: stop.progress, lastMove: lastMove,
-                     blank: isNarrow && stop.progress == .ahead ? 16 : 20)
+                     blank: isNarrow && stop.progress == .ahead ? 15 : 20)
                 .accessibilityHidden(true)
         case .draft(let tier, let picks, let turnsLeft):
-            PathDraft(tier: tier, picks: picks, turnsLeft: turnsLeft, progress: stop.progress)
+            PathDraft(tier: tier, picks: picks, turnsLeft: turnsLeft, progress: stop.progress, isNarrow: isNarrow)
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel(stop.progress == .done ? "\(PathCopy.title(tier)) chosen" : PathCopy.spoken(tier, turnsLeft))
                 .accessibilityIdentifier("path-\(stop.id)")
@@ -160,6 +160,7 @@ private struct PathDraft: View {
     let picks: [AugmentID]
     let turnsLeft: Int
     let progress: PathProgress
+    let isNarrow: Bool
 
     var body: some View {
         Group {
@@ -174,7 +175,7 @@ private struct PathDraft: View {
             } else {
                 VStack(spacing: 0) {
                     HStack(spacing: 3) {
-                        Image(systemName: "sparkles").font(.system(size: 9.5, weight: .bold))
+                        if !isNarrow { Image(systemName: "sparkles").font(.system(size: 9.5, weight: .bold)) }
                         Text(PathCopy.title(tier)).font(.system(size: 11.5, weight: .bold))
                     }
                     Text(PathCopy.countdown(turnsLeft))
@@ -187,7 +188,7 @@ private struct PathDraft: View {
             }
         }
         .foregroundStyle(ink)
-        .padding(.horizontal, 7)
+        .padding(.horizontal, isNarrow ? 5 : 7)
         .frame(maxHeight: .infinity)
         .padding(.bottom, 3)
         .background(ground)
