@@ -35,6 +35,21 @@ final class GardenSurround {
 
     // MARK: - Showing
 
+    /// How many times as far from the eye as it looks.
+    private static let retreat: Float = 5
+    private var eye: V?
+
+    /// Drawn larger and just as much further off, everything out here looks the same but lies behind all that belongs to
+    /// the board. The deep under a missing square, and what falls into it, reach far below the table's stone and
+    /// even the ground, and would be hidden by them.
+    func stand(behindAllSeenFrom eye: V) {
+        guard eye != self.eye else { return }
+        self.eye = eye
+        let place = V(0, -Float(GardenScene.boardSurface / GardenSeat.boardScale), 0)
+        root.transform = Transform(scale: V(repeating: Self.retreat * Float(1 / GardenSeat.boardScale)), rotation: simd_quatf(angle: 0, axis: [0, 1, 0]),
+                                   translation: eye + (place - eye) * Self.retreat)
+    }
+
     func show(_ value: Bool) {
         guard value != shown else { return }
         shown = value
@@ -268,8 +283,7 @@ final class GardenSurround {
 
         let garden = GardenSurround()
         garden.root.name = "surround"
-        garden.root.scale = V(repeating: Float(1 / GardenSeat.boardScale))
-        garden.root.position.y = -Float(GardenScene.boardSurface / GardenSeat.boardScale)
+        garden.stand(behindAllSeenFrom: .zero)
         garden.addGround(path: path, lawn: lawn, shadow: shadow)
         garden.addTable(top: table, apron: apron, stone: stone, column: column)
         garden.addBorders(border)

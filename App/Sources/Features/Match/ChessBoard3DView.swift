@@ -1,6 +1,7 @@
 import SwiftUI
 import UIKit
 import RealityKit
+import Combine
 import Observation
 import OSLog
 import simd
@@ -443,6 +444,7 @@ final class BoardScene {
     @ObservationIgnored private var look = BoardLook.rest
     @ObservationIgnored private var surround: GardenSurround?
     @ObservationIgnored private var surroundTheme: BoardTheme?
+    @ObservationIgnored private var surroundFrames: (any Cancellable)?
     @ObservationIgnored private var lastViewer: PlayerColor?
     @ObservationIgnored private var lastThemeKey: ThemeKey?
     @ObservationIgnored private var lastSnapshot: BoardSnapshot?
@@ -1000,6 +1002,13 @@ final class BoardScene {
         if turned { faceNumbers() }
         surround?.seen(from: value)
         surround?.show(!value.isRest)
+        placeSurround()
+        effects?.cameraMoved()
+    }
+
+    /// Follows the camera's small nudges too, so that table and board keep together.
+    private func placeSurround() {
+        surround?.stand(behindAllSeenFrom: camera.position(relativeTo: root))
     }
 
     /// The garden around the board, for when the camera leaves the seat. Built once the board stands still,
@@ -1015,6 +1024,13 @@ final class BoardScene {
         surround = made
         made.seen(from: look)
         made.show(!look.isRest)
+        placeSurround()
+        surroundFrames = root.scene?.subscribe(to: SceneEvents.Update.self) { [weak self] _ in
+            MainActor.assumeIsolated {
+                guard let self, !self.look.isRest else { return }
+                self.placeSurround()
+            }
+        }
         return true
     }
 
