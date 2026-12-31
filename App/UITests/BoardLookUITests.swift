@@ -146,6 +146,67 @@ final class BoardLookUITests: XCTestCase {
         shot("113-behind")
     }
 
+    // MARK: Shattered Board
+
+    /// The deep under a missing square is dark, from wherever it is seen. The table's stone is light.
+    private func assertDeep(_ squares: [String], _ look: BoardLook, line: UInt = #line) {
+        guard let image = XCUIScreen.main.screenshot().image.cgImage else { return XCTFail("no picture", line: line) }
+        for name in squares {
+            let p = place(name, look)
+            guard (0.02...0.98).contains(p.x), (0.15...0.80).contains(p.y),
+                  let part = image.cropping(to: CGRect(x: p.x * Double(image.width) - 6, y: p.y * Double(image.height) - 6, width: 12, height: 12))
+            else { XCTFail("\(name) is in view: \(p)", line: line); continue }
+            var pixel = [UInt8](repeating: 255, count: 4)
+            let context = CGContext(data: &pixel, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 4, space: CGColorSpaceCreateDeviceRGB(),
+                                    bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
+            context?.interpolationQuality = .medium
+            context?.draw(part, in: CGRect(x: 0, y: 0, width: 1, height: 1))
+            XCTAssertLessThan(pixel[0..<3].map(Int.init).reduce(0, +), 300, "\(name) shows the deep, not \(pixel)", line: line)
+        }
+    }
+
+    private func collapse(from look: BoardLook) {
+        tap("a2", look)
+        tap("a3", look)
+        wait("the reply has come", 25) { self.label("turnPill").contains("Turn 2") }
+        pause(2.5)
+    }
+
+    /// The squares fall while the camera stands elsewhere.
+    func testSquaresFallAwayFromTheSeat() {
+        let side = BoardLook(turn: -0.35, lean: -0.5)
+        open("collapse", from: side)
+        collapse(from: side)
+        shot("120-deep-side")
+        assertDeep(["d1", "e1"], side)
+    }
+
+    /// The camera moves when the squares are already gone.
+    func testTheDeepFollowsTheCamera() {
+        open("collapse")
+        collapse(from: .rest)
+        shot("121-deep-rest")
+        assertDeep(["d1", "e1"], .rest)
+        element("board3D").rotate(0.6, withVelocity: 1)
+        let turned = settledLook()
+        XCTAssertGreaterThan(abs(turned.turn), 0.2)
+        shot("122-deep-turned")
+        assertDeep(["d1", "e1"], turned)
+        app.buttons["boardLookHome"].tap()
+        XCTAssertEqual(settledLook(), .rest)
+        shot("123-deep-home")
+        assertDeep(["d1", "e1"], .rest)
+    }
+
+    /// From low down and far off, where the holes reach below the table and the ground.
+    func testTheDeepFromLowDown() {
+        let low = BoardLook(zoom: 0.8, turn: -0.6, lean: -0.75)
+        open("collapse", from: low)
+        collapse(from: low)
+        shot("124-deep-low")
+        assertDeep(["d1"], low)
+    }
+
     /// The table from all around at the limits of the view.
     func testFarAndLow() {
         open("captured", from: BoardLook(zoom: 0.62, turn: 1.2, lean: (28 - 77) * .pi / 180))
