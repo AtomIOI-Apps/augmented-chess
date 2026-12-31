@@ -70,6 +70,18 @@ final class MatchHUDTests: XCTestCase {
         XCTAssertEqual(Double(short.flatBoard.maxY), 495.5, accuracy: 0.01)
     }
 
+    func testTheCaptureCountersHaveRoom() throws {
+        for (index, phone) in phones.enumerated() {
+            let places = layout(index), flower = try XCTUnwrap(places.flatFlower(own: false))
+            for chip in [places.topCaptures, places.bottomCaptures] {
+                XCTAssertGreaterThan(chip.minY, places.bar.maxY)
+                XCTAssertLessThan(chip.maxY, places.flatBoard.minY)
+                XCTAssertLessThan(Double(chip.maxY), try kingsHead(phone.size), "\(phone.size)")
+                XCTAssertFalse(chip.intersects(flower), "\(phone.size)")
+            }
+        }
+    }
+
     func testCardsShareTheRow() {
         let row = layout(2)
         XCTAssertEqual(row.card(0, of: 1), row.cards)

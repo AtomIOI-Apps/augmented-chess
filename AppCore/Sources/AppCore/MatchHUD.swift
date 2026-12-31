@@ -16,6 +16,9 @@ public struct MatchLayout: Equatable, Sendable {
     public let size: CGSize
     /// Both players, their clocks and the turn.
     public let bar: CGRect
+    /// Under each player in the bar, what that player has taken.
+    public let topCaptures: CGRect
+    public let bottomCaptures: CGRect
     /// The round button that opens the match menu.
     public let menuButton: CGRect
     /// The row beside the menu button for actions; higher ones grow upwards from its bottom edge.
@@ -40,6 +43,10 @@ public struct MatchLayout: Equatable, Sendable {
         let side = max(0, width - 24)
         let middle = GardenSeat.Framing.match.boardCentre(size: size) * height
         flatBoard = CGRect(x: 12, y: middle - side / 2, width: side, height: side)
+        // The middle stays free: on a short phone the other player's Sixfold flower stands there.
+        let chip = max(0, (Double(bar.width) - 64) / 2), chipTop = Double(bar.maxY) + 4
+        topCaptures = CGRect(x: Double(bar.minX), y: chipTop, width: chip, height: 24)
+        bottomCaptures = CGRect(x: Double(bar.maxX) - chip, y: chipTop, width: chip, height: 24)
         let cardsTop = bottom - button - 10 - 84
         cards = CGRect(x: 12, y: cardsTop, width: side, height: 84)
         // Over the cards where a notice has room there, else on them for the short time it is up.
