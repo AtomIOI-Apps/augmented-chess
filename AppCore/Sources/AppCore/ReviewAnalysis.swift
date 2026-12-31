@@ -171,7 +171,7 @@ public final class ReviewAnalysis {
     }
 
     /// The bar of the shown step first, then the rating of its move, then the next one, then the rest.
-    private func take() -> Int? {
+    func take() -> Int? {
         guard !Task.isCancelled,
               let next = [focus, focus - 1, focus + 1].first(where: open.contains) ?? open.min() else { return nil }
         open.remove(next)

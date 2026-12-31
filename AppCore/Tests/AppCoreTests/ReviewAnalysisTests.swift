@@ -140,11 +140,15 @@ final class ReviewAnalysisTests: XCTestCase {
         guard case .success(let game) = await ReviewGame.load(store.archive.file(for: record.id), record: record) else {
             return XCTFail("the demo game loads")
         }
+        let order = ReviewAnalysis(game, focus: 5)
+        XCTAssertEqual((0..<5).map { _ in order.take() }, [5, 4, 6, 0, 1], "the shown step and its neighbours come first")
+        order.focus = 10
+        XCTAssertEqual(order.take(), 10, "and follow the player")
+
         let analysis = ReviewAnalysis(game, focus: 5)
         analysis.judge = judge
         analysis.start(workers: 1)
         while analysis.scores.isEmpty { try await Task.sleep(for: .milliseconds(20)) }
-        XCTAssertEqual(Array(analysis.scores.keys), [5], "the shown step comes first")
         analysis.stop()
         // What was under way still arrives; nothing is lost or done twice.
         analysis.start()
