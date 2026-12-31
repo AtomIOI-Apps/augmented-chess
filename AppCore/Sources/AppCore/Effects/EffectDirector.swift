@@ -7,6 +7,8 @@ public protocol EffectHost: AnyObject {
     /// The board now: pieces where they stand, facts of the newest projection.
     func effectStage() -> EffectStage?
     func effectCamera() -> (eye: SIMD3<Float>, pitch: Float)
+    /// How far the camera has gone around the board.
+    func effectTurn() -> Float
     /// Squares (x, z) with a move marker.
     func effectMarkers() -> [SIMD2<Float>]
     /// The board itself moves a piece without a move (a preview, a selection): looks on pieces have to follow.
@@ -26,6 +28,7 @@ public protocol EffectHost: AnyObject {
 }
 
 extension EffectHost {
+    public func effectTurn() -> Float { 0 }
     public func effectPiecesMove() -> Bool { false }
     public func effectFall() -> EffectPlace? { nil }
     public func raise(_ tiles: [Square: Float]) {}
@@ -346,7 +349,7 @@ public final class EffectDirector {
         // After the second tap the after-image waits for the clip that lets it go.
         live.facts.firstStep = preview.map { EffectFirstStep($0) } ?? waiting.first { $0.moment == .extra("second") }?.first
         let camera = host.effectCamera()
-        var canvas = EffectCanvas(eye: camera.eye, pitch: camera.pitch, calm: timeline.calm,
+        var canvas = EffectCanvas(eye: camera.eye, pitch: camera.pitch, turn: host.effectTurn(), calm: timeline.calm,
                                   reduceMotion: timeline.reduceMotion, markers: host.effectMarkers())
         if let frozen {
             let stage = frozen.draw(on: &canvas, board: rested(live))
@@ -415,7 +418,7 @@ public final class EffectDirector {
         let rest = loopRest ?? live
         loopRest = rest
         let camera = host.effectCamera()
-        var canvas = EffectCanvas(eye: camera.eye, pitch: camera.pitch, calm: false, reduceMotion: false, markers: [])
+        var canvas = EffectCanvas(eye: camera.eye, pitch: camera.pitch, turn: host.effectTurn(), calm: false, reduceMotion: false, markers: [])
         let stage = EffectFreeze(card: loop.card, moment: now.part.moment, seconds: now.second).draw(on: &canvas, board: rest)
         let mood = canvas.takeMood()
         host.pose(stage.pieces, open: stage.openSquares)

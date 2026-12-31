@@ -69,7 +69,8 @@ struct MatchResultView: View {
         if controller.isPassAndPlay {
             return "\(controller.setup.playerName) vs \(controller.setup.opponentName)"
         }
-        return "\(mode.title) · vs \(controller.setup.opponentName)"
+        let game = controller.setup.kind == .classic ? GameKind.classic.title : mode.title
+        return "\(game) · vs \(controller.setup.opponentName)"
     }
 
     private var playerAugments: [AugmentInfo] {

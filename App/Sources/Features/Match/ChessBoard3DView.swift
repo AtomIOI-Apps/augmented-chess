@@ -102,6 +102,9 @@ struct ChessBoard3DView: View {
     var framing: GardenSeat.Framing = .match
     /// Every tap on the board, also while input is locked.
     var onAnyTap: (() -> Void)? = nil
+    /// Set where the board can be panned and zoomed. The garden behind it must follow the same one.
+    var look: BoardLookControl? = nil
+    var canLook = true
 
     @Environment(\.hapticsOn) private var hapticsOn
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -115,6 +118,12 @@ struct ChessBoard3DView: View {
         }
     }
 
+    private struct LookPreparation: Equatable {
+        let theme: BoardTheme
+        let revealed: Bool
+        let wanted: Bool
+    }
+
     private static let reportsPlacement = ProcessInfo.processInfo.arguments.contains("-uiTestCards")
 
     /// UI tests of the new cards read here whether every piece stands where the position says.
@@ -124,6 +133,12 @@ struct ChessBoard3DView: View {
                 .font(.system(size: 1))
                 .opacity(0.01)
                 .accessibilityIdentifier("uiTestPlacement")
+            if let look {
+                Text(look.spoken)
+                    .font(.system(size: 1))
+                    .opacity(0.01)
+                    .accessibilityIdentifier("uiTestLook")
+            }
         }
         .allowsHitTesting(false)
     }
@@ -148,6 +163,15 @@ struct ChessBoard3DView: View {
             scene.finishInitialSync(snapshot)
             scene.startEffects(reduceMotion: reduceMotion, veil: veil)
         }
+        .task(id: LookPreparation(theme: snapshot.boardTheme, revealed: revealed, wanted: look != nil)) {
+            guard let look else { return }
+            look.isReady = false
+            guard revealed else { return }
+            // Not while the pieces drop.
+            try? await Task.sleep(for: .milliseconds(700))
+            guard !Task.isCancelled else { return }
+            look.isReady = await scene.buildSurround(theme: snapshot.boardTheme)
+        }
         .onChange(of: revealed) { _, value in
             scene.reveal(value)
         }
@@ -165,6 +189,8 @@ struct ChessBoard3DView: View {
             SpatialTapGesture()
                 .targetedToAnyEntity()
                 .onEnded { value in
+                    // The end of a pan is no tap.
+                    guard look?.fingersMoved != true else { return }
                     scene.effects?.director.skip()
                     onAnyTap?()
                     guard !snapshot.inputLocked, !scene.isAnimating else { return }
@@ -173,7 +199,11 @@ struct ChessBoard3DView: View {
                     }
                 }
         )
+        .gesture(BoardLookGesture(control: look, size: size, framing: framing, reduceMotion: reduceMotion,
+                                  isOn: canLook && look?.isReady == true))
         .onDisappear {
+            look?.reset()
+            look?.isReady = false
             scene.cancelTasks()
         }
         .accessibilityIdentifier("board3D")
@@ -182,6 +212,7 @@ struct ChessBoard3DView: View {
 
     private func configureScene() {
         scene.frame(framing)
+        look?.onMove = { [weak scene] in scene?.look(at: $0) }
         scene.onReady = onReady
         scene.onSettled = onSettled
         scene.onLanded = onLanded
@@ -373,10 +404,14 @@ final class BoardScene {
     @ObservationIgnored private var rankLabels: [ModelEntity] = []
 
     @ObservationIgnored private var pieces: [PieceID: Entity] = [:]
+    /// The taken pieces on the table, by the player who took them.
+    @ObservationIgnored private var captured: [PlayerColor: [(kind: PieceKind, entity: Entity)]] = [:]
     /// The first step of this batch already stood on the board as a preview.
     @ObservationIgnored private var firstStepShown = false
     /// Pieces sliding without a move (a preview, its undo, a swap), until they stand.
     @ObservationIgnored private var slides: [PieceID: (motion: AnimationPlaybackController, ends: Date)] = [:]
+    /// Pieces that rise again after their landing, by entity.
+    @ObservationIgnored private var landings: [ObjectIdentifier: (rise: AnimationPlaybackController, target: SIMD3<Float>, until: Date)] = [:]
     @ObservationIgnored private var cardMarks: [PlacedMark: ModelEntity] = [:]
     @ObservationIgnored private var badges: [PieceID: PieceBadgeMark] = [:]
     @ObservationIgnored private var markMaterials: [CardMark: UnlitMaterial] = [:]
@@ -405,6 +440,9 @@ final class BoardScene {
     @ObservationIgnored private var lastSequence: Int = -1
     @ObservationIgnored private var viewSize = CGSize(width: 393, height: 852)
     @ObservationIgnored private var framing = GardenSeat.Framing.match
+    @ObservationIgnored private var look = BoardLook.rest
+    @ObservationIgnored private var surround: GardenSurround?
+    @ObservationIgnored private var surroundTheme: BoardTheme?
     @ObservationIgnored private var lastViewer: PlayerColor?
     @ObservationIgnored private var lastThemeKey: ThemeKey?
     @ObservationIgnored private var lastSnapshot: BoardSnapshot?
@@ -658,14 +696,30 @@ final class BoardScene {
         entity.transform = above
         entity.isEnabled = true
         entity.move(to: landed, relativeTo: entity.parent, duration: Anim.dealDrop, timingFunction: .easeIn)
-        Task { @MainActor [weak entity] in
+        Task { @MainActor [weak self, weak entity] in
             try? await Task.sleep(for: .seconds(Anim.dealDrop))
             guard let entity, !Task.isCancelled else { return }
             var squashed = landed
             squashed.scale = [1.06, 0.92, 1.06]
             entity.transform = squashed
-            entity.move(to: landed, relativeTo: entity.parent, duration: Anim.dealSquash, timingFunction: .easeOut)
+            let rise = entity.move(to: landed, relativeTo: entity.parent, duration: Anim.dealSquash, timingFunction: .easeOut)
+            self?.noteLanding(of: entity, rise, at: landed.translation)
         }
+    }
+
+    /// A piece that has come down gets its full height back by itself. Setting its place or size before the first
+    /// frame of that is drawn ends the motion, and its start is written once more: the piece would stay flat.
+    private func noteLanding(of entity: Entity, _ rise: AnimationPlaybackController, at target: SIMD3<Float>) {
+        landings[ObjectIdentifier(entity)] = (rise, target, Date(timeIntervalSinceNow: 5))
+    }
+
+    private func isLanding(_ entity: Entity, at target: SIMD3<Float>) -> Bool {
+        guard let landing = landings[ObjectIdentifier(entity)] else { return false }
+        if landing.rise.isComplete || landing.until < Date() || simd_distance(landing.target, target) > 0.001 {
+            landings[ObjectIdentifier(entity)] = nil
+            return false
+        }
+        return true
     }
 
     func cancelTasks() {
@@ -690,8 +744,10 @@ final class BoardScene {
             entity.removeFromParent()
         }
         pieces.removeAll()
+        clearCaptured()
         pieceMeta.removeAll()
         slides.removeAll()
+        landings.removeAll()
         badges.removeAll()
         lastSequence = -1
         lastSnapshot = nil
@@ -924,15 +980,42 @@ final class BoardScene {
         camera.transform = restingCamera
     }
 
-    /// The player's seat at the garden table, so the board stands on the drawn table.
+    /// The player's seat at the garden table, so the board stands on the drawn table, or where the
+    /// player has moved the camera from there.
     private var restingCamera: Transform {
-        let seat = GardenSeat(size: viewSize, framing: framing)
-        let at = seat.boardCamera
+        let at = GardenSeat.boardCamera(look, size: viewSize, framing: framing)
         return Transform(
             scale: [1, 1, 1],
-            rotation: simd_quatf(angle: -Float(seat.pitch), axis: [1, 0, 0]),
-            translation: [0, Float(at.y), Float(at.z)]
+            rotation: simd_quatf(angle: Float(at.turn), axis: [0, 1, 0]) * simd_quatf(angle: -Float(at.pitch), axis: [1, 0, 0]),
+            translation: [Float(at.x), Float(at.y), Float(at.z)]
         )
+    }
+
+    /// Called for every step of a pan or zoom.
+    func look(at value: BoardLook) {
+        guard value != look else { return }
+        let turned = value.turn != look.turn || value.lean != look.lean
+        look = value
+        restCamera()
+        if turned { faceNumbers() }
+        surround?.seen(from: value)
+        surround?.show(!value.isRest)
+    }
+
+    /// The garden around the board, for when the camera leaves the seat. Built once the board stands still,
+    /// in small steps; until it is there the board cannot be moved.
+    func buildSurround(theme: BoardTheme) async -> Bool {
+        guard surroundTheme != theme else { return surround != nil }
+        surroundTheme = theme
+        surround?.root.removeFromParent()
+        surround = nil
+        guard let made = await GardenSurround.make(theme: theme),
+              surroundTheme == theme, !Task.isCancelled else { return false }
+        root.addChild(made.root)
+        surround = made
+        made.seen(from: look)
+        made.show(!look.isRest)
+        return true
     }
 
     /// The seat depends on the shape of the view.
@@ -949,6 +1032,10 @@ final class BoardScene {
         framing = value
         camera.camera.fieldOfViewInDegrees = Float(value.fieldOfViewDegrees)
         restCamera()
+        faceNumbers()
+    }
+
+    private func faceNumbers() {
         guard let viewer = lastViewer else { return }
         for badge in badges.values {
             if case .shieldTurns = badge.mark { faceSeat(badge.entity, viewer: viewer) }
@@ -1101,6 +1188,8 @@ final class BoardScene {
                     Self.applyMaterial(mat, to: entity)
                 }
             }
+            clearCaptured()
+            if !isAnimating { placeCaptured() }
         }
     }
 
@@ -1180,7 +1269,7 @@ final class BoardScene {
                 let changedSquare = existing.name != "pc-\(index)"
                 existing.name = "pc-\(index)"
                 let onItsWay = !changedSquare && (slides[piece.id]?.ends ?? .distantPast) > Date()
-                if existing !== fallenKing, !onItsWay {
+                if existing !== fallenKing, !onItsWay, !isLanding(existing, at: targetPos) {
                     // A stopped slide still writes one more frame, so a new slide has to follow it.
                     let wasSliding = (slides[piece.id]?.ends ?? .distantPast) > Date()
                     stopSlide(of: piece.id, existing)
@@ -1214,7 +1303,62 @@ final class BoardScene {
             pieceMeta.removeValue(forKey: id)
             slides.removeValue(forKey: id)
         }
+        if !isAnimating { placeCaptured() }
         effects?.didRepaint()
+    }
+
+    /// The pieces each player has taken stand along that player's edge of the table. A new one joins once
+    /// the move that took it is over.
+    private func placeCaptured() {
+        guard isBuilt, templatesLoaded, let snapshot = latestSnapshot, snapshot.loop == nil else { return }
+        for color in PlayerColor.allCases {
+            let player = snapshot.projection.players[color.rawValue]
+            let kinds = Array(player.captured.prefix(CapturedRow.room))
+            let leavesMiddle = player.pills.contains { $0.id == SixfoldEffects.id }
+            let places = CapturedRow.places(kinds.count, leavesMiddle: leavesMiddle)
+            var row = captured[color] ?? []
+            // Up to the first difference the row stays as it is.
+            let kept = zip(row, kinds).prefix { $0.kind == $1 }.count
+            for piece in row[kept...] { piece.entity.removeFromParent() }
+            row.removeSubrange(kept...)
+            let near: Float = color == .white ? 1 : -1
+            for index in kinds.indices {
+                let position = SIMD3<Float>(near * Float(places[index]), Float(CapturedRow.height), near * Float(CapturedRow.distance))
+                if index < kept {
+                    row[index].entity.position = position
+                    continue
+                }
+                let entity = capturedPiece(kinds[index], of: color.opponent)
+                boardRoot.addChild(entity)
+                let stands = Transform(scale: [1, 1, 1], rotation: simd_quatf(angle: 0, axis: [0, 1, 0]), translation: position)
+                entity.transform = stands
+                if isReady, dealAllowed, !snapshot.setsPosition {
+                    entity.scale = [0.01, 0.01, 0.01]
+                    entity.move(to: stands, relativeTo: boardRoot, duration: 0.24, timingFunction: .easeOut)
+                }
+                row.append((kinds[index], entity))
+            }
+            captured[color] = row
+        }
+    }
+
+    private func capturedPiece(_ kind: PieceKind, of color: PlayerColor) -> Entity {
+        // Any square does: only a knight looks at it, to face the middle.
+        let piece = makePiece(kind, color, at: .named(color == .white ? "e1" : "e8"))
+        let size = Float(CapturedRow.scale)
+        for child in piece.children { child.scale *= size }
+        let shade = ModelEntity(mesh: Self.capturedShadowMesh, materials: [Self.contactShadowMaterial()])
+        shade.position.y = 0.002
+        piece.addChild(shade)
+        return piece
+    }
+
+    private static let capturedShadowMesh = MeshResource.generatePlane(
+        width: Layout.contactShadowDiameter * Float(CapturedRow.scale), depth: Layout.contactShadowDiameter * Float(CapturedRow.scale))
+
+    private func clearCaptured() {
+        for piece in captured.values.joined() { piece.entity.removeFromParent() }
+        captured.removeAll()
     }
 
     private func slide(_ entity: Entity, id: PieceID, to target: SIMD3<Float>) {
@@ -1233,6 +1377,7 @@ final class BoardScene {
 
     /// Ends every slide and piece motion before `reconcile` sets a jumped position.
     private func stopAllSlides() {
+        landings.removeAll()
         for (id, entity) in pieces {
             stopSlide(of: id, entity)
             entity.stopAllAnimations()
@@ -1710,8 +1855,9 @@ final class BoardScene {
         pieceEntity.move(to: Transform(scale: Anim.squashScale, translation: end), relativeTo: boardRoot,
                          duration: Anim.squashDuration * 0.45, timingFunction: .easeOut)
         try? await Task.sleep(nanoseconds: UInt64(Anim.squashDuration * 0.45 * 1_000_000_000))
-        pieceEntity.move(to: Transform(translation: end), relativeTo: boardRoot,
-                         duration: Anim.squashDuration * 0.55, timingFunction: .easeOut)
+        let rise = pieceEntity.move(to: Transform(translation: end), relativeTo: boardRoot,
+                                    duration: Anim.squashDuration * 0.55, timingFunction: .easeOut)
+        noteLanding(of: pieceEntity, rise, at: end)
         try? await Task.sleep(nanoseconds: UInt64(Anim.squashDuration * 0.55 * 1_000_000_000))
         if Task.isCancelled { return }
 
@@ -1822,7 +1968,7 @@ final class BoardScene {
     private func shakeCamera() {
         guard finishing == nil else { return }
         let base = restingCamera
-        let a = Anim.shakeAmplitude
+        let a = Anim.shakeAmplitude / Float(look.zoom)
         let offsets: [SIMD3<Float>] = [[a, -a * 0.5, 0], [-a, a * 0.5, 0], [0, 0, 0]]
         shakeTask?.cancel()
         shakeTask = Task { [weak self] in
@@ -1863,7 +2009,8 @@ final class BoardScene {
 
     /// Checkmate: close in on the losing king while the final move plays.
     private func dolly(to square: Square) {
-        guard dealAllowed else { return }
+        // Panned or zoomed, the camera goes home instead; the drawn table does the same (`TableCloseUp`).
+        guard dealAllowed, look.isRest else { return }
         let near = approach(square, by: Float(FinishSequence.dollyFraction))
         shakeTask?.cancel()
         shakeTask = nil
@@ -2139,6 +2286,7 @@ final class BoardScene {
                 self.contactShadows[square.index].position.y = y + Layout.contactShadowY
             },
             camera: { [unowned self] in self.restingCamera },
+            shadeGarden: { [unowned self] in self.surround?.shade($0) },
             material: { [unowned self] color in color == .white ? self.whitePieceMaterial : self.blackPieceMaterial },
             paint: { entity, material in Self.applyMaterial(material, to: entity) },
             kind: { [unowned self] id in self.pieceMeta[id]?.kind },

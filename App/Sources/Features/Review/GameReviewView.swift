@@ -24,6 +24,8 @@ struct GameReviewView: View {
     var backButtonTitle: String = "Back"
     /// Set when a 3D board and its garden already stand behind this view; it then draws neither.
     var stage: ReviewStage? = nil
+    /// The look of that board.
+    var stageLook: BoardLookControl? = nil
     /// Where it opens; nil is the last position.
     var startStep: Int? = nil
     var onStep: (Int) -> Void = { _ in }
@@ -47,6 +49,9 @@ struct GameReviewView: View {
     @State private var inspectedAugment: AugmentInfo?
     @State private var boardReady = false
     @State private var effectVeil = EffectVeilState()
+    @State private var ownLook = BoardLookControl()
+
+    private var look: BoardLookControl { stageLook ?? ownLook }
 
     private var boardTheme: BoardTheme { BoardTheme(rawValue: store.profile.boardTheme) ?? .courtyard }
     private var pieceTheme: PieceTheme { PieceTheme(rawValue: store.profile.pieceTheme) ?? .classic }
@@ -157,7 +162,8 @@ struct GameReviewView: View {
                             dealsIn: false,
                             onLanded: { batch, step in land(batch, step: step) },
                             veil: effectVeil,
-                            framing: .fitted
+                            framing: .fitted,
+                            look: look
                         )
                         .ignoresSafeArea()
                     }
@@ -203,6 +209,11 @@ struct GameReviewView: View {
                         }
                     }
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .overlay(alignment: .bottomTrailing) {
+                        LookHomeButton(look: look, hidden: review.step.kind == .draft)
+                            .padding(.trailing, 14)
+                            .padding(.bottom, 6)
+                    }
 
                     playerRow(review, color: review.bottom, isNarrow: isNarrow)
                         .padding(.horizontal, 8)
@@ -359,7 +370,7 @@ struct GameReviewView: View {
     private func playerRow(_ review: GameReview, color: PlayerColor, isNarrow: Bool) -> some View {
         let hud = review.projection.players[color.rawValue]
         let pills = AppFeatures.augmentDrafts ? hud.pills : []
-        let capturedGroups = groupedCaptured(hud.captured)
+        let capturedGroups = CaptureCount.grouped(hud.captured)
         let wrapCaptured = isNarrow || pills.count >= 2
         let hideAvatar = isNarrow && pills.count >= 2
         let avatarSize: CGFloat = isNarrow ? 27 : 32
@@ -444,25 +455,9 @@ struct GameReviewView: View {
         }
     }
 
-    private struct CapturedGroup: Identifiable {
-        let kind: PieceKind
-        let count: Int
-        var id: PieceKind { kind }
-    }
-
-    private func groupedCaptured(_ captured: [PieceKind]) -> [CapturedGroup] {
-        let order: [PieceKind] = [.queen, .rook, .bishop, .knight, .pawn]
-        var counts: [PieceKind: Int] = [:]
-        for kind in captured { counts[kind, default: 0] += 1 }
-        return order.compactMap { kind in
-            guard let count = counts[kind], count > 0 else { return nil }
-            return CapturedGroup(kind: kind, count: count)
-        }
-    }
-
     @ViewBuilder
     private func capturedView(
-        groups: [CapturedGroup],
+        groups: [CaptureCount.Group],
         pieceColor: PlayerColor,
         isNarrow: Bool,
         wrap: Bool

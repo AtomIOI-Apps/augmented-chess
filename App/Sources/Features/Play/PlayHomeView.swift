@@ -247,7 +247,17 @@ struct PlayHomeView: View {
     }
 
     private func dockContent(_ profile: PlayerProfile) -> some View {
-        ModePager(mode: modeBinding) { modeCard($0, profile) }
+        VStack(spacing: 8) {
+            if AppFeatures.augmentDrafts {
+                GameKindPicker()
+                    .overlay(Capsule().strokeBorder(Palette.hairline, lineWidth: 1))
+                    .padding(.horizontal, 14)
+                    .entrance(1)
+                    .disabled(locked)
+                    .opacity(locked ? 0.55 : 1)
+            }
+            ModePager(mode: modeBinding) { modeCard($0, profile) }
+        }
         .padding(.top, 8)
         .padding(.bottom, 11)
     }

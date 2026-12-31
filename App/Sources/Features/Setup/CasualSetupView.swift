@@ -2,7 +2,7 @@ import SwiftUI
 import AppCore
 import ChessCore
 
-/// S3: pick any bot, a time control and a draft style. Unrated. Edits the remembered
+/// S3: pick any bot, a time control and augments or classic chess. Unrated. Edits the remembered
 /// casual setup, so the Play hub's one-tap button repeats it.
 struct CasualSetupView: View {
     let onStart: (MatchSetup) -> Void
@@ -60,6 +60,11 @@ struct CasualSetupView: View {
                 }
 
                 if AppFeatures.augmentDrafts {
+                label("Game", trailing: nil)
+                GameKindPicker().padding(.horizontal, 18)
+                }
+
+                if AppFeatures.augmentDrafts, store.profile.prefs.kind == .augmented {
                 label("Draft Style", trailing: nil)
                 VStack(spacing: 0) {
                     ForEach(Array(DraftStyle.allCases.enumerated()), id: \.element) { i, style in
@@ -114,6 +119,18 @@ struct CasualSetupView: View {
         .padding(.horizontal, 18)
         .padding(.top, 14)
         .padding(.bottom, 6)
+    }
+}
+
+/// Augmented or classic chess: one choice for bots and friends, kept in the profile.
+struct GameKindPicker: View {
+    @Environment(AppStore.self) private var store
+
+    var body: some View {
+        PillSegmented(options: GameKind.allCases,
+                      selection: Binding(get: { store.profile.prefs.kind },
+                                         set: { kind in store.updatePrefs { $0.kind = kind } }),
+                      compact: true) { $0.title }
     }
 }
 

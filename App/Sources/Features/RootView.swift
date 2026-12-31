@@ -80,7 +80,7 @@ extension View {
             }
     }
 
-    /// Pushed screen chrome: native glass back button, crowned title, parchment ground.
+    /// Pushed screen chrome: native glass back button, title, parchment ground.
     func pushedScreen(_ title: String) -> some View {
         background(ParchmentBackground())
             .navigationBarTitleDisplayMode(.inline)

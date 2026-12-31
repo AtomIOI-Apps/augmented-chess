@@ -74,7 +74,7 @@ extension View {
     }
 
     /// Fades content into the parchment under the status bar on screens without a nav bar. Not while the
-    /// screen stands at its top: there it would cut into the crown and the buttons of the header.
+    /// screen stands at its top: there it would cut into the title and the buttons of the header.
     func statusBarFade() -> some View { modifier(StatusBarFade()) }
 }
 

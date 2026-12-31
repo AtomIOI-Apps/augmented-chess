@@ -81,6 +81,8 @@ public struct QuickStartPrefs: Codable, Equatable, Sendable {
     public static let defaultMode: GameMode = .casual
 
     public var lastMode: GameMode = QuickStartPrefs.defaultMode
+    /// One choice for bots and friends, online included.
+    public var kind: GameKind = .augmented
     public var casual = CasualPrefs()
     public var duel = DuelPrefs()
 
@@ -92,6 +94,7 @@ public struct QuickStartPrefs: Codable, Equatable, Sendable {
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         lastMode = (try? c.decodeIfPresent(GameMode.self, forKey: .lastMode)) ?? Self.defaultMode
+        kind = (try? c.decodeIfPresent(GameKind.self, forKey: .kind)) ?? .augmented
         casual = (try? c.decodeIfPresent(CasualPrefs.self, forKey: .casual)) ?? CasualPrefs()
         duel = (try? c.decodeIfPresent(DuelPrefs.self, forKey: .duel)) ?? DuelPrefs()
     }
@@ -127,12 +130,12 @@ public enum QuickStart {
             let style = p.draftStyle.isAvailable ? p.draftStyle : .classic
             return MatchSetup(mode: .casual, opponent: bot, opponentName: bot.name, playerName: profile.name,
                               timeControl: p.timeControl, draftStyle: style, playedWhite: white,
-                              augmentsEnabled: augments)
+                              augmentsEnabled: augments && prefs.kind == .augmented)
         case .duel:
             let names = prefs.duel.names(profileName: profile.name)
             return MatchSetup(mode: .duel, opponent: nil, opponentName: names.black, playerName: names.white,
                               timeControl: prefs.duel.timeControl, draftStyle: .classic,
-                              augmentsEnabled: augments)
+                              augmentsEnabled: augments && prefs.kind == .augmented)
         }
     }
 
@@ -164,10 +167,12 @@ public enum QuickStart {
         case .casual:
             let p = prefs.casual
             let style = p.draftStyle.isAvailable ? p.draftStyle : .classic
-            return "\(p.timeControl.longLabel) · \(style.title) · \(p.side.title) side"
+            let game = prefs.kind == .classic ? prefs.kind.title : style.title
+            return "\(p.timeControl.longLabel) · \(game) · \(p.side.title) side"
         case .duel:
             // The card has the names in its title.
-            return prefs.duel.timeControl.longLabel
+            let time = prefs.duel.timeControl.longLabel
+            return prefs.kind == .classic ? "\(time) · \(prefs.kind.title)" : time
         }
     }
 
@@ -177,6 +182,7 @@ public enum QuickStart {
         guard !setup.isRemote else { return prefs }
         var p = prefs
         p.lastMode = setup.mode
+        if setup.mode != .ranked { p.kind = setup.kind }
         switch setup.mode {
         case .ranked: break
         case .casual:

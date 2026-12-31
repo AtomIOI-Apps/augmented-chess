@@ -20,6 +20,15 @@ public enum GameMode: String, Codable, Sendable, CaseIterable, Identifiable {
     public static var playable: [GameMode] { allCases.filter { $0 != .ranked || rankedEnabled } }
 }
 
+/// What is played, whoever the opponent is.
+public enum GameKind: String, Codable, Sendable, CaseIterable {
+    case augmented
+    /// Real chess: the same board, clocks and endings, without a single augment.
+    case classic
+
+    public var title: String { self == .augmented ? "Augmented" : "Classic Chess" }
+}
+
 public enum MatchResult: String, Codable, Sendable {
     case win, loss, draw
     public var title: String {
@@ -161,6 +170,8 @@ public struct MatchScenario: Hashable, Sendable {
     var brokenShields: [Square] = []
     /// White pieces Black has already taken.
     var lostByWhite: [PieceKind] = []
+    /// Black pieces White has already taken.
+    var lostByBlack: [PieceKind] = []
     /// The only cards the draft offers; nil for all.
     var pool: [AugmentID]?
 
@@ -189,6 +200,9 @@ public struct MatchScenario: Hashable, Sendable {
         mark(shields) { $0.shield = 1; $0.tags[GlassCannon.glassTag] = 1 }
         for (index, kind) in lostByWhite.enumerated() {
             state[player: .black].captured.append(Piece(kind, .white, id: 1000 + index))
+        }
+        for (index, kind) in lostByBlack.enumerated() {
+            state[player: .white].captured.append(Piece(kind, .black, id: 1100 + index))
         }
         mark(brokenShields) { $0.tags[GlassCannon.glassTag] = 1; $0.tags[GlassCannon.regrowTag] = 4 }
     }
@@ -225,7 +239,7 @@ public struct MatchSetup: Identifiable, Hashable, Sendable {
     public var draftStyle: DraftStyle
     public var playedWhite: Bool
     public var seed: UInt64?
-    /// False plays plain chess: no drafts, so no augments (the lobby's choice until Set 1 is playable).
+    /// False plays classic chess: no drafts, so no augments.
     public var augmentsEnabled: Bool
     /// Nil for every real match; rematches and next matches never carry it over.
     public private(set) var scenario: MatchScenario?
@@ -254,6 +268,8 @@ public struct MatchSetup: Identifiable, Hashable, Sendable {
         if isRemote { return .remote }
         return mode == .duel || opponent == nil ? .samePhone : .bot
     }
+
+    public var kind: GameKind { augmentsEnabled ? .augmented : .classic }
 
     /// The draft schedule this match actually uses.
     public var effectiveDraftConfig: DraftConfig {
@@ -472,6 +488,13 @@ public struct MatchSetup: Identifiable, Hashable, Sendable {
             // Plain chess: Ke1xd2 leaves two bare Kings.
             setup.augmentsEnabled = false
             scenario = MatchScenario(startFEN: "7k/8/8/8/8/8/3p4/4K3 w - - 0 1", replies: [])
+        case "captured":
+            // Plain chess, late: the widest counters on both sides, and e4xd5 takes the last Pawn.
+            setup.augmentsEnabled = false
+            scenario = MatchScenario(startFEN: "4k3/8/8/3p4/4P3/8/8/4K1N1 w - - 0 1", replies: ["e8e7", "e7d6"])
+            let pieces: [PieceKind] = [.queen, .rook, .rook, .bishop, .bishop, .knight], pawns = [PieceKind](repeating: .pawn, count: 7)
+            scenario.lostByWhite = pieces + pawns
+            scenario.lostByBlack = pieces + [.knight] + pawns
         case "hud":
             scenario.cards = [double, swap, ScenarioCard(id: TwinStep.id, uses: 1)]
         default: return nil
@@ -509,11 +532,14 @@ public struct MatchRecord: Codable, Identifiable, Hashable, Sendable {
     public var stageTiers: [AugmentTier]
     /// True for a match against a friend online; nil otherwise (and in older saves).
     public var online: Bool?
+    /// True for classic chess; nil otherwise (and in older saves).
+    public var classic: Bool?
 
     public init(id: UUID = UUID(), date: Date, mode: GameMode, opponentName: String, opponentBotID: String?,
                 playedWhite: Bool, result: MatchResult, ratingBefore: Int?, ratingAfter: Int?, turns: Int,
                 durationSeconds: Int, endReason: EndReason, timeControl: TimeControl,
-                playerAugments: [String], opponentAugments: [String], stageTiers: [AugmentTier], online: Bool? = nil) {
+                playerAugments: [String], opponentAugments: [String], stageTiers: [AugmentTier], online: Bool? = nil,
+                classic: Bool? = nil) {
         self.id = id
         self.date = date
         self.mode = mode
@@ -531,6 +557,7 @@ public struct MatchRecord: Codable, Identifiable, Hashable, Sendable {
         self.opponentAugments = opponentAugments
         self.stageTiers = stageTiers
         self.online = online
+        self.classic = classic
     }
 
     public var ratingDelta: Int? {
@@ -538,8 +565,11 @@ public struct MatchRecord: Codable, Identifiable, Hashable, Sendable {
         return a - b
     }
 
-    /// "Ranked · 12m ago".
-    public func meta(now: Date) -> String { "\(mode.title) · \(Format.relative(date, now: now))" }
+    /// "Ranked · 12m ago", "Casual · Classic · 12m ago".
+    public func meta(now: Date) -> String {
+        let name = classic == true ? "\(mode.title) · Classic" : mode.title
+        return "\(name) · \(Format.relative(date, now: now))"
+    }
 
     /// What a match row shows: a mode that is switched off is not named.
     public func rowMeta(now: Date) -> String {
@@ -554,6 +584,7 @@ extension MatchRecord {
     private enum CodingKeys: String, CodingKey {
         case id, date, mode, opponentName, opponentBotID, playedWhite, result, ratingBefore, ratingAfter, turns
         case durationSeconds, endReason, timeControl, playerAugments, opponentAugments, stageTiers, online
+        case classic
         /// The end reason where `endReason` holds a stand-in for older apps.
         case exactEndReason
     }
@@ -578,7 +609,8 @@ extension MatchRecord {
             playerAugments: try c.decode([String].self, forKey: .playerAugments),
             opponentAugments: try c.decode([String].self, forKey: .opponentAugments),
             stageTiers: try c.decode([AugmentTier].self, forKey: .stageTiers),
-            online: try c.decodeIfPresent(Bool.self, forKey: .online))
+            online: try c.decodeIfPresent(Bool.self, forKey: .online),
+            classic: try c.decodeIfPresent(Bool.self, forKey: .classic))
     }
 
     public func encode(to encoder: any Encoder) throws {
@@ -602,6 +634,7 @@ extension MatchRecord {
         try c.encode(opponentAugments, forKey: .opponentAugments)
         try c.encode(stageTiers, forKey: .stageTiers)
         try c.encodeIfPresent(online, forKey: .online)
+        try c.encodeIfPresent(classic, forKey: .classic)
     }
 }
 

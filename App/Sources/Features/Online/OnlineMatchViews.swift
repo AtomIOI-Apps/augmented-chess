@@ -43,7 +43,7 @@ struct OnlineJoinedCard: View {
         let friend = setup.opponentName
         let how = entry == .create ? "\(friend) joined" : entry == .join ? "You joined" : "Rejoined"
         VStack(spacing: 12) {
-            Text("\(how) · Friend Duel · \(setup.timeControl.label)")
+            Text("\(how) · \(setup.kind == .classic ? setup.kind.title : "Friend Duel") · \(setup.timeControl.label)")
                 .capsStyle()
                 .multilineTextAlignment(.center)
                 .accessibilityIdentifier("friendJoined")
