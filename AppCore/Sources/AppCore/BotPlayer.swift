@@ -1,20 +1,33 @@
 import Foundation
 import ChessCore
 
-/// Strength-scaled tactical bot built directly on ChessCore's `legalActions`.
-/// Runs synchronously in milliseconds; callers add a natural UI delay before applying.
+/// A bot opponent. Under standard endings (rules 3) it looks ahead with `BotSearch`. Older matches, and
+/// the bots that play without a plan, use the simpler search in this file.
+/// Runs synchronously, mostly in milliseconds; callers add a natural UI delay before applying.
 public struct BotPlayer: Sendable {
     public let strength: Int
     public let skill: BotSkill
     public let engine: ChessEngine
-    /// Tests only: under standard endings, list legal actions and have the engine check each one again.
-    /// Slower, with the same choices.
-    var searchesThePlainWay = false
+    /// How far it looks under standard endings; nil for bots without a plan.
+    let limit: BotSearch.Limit?
+    /// Centipawns of misjudgement either way under standard endings.
+    let blur: Int
 
     public init(strength: Int, skill: BotSkill = BotSkill(), engine: ChessEngine = ChessEngine()) {
         self.strength = min(5, max(1, strength))
         self.skill = skill
         self.engine = engine
+        let (depth, nodes, blur): (Int?, Int, Int) = switch self.strength {
+        case 1: (nil, 0, 0)
+        case 2: (2, 100_000, 120)
+        case 3: (2, 100_000, 15)
+        case 4: (3, 100_000, 5)
+        default: (40, 30_000, 0)
+        }
+        limit = (skill.depth ?? depth).map {
+            BotSearch.Limit(depth: $0, nodes: skill.nodes ?? (nodes > 0 ? nodes : 100_000), seconds: 3)
+        }
+        self.blur = skill.noise ?? blur
     }
 
     public init(profile: BotProfile, engine: ChessEngine = ChessEngine()) {
@@ -38,6 +51,9 @@ public struct BotPlayer: Sendable {
         case .draft(let draft):
             return chooseDraftAction(actions: actions, draft: draft, state: state, color: color, rng: &rng)
         case .play:
+            if let limit, state.rules.isStandard {
+                return lookAhead(actions: actions, extras: extras, limit: limit, state: state, color: color, rng: &rng)
+            }
             return choosePlayAction(
                 actions: actions, extras: extras, state: Self.searchState(for: state), color: color, rng: &rng)
         case .over:
@@ -53,6 +69,51 @@ public struct BotPlayer: Sendable {
         var mix = SplitMix64(seed: state.config.seed.value ^ 0x5EA2_C4B1_1D5E_ED00)
         blind.config.seed = MatchSeed(mix.next())
         return blind
+    }
+
+    // MARK: - Standard endings
+
+    /// In the opening even the best bots vary their play a little.
+    private static let openingTurns = 16
+    private static let openingBlur = 12
+
+    /// The best turn `BotSearch` finds, as well as this bot can tell.
+    private func lookAhead(
+        actions: [Action], extras: [MultiMove], limit: BotSearch.Limit, state: MatchState, color: PlayerColor,
+        rng: inout SplitMix64
+    ) -> Action {
+        var all = actions + extras.map { .multiMove($0) }
+        // What a beginner does not see is taken out first, unless there is nothing else to play.
+        let overlooked = overlookedSquares(in: state, color: color, rng: &rng)
+        if !overlooked.isEmpty {
+            let seen = all.filter { !Self.captures($0, on: overlooked) }
+            if !seen.isEmpty { all = seen }
+        }
+        if skill.overlooksWin > 0, rng.nextInt(bound: 100) < skill.overlooksWin {
+            let others = all.filter { result(of: $0, by: color, in: state)?.outcome?.winner != color }
+            if !others.isEmpty { all = others }
+        }
+        if skill.aimlessMove > 0, rng.nextInt(bound: 100) < skill.aimlessMove {
+            let single = Self.withoutSwaps(all.filter { if case .multiMove = $0 { false } else { true } })
+            if !single.isEmpty { return single[rng.nextInt(bound: single.count)] }
+        }
+
+        let blur = max(blur, state.turnsTaken < Self.openingTurns ? Self.openingBlur : 0)
+        guard let choices = BotSearch(engine: engine)
+            .answer(in: state, actions: all, limit: limit, margin: 2 * blur)?.choices, let best = choices.first
+        else { return all[0] }
+        // A mate, for or against, is not a matter of taste.
+        if blur == 0 || abs(best.score) > BotSearch.surelyWon { return best.action }
+        var picked = best
+        var pickedScore = Int.min
+        for choice in choices where choice.score >= best.score - 2 * blur {
+            let score = choice.score + rng.nextInt(bound: 2 * blur + 1)
+            if score > pickedScore {
+                pickedScore = score
+                picked = choice
+            }
+        }
+        return picked.action
     }
 
     // MARK: - Draft heuristics
@@ -77,12 +138,11 @@ public struct BotPlayer: Sendable {
             return (item.0, item.1, base + jitter)
         }
 
-        // Stronger bots occasionally reroll a low-scoring slot if rerolls are open.
-        if strength >= 3, let worst = scored.min(by: { $0.2 < $1.2 }), worst.2 < 45 {
-            let reroll = Action.draftReroll(slot: worst.1)
-            if actions.contains(reroll), rng.nextInt(bound: 100) < 40 {
-                return reroll
-            }
+        // A reroll costs nothing as long as the best offer stays. The best bots use every one.
+        let ascending = scored.sorted { ($0.2, $0.1) < ($1.2, $1.1) }.dropLast()
+        for offer in strength >= 4 ? Array(ascending) : strength == 3 ? Array(ascending.prefix(1)) : [] {
+            let reroll = Action.draftReroll(slot: offer.1)
+            if actions.contains(reroll), strength >= 4 || rng.nextInt(bound: 100) < 40 { return reroll }
         }
 
         if strength == 1, rng.nextInt(bound: 100) < 45 {
@@ -91,38 +151,43 @@ public struct BotPlayer: Sendable {
         return scored.max(by: { $0.2 < $1.2 })?.0 ?? picks[0].0
     }
 
+    /// What a card is worth, 0 to 100, about 7 rating points each. Measured in thousands of matches
+    /// between two equal bots of which one had the card, from the start and after 7 and 14 turns.
     private func augmentWeight(_ id: AugmentID, state: MatchState, color: PlayerColor) -> Int {
-        func owns(_ kind: PieceKind) -> Bool {
-            Square.all.contains { state.position[$0].map { $0.color == color && $0.kind == kind } == true }
+        func count(_ kinds: PieceKind...) -> Int {
+            state.position.pieces(of: color).count { kinds.contains($0.piece.kind) }
         }
-        switch id.rawValue {
-        case "phantomCavalry": return owns(.knight) ? 62 : 20
-        case "heirApparent": return owns(.pawn) ? 78 : 20
-        case "knightlyMajesty": return 88
-        case "sixfoldCheck": return 84
-        case "forwardMarch": return 72
-        case "reinforcements": return 80
-        case "sanctuaryTiles": return 74
-        case "crossover": return 72
-        case "flankGuard": return 70
-        case "sidestep": return 66
-        case "quickCastling": return 60
-        case "bountyHunter": return 55
-        case "doubleTime", "ascendedMonarch": return 90
-        case "twinStep": return 74
-        case "ricochetBishops": return 80
-        case "necromancersToll": return 72
-        case "recombobulator":
-            let minors = state.position.pieces(of: color).filter { $0.piece.kind == .knight || $0.piece.kind == .bishop }
-            return [30, 55, 72, 84, 92][min(minors.count, 4)]
-        case "glassCannon": return owns(.rook) || owns(.bishop) ? 82 : 20
-        case "vanguardSwap": return 68
-        case "shatteredBoard": return 64
-        default: return 65
+        /// Less with fewer than the usual number of pieces to use it.
+        func worth(_ value: Int, with pieces: Int, of usual: Int) -> Int { value * min(pieces, usual) / usual }
+        switch id {
+        case DoubleTime.id: return 100
+        case GlassCannon.id: return max(0, worth(95, with: count(.rook, .bishop), of: 4) - (4 - min(4, count(.rook, .bishop))) * 8)
+        case AscendedMonarch.id: return 62
+        case Recombobulator.id: return worth(40, with: count(.knight, .bishop), of: 4)
+        case SixfoldCheck.id: return 15
+        case ShatteredBoard.id: return 2
+
+        case NecromancersToll.id: return 48
+        case KnightlyMajesty.id: return worth(32, with: count(.queen), of: 1)
+        case RicochetBishops.id: return worth(15, with: count(.bishop), of: 2)
+        case VanguardSwap.id: return 12
+        case HeirApparent.id: return worth(6, with: count(.pawn), of: 2)
+        case PhantomCavalry.id: return worth(2, with: count(.knight), of: 2)
+
+        case ForwardMarch.id: return worth(35, with: count(.pawn), of: 6)
+        case FlankGuard.id: return worth(32, with: count(.rook), of: 2)
+        case SanctuaryTiles.id: return 31
+        case Sidestep.id: return worth(18, with: count(.pawn), of: 6)
+        case Crossover.id: return worth(16, with: count(.bishop), of: 2)
+        case Reinforcements.id: return 11
+        case TwinStep.id: return worth(5, with: count(.pawn), of: 2)
+        case QuickCastling.id: return 2
+        case BountyHunter.id: return 0
+        default: return 15
         }
     }
 
-    // MARK: - Play search
+    // MARK: - The simple search
 
     /// Optional multi-step turns searched at the root.
     private static let multiMoveCandidates = 6
@@ -309,7 +374,7 @@ public struct BotPlayer: Sendable {
     private func result(
         of action: Action, by color: PlayerColor, in state: MatchState, testingRepetition: Bool = true
     ) -> MatchState? {
-        guard state.rules.isStandard, !searchesThePlainWay else {
+        guard state.rules.isStandard else {
             return try? engine.applying(action, by: color, elapsedMs: 0, to: state)
         }
         return engine.resultOfCandidate(action, by: color, in: state, testingRepetition: testingRepetition)
@@ -318,7 +383,7 @@ public struct BotPlayer: Sendable {
     /// What `color` can play, without optional multi-step turns. With standard endings some of it may
     /// turn out to be illegal: `result` tells.
     private func searchActions(_ state: MatchState, for color: PlayerColor) -> [Action] {
-        guard state.rules.isStandard, !searchesThePlainWay else {
+        guard state.rules.isStandard else {
             return engine.legalActions(state, for: color, includingOptionalMultiMoves: false)
         }
         return engine.candidateActions(state, for: color)
