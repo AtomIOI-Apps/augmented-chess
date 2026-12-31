@@ -1,7 +1,7 @@
 import XCTest
 
 /// What a running match tells at a glance: the other player's cards, the turns until the next
-/// draft, and the moves. With pictures of each on both boards.
+/// draft, and the moves on the path of the match. With pictures of each on both boards.
 final class MatchInfoUITests: XCTestCase {
     private var app: XCUIApplication!
 
@@ -33,9 +33,7 @@ final class MatchInfoUITests: XCTestCase {
         add(a)
     }
 
-    private var isShort: Bool { app.frame.height < 700 }
-
-    /// Bar, moves, cards and board: nothing lies on anything else.
+    /// Bar, path, cards and board: nothing lies on anything else.
     private func assertClear(_ ids: [String], line: UInt = #line) {
         let frames = ids.filter { element($0).exists }.map { (id: $0, frame: element($0).frame) }
         for (index, one) in frames.enumerated() {
@@ -63,43 +61,62 @@ final class MatchInfoUITests: XCTestCase {
         shot("info-foe-cards-2d")
     }
 
-    /// A match with real drafts: the countdown runs, and the moves are written down.
-    func testCountdownAndMoves() {
+    /// A match with real drafts: chosen augments, moves, blank turns and the next augment on one path.
+    func testThePathOfTheMatch() {
         open("-uiTestCards", "pick-swap")
         XCTAssertTrue(element("draftOverlay").waitForExistence(timeout: 15))
         pickCard(0, app)
-        waitFor("moveStripOpen", "value CONTAINS 'Draft'")
+        waitFor("path-draft-0", "label ENDSWITH 'chosen'")
         XCTAssertTrue(app.buttons["foeCard-0"].firstMatch.waitForExistence(timeout: 10), "the other player's pick")
-        if isShort {
-            XCTAssertFalse(element("augmentCountdown").exists, "a short phone says it in the bar")
-        } else {
-            waitFor("augmentCountdown", "label == 'New augments in 7 turns'")
-            assertClear(["hudTop", "moveStrip", "foeCard-0", "augmentCountdown"])
-        }
+        waitFor("path-draft-1", "label == 'Gold Augment in 7 turns'")
+        assertNextAugmentInView()
+        assertClear(["hudTop", "matchPath", "foeCard-0", "matchMenu"])
         Thread.sleep(forTimeInterval: 1)
-        shot("info-after-the-draft")
+        shot("path-1-after-the-draft")
         play("a2", "a3")
-        waitFor("turnPill", "label CONTAINS 'Turn 2'", timeout: 25)
-        if !isShort { waitFor("augmentCountdown", "label == 'New augments in 6 turns'") }
-        Thread.sleep(forTimeInterval: 1)
-        shot("info-two-moves")
-        if element("moveStripOpen").exists {
-            app.buttons["moveStripOpen"].firstMatch.tap()
-        } else {
-            matchMenu(app, "menuMoves")
-        }
-        XCTAssertTrue(element("move-2").waitForExistence(timeout: 8) || element("move-3").exists, "the list has the moves")
+        waitFor("path-draft-1", "label == 'Gold Augment in 6 turns'", timeout: 25)
+        Thread.sleep(forTimeInterval: 1.5)
+        assertNextAugmentInView()
+        shot("path-2-one-turn")
+        play("b2", "b3")
+        waitFor("path-draft-1", "label == 'Gold Augment in 5 turns'", timeout: 25)
+        play("c3", "a2")
+        waitFor("path-draft-1", "label == 'Gold Augment in 4 turns'", timeout: 25)
+        Thread.sleep(forTimeInterval: 1.5)
+        assertNextAugmentInView()
+        shot("path-3-three-turns")
+
+        app.buttons["matchPathOpen"].firstMatch.tap()
+        XCTAssertTrue(app.buttons["movesDone"].firstMatch.waitForExistence(timeout: 8), "the list of all moves")
         Thread.sleep(forTimeInterval: 0.6)
-        shot("info-move-list")
+        shot("path-4-move-list")
         app.buttons["movesDone"].firstMatch.tap()
         matchMenu(app, "menuMoves")
         XCTAssertTrue(app.buttons["movesDone"].firstMatch.waitForExistence(timeout: 8), "also from the menu")
     }
 
+    func testAPrismaticAugmentAhead() {
+        open("-uiTestCards", "pick-rebuild", "-uiTestFlat")
+        XCTAssertTrue(element("draftOverlay").waitForExistence(timeout: 15))
+        pickCard(0, app)
+        waitFor("path-draft-1", "label == 'Prismatic Augment in 7 turns'")
+        Thread.sleep(forTimeInterval: 2)
+        assertNextAugmentInView()
+        shot("path-5-prismatic")
+        element("matchPath").swipeLeft()
+        Thread.sleep(forTimeInterval: 1)
+        shot("path-6-looking-ahead")
+    }
+
+    private func assertNextAugmentInView(line: UInt = #line) {
+        let bar = element("matchPath").frame, next = element("path-draft-1").frame
+        XCTAssertTrue(bar.insetBy(dx: -1, dy: -1).contains(next), "\(next) in \(bar)", line: line)
+    }
+
     func testMovesWithoutCards() {
         open("-uiTestCards", "captured", "-uiTestFlat")
-        XCTAssertFalse(element("augmentCountdown").exists)
-        assertClear(["hudTop", "moveStrip", "capturesTop", "capturesBottom", "board2D", "matchMenu"])
+        XCTAssertFalse(element("path-draft-0").exists)
+        assertClear(["hudTop", "matchPath", "capturesTop", "capturesBottom", "board2D", "matchMenu"])
         shot("info-classic")
     }
 

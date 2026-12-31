@@ -104,12 +104,7 @@ extension MatchController {
     }
 }
 
-/// How the match says when the next augments come.
+/// Behind "Turn 5" in the top bar of a short phone, where the path makes way for the card buttons.
 public enum AugmentCountdown {
-    public static func short(_ turns: Int) -> String { turns == 1 ? "Augments next" : "Augments in \(turns)" }
-    /// Behind "Turn 5" in the top bar of a short phone.
     public static func inBar(_ turns: Int) -> String { turns == 1 ? "Draft next" : "Draft in \(turns)" }
-    public static func spoken(_ turns: Int) -> String {
-        turns == 1 ? "New augments after this turn" : "New augments in \(turns) turns"
-    }
 }

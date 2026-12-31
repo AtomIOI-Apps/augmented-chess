@@ -93,9 +93,51 @@ final class LiveMovesTests: XCTestCase {
         XCTAssertEqual(match.moves.map(\.text.text).suffix(2), ["Nc3", "Qe6+"])
     }
 
+    /// The whole way, from the open first draft to the trail behind the last one.
+    func testThePathOfAMatch() throws {
+        let match = duel(augments: true)
+        func stop(_ id: String) throws -> PathStop { try XCTUnwrap(match.path.stops.first { $0.id == id }, id) }
+        XCTAssertEqual(match.path.stops.map(\.id), ["draft-0"] + (1...7).map { "turn-\($0)" } + ["draft-1"]
+                       + (8...14).map { "turn-\($0)" } + ["draft-2"] + (15...18).map { "turn-\($0)" })
+        XCTAssertEqual(try stop("draft-0").progress, .current)
+        XCTAssertEqual(match.path.lookout, "draft-0")
+        XCTAssertTrue(match.path.stops.dropFirst().allSatisfy { $0.progress == .ahead }, "nothing is played yet")
+
+        match.pickDraft(slot: 0)
+        match.pickDraft(slot: 1)
+        guard case .draft(_, let picks, _) = try stop("draft-0").kind else { return XCTFail() }
+        XCTAssertEqual(picks, match.moves[0].text.cards)
+        XCTAssertEqual(try stop("draft-0").progress, .done)
+        XCTAssertEqual(try stop("turn-1").progress, .current)
+        XCTAssertEqual(match.path.lookout, "draft-1")
+        XCTAssertEqual(try stop("draft-1").kind, .draft(tier: match.state.tierPattern[1], picks: [], turnsLeft: 7))
+        XCTAssertEqual(try stop("draft-2").kind, .draft(tier: match.state.tierPattern[2], picks: [], turnsLeft: 14))
+
+        play(match, "e2e4", "e7e5", "g1f3")
+        guard case .turn(1, let white, let black) = try stop("turn-1").kind else { return XCTFail() }
+        XCTAssertEqual([white, black].map { $0.map(\.text.text) }, [["e4"], ["e5"]])
+        XCTAssertEqual(try stop("turn-1").progress, .done)
+        XCTAssertEqual(try stop("turn-2").progress, .current)
+        XCTAssertEqual(try stop("draft-1").kind, .draft(tier: match.state.tierPattern[1], picks: [], turnsLeft: 6))
+
+        match.resign()
+        XCTAssertEqual(match.path.stops.map(\.id), ["draft-0", "turn-1", "turn-2"], "nothing is ahead of a finished match")
+        XCTAssertEqual(match.path.lookout, "turn-2")
+    }
+
+    func testThePathOfClassicChess() {
+        let match = duel(augments: false)
+        XCTAssertEqual(match.path.stops.map(\.id), (1...5).map { "turn-\($0)" })
+        XCTAssertEqual(match.path.lookout, "turn-3")
+        play(match, "e2e4", "e7e5")
+        XCTAssertEqual(match.path.stops.last?.id, "turn-6")
+        XCTAssertEqual(match.path.lookout, "turn-4")
+    }
+
     func testWords() {
-        XCTAssertEqual([1, 3].map(AugmentCountdown.short), ["Augments next", "Augments in 3"])
         XCTAssertEqual([1, 3].map(AugmentCountdown.inBar), ["Draft next", "Draft in 3"])
-        XCTAssertEqual([1, 3].map(AugmentCountdown.spoken), ["New augments after this turn", "New augments in 3 turns"])
+        XCTAssertEqual(PathCopy.spoken(.gold, 3), "Gold Augment in 3 turns")
+        XCTAssertEqual(PathCopy.spoken(.prismatic, 1), "Prismatic Augment after this turn")
+        XCTAssertEqual(PathCopy.spoken(nil, 0), "Augment now")
     }
 }

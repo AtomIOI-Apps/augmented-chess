@@ -2,89 +2,7 @@ import SwiftUI
 import AppCore
 import ChessCore
 
-/// The latest moves of a running match in one line; a tap opens all of them.
-struct MoveStrip: View {
-    let controller: MatchController
-    let onOpen: () -> Void
-
-    /// More than anyone scrolls back here; the full list has the rest.
-    private static let shown = 40
-
-    var body: some View {
-        let moves = Array(controller.moves.suffix(Self.shown))
-        HStack(spacing: 0) {
-            if moves.isEmpty {
-                Text("No moves yet")
-                    .font(.system(size: 13, weight: .medium))
-                    .foregroundStyle(Palette.ink2)
-                    .padding(.leading, 12)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-            } else {
-                line(moves)
-            }
-            Button(action: onOpen) {
-                Image(systemName: "list.bullet")
-                    .font(.system(size: 13, weight: .semibold))
-                    .foregroundStyle(Palette.sage700)
-                    .frame(width: 38)
-                    .frame(maxHeight: .infinity)
-                    .padding(.vertical, 2)
-                    .contentShape(Rectangle())
-                    .padding(.vertical, -2)
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel("All moves")
-            .accessibilityValue(controller.moves.last.map { "Last move: \($0.text.spoken)" } ?? "No moves yet")
-            .accessibilityIdentifier("moveStripOpen")
-            .accessibilityShowsLargeContentViewer { Label("All moves", systemImage: "list.bullet") }
-        }
-        .background(HUDGlass(radius: 14))
-        .accessibilityElement(children: .contain)
-        .accessibilityIdentifier("moveStrip")
-    }
-
-    private func line(_ moves: [LiveMove]) -> some View {
-        ScrollViewReader { proxy in
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 5) {
-                    ForEach(Array(moves.enumerated()), id: \.element.id) { index, move in
-                        HStack(spacing: 4) {
-                            if let number = number(at: index, in: moves) {
-                                Text(number).foregroundStyle(Palette.ink2)
-                            }
-                            MoveLabel(move: move, size: 13, isLast: index == moves.count - 1)
-                        }
-                        .id(move.id)
-                    }
-                }
-                .font(.system(size: 13).monospacedDigit())
-                .lineLimit(1)
-                .padding(.leading, 12)
-                .padding(.trailing, 4)
-                .frame(maxHeight: .infinity)
-                .contentShape(Rectangle())
-                .onTapGesture(perform: onOpen)
-            }
-            .defaultScrollAnchor(.trailing, for: .initialOffset)
-            .onChange(of: moves.last?.id) { _, last in
-                guard let last else { return }
-                withAnimation(.easeOut(duration: 0.2)) { proxy.scrollTo(last, anchor: .trailing) }
-            }
-        }
-        .clipShape(UnevenRoundedRectangle(topLeadingRadius: 14, bottomLeadingRadius: 14, style: .continuous))
-        // VoiceOver reads the button beside it, which names the last move.
-        .accessibilityHidden(true)
-    }
-
-    private func number(at index: Int, in moves: [LiveMove]) -> String? {
-        let move = moves[index]
-        guard let mover = move.mover else { return nil }
-        if mover == .black, index > 0, moves[index - 1].mover == .white, moves[index - 1].number == move.number { return nil }
-        return mover == .white ? "\(move.number)." : "\(move.number)…"
-    }
-}
-
-/// One move, or the cards of a draft.
+/// One move, with the cards that made it possible.
 private struct MoveLabel: View {
     let move: LiveMove
     let size: CGFloat
@@ -92,14 +10,9 @@ private struct MoveLabel: View {
 
     var body: some View {
         HStack(spacing: 3) {
-            if move.isDraft {
-                Image(systemName: "sparkles").font(.system(size: size - 2, weight: .semibold)).foregroundStyle(Palette.goldInk)
-            } else {
-                Text(move.text.text)
-                    .font(.system(size: size, weight: isLast ? .bold : .medium).monospacedDigit())
-                    .foregroundStyle(Palette.ink)
-            }
-            // Both players may draft the same card.
+            Text(move.text.text)
+                .font(.system(size: size, weight: isLast ? .bold : .medium).monospacedDigit())
+                .foregroundStyle(Palette.ink)
             ForEach(Array(move.text.cards.enumerated()), id: \.offset) { _, id in
                 if let info = AugmentLibrary.info(id) { AugmentArt(info: info).frame(width: size + 4, height: size + 4) }
             }

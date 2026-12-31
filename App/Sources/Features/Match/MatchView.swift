@@ -759,12 +759,8 @@ struct MatchView: View {
             showMenu = true
         }
         if let row = layout.foeCards {
-            HStack(spacing: 6) {
-                FoeCards(controller: controller, compact: false, onOpen: openFoeCard)
-                Spacer(minLength: 0)
-                AugmentCountdownChip(controller: controller)
-            }
-            .placed(in: row)
+            FoeCards(controller: controller, compact: false, onOpen: openFoeCard)
+                .placed(in: row, alignment: .leading)
         }
         // Without cards the counters take the free row.
         let shift = controller.setup.augmentsEnabled ? 0 : -layout.foeCardsRow
@@ -784,8 +780,8 @@ struct MatchView: View {
 
         let actions = MatchActions(controller: controller)
         if layout.foeCards != nil || actions.isIdle {
-            MoveStrip(controller: controller) { showMoves = true }
-                .placed(in: layout.moves)
+            MatchPathBar(controller: controller) { showMoves = true }
+                .placed(in: layout.path)
                 .transition(.opacity)
         }
 
