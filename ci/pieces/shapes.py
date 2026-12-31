@@ -230,7 +230,7 @@ def knight():
     # The head reaches ahead (+Z) with ears up; the neck arches back and the mane runs over it.
     def horse(x, y, z):
         ax = np.abs(x)
-        neck = cone(x*1.12, y, z, [0, .12, -.02], [0, .33, -.075], .150, .120)
+        neck = cone(x*1.12, y, z, [0, .12, .0], [0, .33, -.075], .138, .120)
         neck = union(neck, cone(x*1.18, y, z, [0, .33, -.075], [0, .57, -.055], .120, .104), .05)
         neck = union(neck, cone(x*1.05, y, z, [0, .15, .05], [0, .30, .02], .115, .085), .06)
         skull = cone(x, y, z, [0, .615, -.005], [0, .570, .115], .102, .086)
