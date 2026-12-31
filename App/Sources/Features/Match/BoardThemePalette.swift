@@ -101,12 +101,12 @@ struct PieceThemeStyle {
     private static let classic = PieceThemeStyle(
         white: PieceFinish(
             body: [(0, 0x8E7354), (0.3, 0xC4AC88), (0.65, 0xE9DCC0), (1, 0xF8F0DE)], trim: gold,
-            roughness: 0.95, trimRoughness: 0.80, trimMetal: 0.10,
+            roughness: 0.95, trimRoughness: 0.62, trimMetal: 0.45,
             flatBody: Color(hex: 0xFCFAF4), flatShade: Color(hex: 0xD6CEBF), outline: Color(hex: 0x453E36)
         ),
         black: PieceFinish(
             body: [(0, 0x0C0B0D), (0.35, 0x1D1C20), (0.7, 0x37363C), (1, 0x53525A)], trim: gold,
-            roughness: 0.95, trimRoughness: 0.80, trimMetal: 0.10,
+            roughness: 0.95, trimRoughness: 0.62, trimMetal: 0.45,
             flatBody: Color(hex: 0x56535A), flatShade: Color(hex: 0x3F3D43), outline: Color(hex: 0x211F24)
         )
     )
@@ -115,12 +115,12 @@ struct PieceThemeStyle {
     private static let boxwood = PieceThemeStyle(
         white: PieceFinish(
             body: [(0, 0x5A3514), (0.3, 0xA87438), (0.65, 0xDDB273), (1, 0xF0CF98)], trim: gold,
-            roughness: 0.95, trimRoughness: 0.80, trimMetal: 0.10,
+            roughness: 0.95, trimRoughness: 0.62, trimMetal: 0.45,
             flatBody: Color(hex: 0xF4D7A2), flatShade: Color(hex: 0xD3A86A), outline: Color(hex: 0x43280F)
         ),
         black: PieceFinish(
             body: [(0, 0x1A0805), (0.35, 0x3A140D), (0.7, 0x642A1C), (1, 0x86402C)], trim: gold,
-            roughness: 0.95, trimRoughness: 0.80, trimMetal: 0.10,
+            roughness: 0.95, trimRoughness: 0.62, trimMetal: 0.45,
             flatBody: Color(hex: 0x86402E), flatShade: Color(hex: 0x632B1E), outline: Color(hex: 0x260C06)
         )
     )
