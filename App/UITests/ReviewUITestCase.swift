@@ -71,7 +71,7 @@ class ReviewUITestCase: XCTestCase {
 
     /// How much brighter the light squares are than the dark ones, over the empty middle of a set-up board.
     /// The review sees the whole table; a match looks from higher up.
-    func squareContrast(on board: XCUIElement, framing: GardenSeat.Framing = .fitted) -> Double {
+    func squareContrast(on board: XCUIElement, framing: GardenSeat.Framing = .review) -> Double {
         let frame = board.frame
         guard let image = XCUIScreen.main.screenshot().image.cgImage,
               let space = CGColorSpace(name: CGColorSpace.sRGB) else { return 0 }

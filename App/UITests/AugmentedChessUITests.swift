@@ -261,7 +261,8 @@ final class FlowUITests: XCTestCase {
         let deadline = Date().addingTimeInterval(timeout)
         while Date() < deadline {
             if draft.exists && !intro.exists { return true }
-            if menu.exists && menu.isHittable && !intro.exists { return true }
+            // Only without the intro: asking earlier whether the button can be tapped fails the test.
+            if !intro.exists && menu.exists && menu.isHittable { return true }
             Thread.sleep(forTimeInterval: 0.05)
         }
         return false

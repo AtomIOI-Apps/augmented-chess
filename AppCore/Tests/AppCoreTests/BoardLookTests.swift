@@ -3,7 +3,7 @@ import XCTest
 
 final class BoardLookTests: XCTestCase {
     private let phones = [CGSize(width: 393, height: 852), CGSize(width: 375, height: 667), CGSize(width: 440, height: 956)]
-    private let framings: [GardenSeat.Framing] = [.match, .fitted]
+    private let framings: [GardenSeat.Framing] = [.match, .fitted, .review]
 
     private func on(_ size: CGSize, _ x: Double, _ y: Double) -> CGPoint {
         CGPoint(x: x * Double(size.width), y: y * Double(size.height))

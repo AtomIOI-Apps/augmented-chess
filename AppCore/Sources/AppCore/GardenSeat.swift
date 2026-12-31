@@ -10,8 +10,10 @@ public struct GardenSeat: Equatable, Sendable {
     public enum Framing: Equatable, Sendable {
         /// A match: high above the table and close, so the table runs off the sides.
         case match
-        /// The whole table is in view: the review and the loop on a card's page.
+        /// The whole table is in view: the loop on a card's page.
         case fitted
+        /// The same view, higher on the screen: the review's panel is taller than what is above the board.
+        case review
 
         /// Every piece of a set-up game can be seen in full from this high.
         public var pitchDegrees: Double { self == .match ? 77 : 70 }
@@ -24,7 +26,11 @@ public struct GardenSeat: Equatable, Sendable {
 
         /// Screen height of the board's centre, as a fraction of the view's height.
         public func boardCentre(size: CGSize) -> Double {
-            guard self == .match else { return 415.0 / 852 }
+            switch self {
+            case .match: break
+            case .fitted: return 415.0 / 852
+            case .review: return 0.453
+            }
             // Between a short and a tall phone; the short one has less room above the board.
             let short = 667.0 / 375, tall = 852.0 / 393
             let shape = Double(size.height) / max(1, Double(size.width))

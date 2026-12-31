@@ -4,13 +4,21 @@ import ChessCore
 
 /// A move in pictures: the piece, the square it went to, and what happened there.
 struct MovePicture: View {
-    let move: LiveMove
+    let text: MoveText
+    let mover: PlayerColor?
     let theme: PieceTheme
     let size: CGFloat
     let isLast: Bool
 
+    init(text: MoveText, mover: PlayerColor?, theme: PieceTheme, size: CGFloat, isLast: Bool) {
+        (self.text, self.mover, self.theme, self.size, self.isLast) = (text, mover, theme, size, isLast)
+    }
+
+    init(move: LiveMove, theme: PieceTheme, size: CGFloat, isLast: Bool) {
+        self.init(text: move.text, mover: move.mover, theme: theme, size: size, isLast: isLast)
+    }
+
     var body: some View {
-        let text = move.text
         HStack(spacing: 2) {
             if text.steps.isEmpty {
                 Text(text.plain)
@@ -37,9 +45,9 @@ struct MovePicture: View {
 
     @ViewBuilder
     private func picture(_ step: MoveStep) -> some View {
-        piece(step.piece, move.mover)
+        piece(step.piece, mover)
         if step.isCastling {
-            piece(.rook, move.mover)
+            piece(.rook, mover)
             Text("castles")
         } else {
             if step.takes { sign("xmark") }
@@ -47,7 +55,7 @@ struct MovePicture: View {
             if step.isBlocked { sign("shield.fill") }
             if let promotion = step.promotion {
                 sign("arrow.right")
-                piece(promotion, move.mover)
+                piece(promotion, mover)
             }
         }
     }
