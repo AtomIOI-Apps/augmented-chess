@@ -8,6 +8,45 @@ public struct MoveText: Equatable, Sendable {
     public var spoken: String
     /// Cards that made the move possible; the list shows their icons.
     public var cards: [AugmentID] = []
+    /// The same turn for someone who cannot read notation; empty when it moved no piece in the usual way.
+    public var steps: [MoveStep] = []
+    public var call: MoveCall?
+
+    /// In plain words, such as "Knight takes Pawn on e5, check".
+    public var plain: String {
+        guard !steps.isEmpty else { return text.trimmingCharacters(in: ["+", "#"]) + (call.map { ", \($0.word)" } ?? "") }
+        return steps.map(\.plain).joined(separator: ", then ") + (call.map { ", \($0.word)" } ?? "")
+    }
+}
+
+/// What a turn did to the other King.
+public enum MoveCall: Equatable, Sendable {
+    case check, checkmate
+
+    public var word: String { self == .check ? "check" : "checkmate" }
+}
+
+/// One step of a turn, to be shown with pictures of the pieces.
+public struct MoveStep: Equatable, Sendable {
+    public let piece: PieceKind
+    /// Where it went, such as "f3".
+    public let square: String
+    /// What stood there or was taken on the way.
+    public let taken: PieceKind?
+    /// A shield held it off.
+    public let isBlocked: Bool
+    public let isCastling: Bool
+    /// What a Pawn became.
+    public let promotion: PieceKind?
+
+    public var takes: Bool { taken != nil }
+
+    public var plain: String {
+        if isCastling { return "King castles" }
+        if isBlocked { return "\(piece.spokenName) blocked by a shield on \(square)" }
+        return piece.spokenName + (taken.map { " takes \($0.spokenName) on " } ?? " to ") + square
+            + (promotion.map { ", becomes a \($0.spokenName)" } ?? "")
+    }
 }
 
 enum MoveNotation {
@@ -39,7 +78,7 @@ enum MoveNotation {
                     .joined(separator: " ") + suffix,
                 spoken: ([name(ability.source)] + (squares.isEmpty ? [] : [squares.joined(separator: " and ")]))
                     .joined(separator: ", ") + call,
-                cards: [ability.source])
+                cards: [ability.source], call: isMate ? .checkmate : isCheck ? .check : nil)
         }
 
         let events = after.lastEvents
@@ -56,7 +95,12 @@ enum MoveNotation {
         }
         let with = cards.isEmpty ? "" : ", with " + cards.map(name).joined(separator: " and ")
         return MoveText(text: texts.joined(separator: " · "), spoken: spoken.joined(separator: ", then ") + call + with,
-                        cards: cards)
+                        cards: cards, steps: events.map(step), call: isMate ? .checkmate : isCheck ? .check : nil)
+    }
+
+    private static func step(_ event: StepEvent) -> MoveStep {
+        MoveStep(piece: event.pieceKind, square: event.move.to.name, taken: event.captured?.kind, isBlocked: event.shieldAbsorbed,
+                 isCastling: castling(event.move) != nil, promotion: event.shieldAbsorbed ? nil : event.move.promotion)
     }
 
     private static func text(_ event: StepEvent, rivals: [Square], suffix: String) -> String {
@@ -160,7 +204,7 @@ enum MoveNotation {
     }
 }
 
-private extension PieceKind {
+extension PieceKind {
     var spokenName: String {
         switch self {
         case .pawn: "Pawn"

@@ -50,6 +50,7 @@ struct MatchView: View {
     @State private var leaving = false
     @State private var showBoardSettings = false
     @State private var showMenu = false
+    @State private var showMoves = false
     /// The card the menu opens with, by its row's identifier.
     @State private var menuCard: String?
     @State private var screenHeight: CGFloat = 667
@@ -632,7 +633,9 @@ struct MatchView: View {
         .onChange(of: menuBlocker(controller)) { _, _ in
             menuChoice = nil
             showMenu = false
+            showMoves = false
         }
+        .sheet(isPresented: $showMoves) { MoveListSheet(controller: controller, theme: pieceTheme) }
         .sheet(isPresented: $showBoardSettings) {
             MatchBoardSettingsSheet(controller: controller)
                 .presentationDetents([.medium, .large])
@@ -658,6 +661,7 @@ struct MatchView: View {
         let choice = menuChoice
         menuChoice = nil
         switch choice {
+        case .moves: showMoves = true
         case .boardSettings: showBoardSettings = true
         case .offerDraw: confirmDraw = true
         case .resign: confirmResign = true
@@ -746,20 +750,42 @@ struct MatchView: View {
 
     @ViewBuilder
     private func hud(controller: MatchController, layout: MatchLayout) -> some View {
-        MatchTopBar(controller: controller, session: online?.session)
+        MatchTopBar(controller: controller, session: online?.session, countsToDraft: layout.foeCards == nil)
             .placed(in: layout.bar)
             .accessibilitySortPriority(2)
 
-        CaptureCounter(controller: controller, color: controller.topColor, pieceTheme: pieceTheme, showsPieces: isFlat)
-            .placed(in: layout.topCaptures)
+        let openFoeCard = { (slot: Int) in
+            menuCard = "foeAugment-\(slot)"
+            showMenu = true
+        }
+        if let row = layout.foeCards {
+            FoeCards(controller: controller, compact: false, onOpen: openFoeCard)
+                .placed(in: row, alignment: .leading)
+        }
+        // Without cards the counters take the free row.
+        let shift = controller.setup.augmentsEnabled ? 0 : -layout.foeCardsRow
+        HStack(spacing: 4) {
+            if layout.foeCards == nil { FoeCards(controller: controller, compact: true, onOpen: openFoeCard) }
+            CaptureCounter(controller: controller, color: controller.topColor, pieceTheme: pieceTheme, showsPieces: isFlat)
+        }
+        .placed(in: layout.topCaptures.offsetBy(dx: 0, dy: shift))
         CaptureCounter(controller: controller, color: controller.bottomColor, pieceTheme: pieceTheme,
                        showsPieces: isFlat || layout.coversFrontRow && controller.ownedAugments(of: controller.bottomColor) > 0)
-            .placed(in: layout.bottomCaptures)
+            .placed(in: layout.bottomCaptures.offsetBy(dx: 0, dy: shift))
 
         testControls(controller: controller)
-            .offset(x: 10, y: layout.bar.maxY + 4)
+            // Over the counter on the right, which takes no touches.
+            .frame(width: layout.bar.width, alignment: .trailing)
+            .offset(x: layout.bar.minX, y: layout.bottomCaptures.minY)
 
-        MatchActions(controller: controller)
+        let actions = MatchActions(controller: controller)
+        if layout.foeCards != nil || actions.isIdle {
+            MatchPathBar(controller: controller, theme: pieceTheme, isNarrow: layout.foeCards == nil) { showMoves = true }
+                .placed(in: layout.path)
+                .transition(.opacity)
+        }
+
+        actions
             .frame(width: layout.actions.width, height: layout.actions.maxY, alignment: .bottomTrailing)
             .offset(x: layout.actions.minX)
 

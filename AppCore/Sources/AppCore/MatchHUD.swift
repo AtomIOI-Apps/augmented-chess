@@ -16,6 +16,11 @@ public struct MatchLayout: Equatable, Sendable {
     public let size: CGSize
     /// Both players, their clocks and the turn.
     public let bar: CGRect
+    /// The path of the match. On a tall phone right under the bar; a short one has room only beside the
+    /// menu button, where it makes way for the actions.
+    public let path: CGRect
+    /// The other player's cards; nil on a short phone, where they stand beside what that player has taken.
+    public let foeCards: CGRect?
     /// Under each player in the bar, what that player has taken.
     public let topCaptures: CGRect
     public let bottomCaptures: CGRect
@@ -46,8 +51,17 @@ public struct MatchLayout: Equatable, Sendable {
         let side = max(0, width - 24)
         let middle = GardenSeat.Framing.match.boardCentre(size: size) * height
         flatBoard = CGRect(x: 12, y: middle - side / 2, width: side, height: side)
+        let isTall = middle - side / 2 - Double(bar.maxY) >= 110
+        let cardRow = 26.0, gap = 3.0
+        // The other player's Sixfold flower needs 48 above the board.
+        let pathRow = isTall ? min(48, middle - side / 2 - Double(bar.maxY) - 2 * gap - cardRow - 48) : 42
         // The middle stays free: on a short phone the other player's Sixfold flower stands there.
-        let chip = max(0, (Double(bar.width) - 64) / 2), chipTop = Double(bar.maxY) + 4
+        let chip = max(0, (Double(bar.width) - 64) / 2)
+        let firstRow = Double(bar.maxY) + (isTall ? gap : 4)
+        path = isTall ? CGRect(x: Double(bar.minX), y: firstRow, width: Double(bar.width), height: pathRow)
+            : CGRect(x: 12, y: bottom - button + (button - pathRow) / 2, width: max(0, width - 12 - 84), height: pathRow)
+        foeCards = isTall ? CGRect(x: Double(bar.minX), y: firstRow + pathRow + gap, width: Double(bar.width), height: cardRow) : nil
+        let chipTop = isTall ? firstRow + pathRow + cardRow + 2 * gap : firstRow
         topCaptures = CGRect(x: Double(bar.minX), y: chipTop, width: chip, height: 24)
         bottomCaptures = CGRect(x: Double(bar.maxX) - chip, y: chipTop, width: chip, height: 24)
         let cardsTop = bottom - button - 10 - 84
@@ -64,6 +78,9 @@ public struct MatchLayout: Equatable, Sendable {
 }
 
 extension MatchLayout {
+    /// How far everything under the other player's cards moves up in a match without cards.
+    public var foeCardsRow: Double { foeCards.map { Double(topCaptures.minY) - Double($0.minY) } ?? 0 }
+
     /// The place of one card in the row of `count`, which share its width.
     public func card(_ index: Int, of count: Int) -> CGRect {
         let count = max(1, count), index = min(max(0, index), count - 1)
@@ -114,8 +131,10 @@ extension MatchLayout {
     /// The Sixfold flower beside the flat board, or nil where it would be too small to read.
     public func flatFlower(own: Bool) -> CGRect? {
         let square = (Double(flatBoard.width) - 14) / 8
-        let room = own ? Double(cards.minY) - Double(flatBoard.maxY) : Double(flatBoard.minY) - Double(bar.maxY)
-        let radius = min(0.933 * square, (room - 8) / 2)
+        let room = own ? Double(cards.minY) - Double(flatBoard.maxY)
+            : Double(flatBoard.minY) - Double((foeCards ?? bar).maxY)
+        // Between the counters of the taken pieces, which leave 64 free.
+        let radius = min(0.933 * square, (room - 8) / 2, own || foeCards == nil ? .infinity : 30)
         guard radius >= 20 else { return nil }
         let y = own ? Double(flatBoard.maxY) + 4 + radius : Double(flatBoard.minY) - 4 - radius
         return CGRect(x: Double(flatBoard.midX) - radius, y: y - radius, width: 2 * radius, height: 2 * radius)

@@ -79,8 +79,11 @@ public final class MatchController {
         didSet {
             doubleTimeCache = nil
             swapCache = nil
+            noteMoves(from: oldValue)
         }
     }
+    /// See LiveMoves.swift.
+    var liveMoves = LiveMoves()
     public internal(set) var projection: MatchProjection
 
     // MARK: Input state
