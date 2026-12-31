@@ -42,7 +42,7 @@ final class GardenSurround {
     /// Drawn larger and just as much further off, everything out here looks the same but lies behind all that belongs to
     /// the board. The deep under a missing square, and what falls into it, reach far below the table's stone and
     /// even the ground, and would be hidden by them.
-    func stand(behindAllSeenFrom eye: V) {
+    func stand(behindAllSeenFrom eye: SIMD3<Float>) {
         guard eye != self.eye else { return }
         self.eye = eye
         let place = V(0, -Float(GardenScene.boardSurface / GardenSeat.boardScale), 0)
