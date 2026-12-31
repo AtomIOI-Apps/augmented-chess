@@ -148,7 +148,8 @@ final class BoardLookUITests: XCTestCase {
 
     // MARK: Shattered Board
 
-    /// The deep under a missing square is dark, from wherever it is seen. The table's stone is light.
+    /// The deep under a missing square is dark, from wherever it is seen: about 120 to 330 with the colours
+    /// in it. The table's stone reads about 650, a green square 430.
     private func assertDeep(_ squares: [String], _ look: BoardLook, line: UInt = #line) {
         guard let image = XCUIScreen.main.screenshot().image.cgImage else { return XCTFail("no picture", line: line) }
         for name in squares {
@@ -157,11 +158,14 @@ final class BoardLookUITests: XCTestCase {
                   let part = image.cropping(to: CGRect(x: p.x * Double(image.width) - 6, y: p.y * Double(image.height) - 6, width: 12, height: 12))
             else { XCTFail("\(name) is in view: \(p)", line: line); continue }
             var pixel = [UInt8](repeating: 255, count: 4)
-            let context = CGContext(data: &pixel, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 4, space: CGColorSpaceCreateDeviceRGB(),
-                                    bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
-            context?.interpolationQuality = .medium
-            context?.draw(part, in: CGRect(x: 0, y: 0, width: 1, height: 1))
-            XCTAssertLessThan(pixel[0..<3].map(Int.init).reduce(0, +), 300, "\(name) shows the deep, not \(pixel)", line: line)
+            pixel.withUnsafeMutableBytes { buffer in
+                let context = CGContext(data: buffer.baseAddress, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 4,
+                                        space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
+                context?.interpolationQuality = .medium
+                context?.draw(part, in: CGRect(x: 0, y: 0, width: 1, height: 1))
+            }
+            let sum = Int(pixel[0]) + Int(pixel[1]) + Int(pixel[2])
+            XCTAssertLessThan(sum, 400, "\(name) shows the deep, not \(pixel)", line: line)
         }
     }
 
