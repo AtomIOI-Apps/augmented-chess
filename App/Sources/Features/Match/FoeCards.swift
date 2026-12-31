@@ -68,7 +68,10 @@ struct FoeCards: View {
         .frame(maxHeight: .infinity)
         .background(HUDGlass(radius: compact ? 8 : 12))
         .overlay(shape.strokeBorder(edge(item.pill.tier), lineWidth: 1.5))
-        .contentShape(Rectangle().inset(by: -3))
+        // Taps count up to the middle of the gaps above and below, not beside: another card is there.
+        .padding(.vertical, 2)
+        .contentShape(Rectangle())
+        .padding(.vertical, -2)
     }
 
     private func edge(_ tier: AugmentTier) -> Color {

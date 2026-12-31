@@ -28,7 +28,9 @@ struct MoveStrip: View {
                     .foregroundStyle(Palette.sage700)
                     .frame(width: 38)
                     .frame(maxHeight: .infinity)
-                    .contentShape(Rectangle().inset(by: -3))
+                    .padding(.vertical, 2)
+                    .contentShape(Rectangle())
+                    .padding(.vertical, -2)
             }
             .buttonStyle(.plain)
             .accessibilityLabel("All moves")
@@ -97,7 +99,8 @@ private struct MoveLabel: View {
                     .font(.system(size: size, weight: isLast ? .bold : .medium).monospacedDigit())
                     .foregroundStyle(Palette.ink)
             }
-            ForEach(move.text.cards, id: \.self) { id in
+            // Both players may draft the same card.
+            ForEach(Array(move.text.cards.enumerated()), id: \.offset) { _, id in
                 if let info = AugmentLibrary.info(id) { AugmentArt(info: info).frame(width: size + 4, height: size + 4) }
             }
         }
