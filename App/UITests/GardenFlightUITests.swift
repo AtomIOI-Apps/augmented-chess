@@ -23,7 +23,7 @@ final class GardenFlightUITests: XCTestCase {
     private func tapPlay() -> Date {
         let play = app.buttons["playButton"]
         XCTAssertTrue(play.waitForExistence(timeout: 15), "app opens on the Play hub")
-        app.buttons["seg-Casual"].tap()
+        app.buttons["seg-Bot"].tap()
         Thread.sleep(forTimeInterval: 1.5)   // warm: piece templates preload at launch
         let start = Date()
         play.tap()
@@ -150,7 +150,7 @@ final class GardenFlightUITests: XCTestCase {
     /// Seconds from the first to the last tap of a burst: what a burst takes longer than one tap.
     /// The taps go to the selected mode, where they change nothing.
     private func measureBurst() -> TimeInterval {
-        let casual = app.buttons["seg-Casual"]
+        let casual = app.buttons["seg-Bot"]
         XCTAssertTrue(casual.waitForExistence(timeout: 15), "app opens on the Play hub")
         casual.tap()
         func seconds(taps: Int) -> TimeInterval {
@@ -197,7 +197,7 @@ final class GardenFlightUITests: XCTestCase {
             }
             let play = app.buttons["playButton"]
             XCTAssertTrue(play.waitForExistence(timeout: 15), "app opens on the Play hub")
-            app.buttons["seg-Casual"].tap()
+            app.buttons["seg-Bot"].tap()
             Thread.sleep(forTimeInterval: 1.5)   // warm: piece templates preload at launch
             let target = screen.coordinate(withNormalizedOffset: .zero)
                 .withOffset(CGVector(dx: play.frame.midX, dy: play.frame.midY))
@@ -277,7 +277,7 @@ final class GardenFlightUITests: XCTestCase {
         XCTAssertTrue(app.buttons["continueMatch"].firstMatch.isHittable, "the match waits")
         let waiting = app.buttons["continueMatch"].firstMatch.frame
         XCTAssertGreaterThan(waiting.minY, app.frame.height / 3, "the waiting match leaves the top third free")
-        XCTAssertLessThan(waiting.maxY, app.buttons["seg-Casual"].firstMatch.frame.minY, "and stands above the start panel")
+        XCTAssertLessThan(waiting.maxY, app.buttons["seg-Bot"].firstMatch.frame.minY, "and stands above the start panel")
         Thread.sleep(forTimeInterval: 0.6)
         shot("57-hub-after-match")
     }

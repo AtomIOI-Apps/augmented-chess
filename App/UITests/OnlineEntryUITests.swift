@@ -8,9 +8,7 @@ final class OnlineEntryUITests: XCTestCase {
         app = XCUIApplication()
         app.launchArguments = ["-demo", "-uiTestOnline"] + extra
         app.launch()
-        let friendDuel = app.buttons["seg-Friend Duel"]
-        XCTAssertTrue(friendDuel.waitForExistence(timeout: 30))
-        friendDuel.tap()
+        XCTAssertTrue(app.buttons["seg-Online"].waitForExistence(timeout: 30))
     }
 
     private func shot(_ name: String) {

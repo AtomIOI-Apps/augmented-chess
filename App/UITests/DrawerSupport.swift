@@ -49,19 +49,17 @@ final class DrawerUITests: XCTestCase {
         Thread.sleep(forTimeInterval: 1)
         shot(app, "130-start")
 
-        // The start panel stands in the bottom third (it is a little taller than that on a small phone),
-        // and nothing is left of the old bar or the gear.
-        let picker = app.buttons["seg-Casual"].firstMatch.frame
-        let middle = (picker.minY + play.frame.maxY) / 2 / app.frame.height
-        XCTAssertEqual(middle, 5.0 / 6, accuracy: 0.07, "the start panel is in the bottom third")
+        // The start panel rests at the bottom and leaves the gate free, and nothing is left of the old bar
+        // or the gear.
+        let picker = app.buttons["seg-Bot"].firstMatch.frame
+        XCTAssertGreaterThan(picker.minY, app.frame.height * 0.4, "the start panel leaves the gate free")
+        XCTAssertGreaterThan(play.frame.maxY, app.frame.height * 0.9, "and rests at the bottom")
         XCTAssertFalse(app.tabBars.firstMatch.exists, "no bottom bar")
         XCTAssertFalse(app.buttons["settingsButton"].exists, "no gear")
 
-        // Both buttons are where a right thumb is.
-        let menu = app.buttons["menuButton"].firstMatch, profile = app.buttons["profileButton"].firstMatch
-        XCTAssertGreaterThan(menu.frame.minX, app.frame.width * 0.75)
-        XCTAssertGreaterThan(profile.frame.minX, app.frame.width / 2)
-        XCTAssertLessThanOrEqual(profile.frame.maxX, menu.frame.minX, "the buttons do not overlap")
+        // The picture is the only button there, where a right thumb is.
+        XCTAssertGreaterThan(app.buttons["menuButton"].firstMatch.frame.minX, app.frame.width * 0.75)
+        XCTAssertFalse(app.buttons["profileButton"].exists)
 
         openDrawer(app)
         shot(app, "131-drawer")
@@ -90,8 +88,10 @@ final class DrawerUITests: XCTestCase {
         }
         goTo("play", app)
         XCTAssertTrue(play.waitForExistence(timeout: 5) && play.isHittable)
-        profile.tap()
+        openDrawer(app)
+        app.buttons["menuPlayer"].firstMatch.tap()
+        waitForDrawerToClose(app)
         XCTAssertTrue(app.buttons["menuButton"].firstMatch.waitForExistence(timeout: 5))
-        XCTAssertTrue(play.waitForNonExistence(timeout: 5) || !play.isHittable, "the picture opens the profile")
+        XCTAssertTrue(play.waitForNonExistence(timeout: 5) || !play.isHittable, "the player in the drawer opens the profile")
     }
 }

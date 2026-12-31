@@ -83,7 +83,7 @@ final class ProfileHistoryUITests: XCTestCase {
         XCTAssertEqual(app.textFields.count, 0, "the name is set in the profile only")
         shot("145-settings-end")
         goTo("play", app)
-        XCTAssertTrue(app.buttons["profileButton"].firstMatch.waitForExistence(timeout: 8))
+        XCTAssertTrue(app.buttons["menuButton"].firstMatch.waitForExistence(timeout: 8))
         Thread.sleep(forTimeInterval: 1)
         shot("146-start-photo")
     }

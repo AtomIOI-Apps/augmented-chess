@@ -291,7 +291,7 @@ final class FlowUITests: XCTestCase {
         let play = app.buttons["playButton"]
         XCTAssertTrue(play.waitForExistence(timeout: 15), "hub")
         XCTAssertFalse(app.buttons["seg-Ranked"].exists, "Ranked is switched off")
-        app.buttons["seg-Casual"].tap()
+        app.buttons["seg-Bot"].tap()
         Thread.sleep(forTimeInterval: 0.6)
         play.tap()
         XCTAssertTrue(waitForPlayable(timeout: 10), "casual match reaches draft/board")
@@ -597,7 +597,7 @@ final class BigMomentsUITests: XCTestCase {
 }
 
 extension XCTestCase {
-    /// Walks the Play hub's three modes and the setup sheet, with screenshots.
+    /// Walks the start card's opponents and its bot wheel, with screenshots.
     func hubModes(settle: (TimeInterval) -> Void) {
         let app = XCUIApplication()
         func shot(_ name: String) {
@@ -608,18 +608,12 @@ extension XCTestCase {
         }
         XCTAssertFalse(app.buttons["seg-Ranked"].exists, "Ranked is switched off")
 
-        app.buttons["seg-Casual"].tap()
+        app.buttons["seg-Bot"].tap()
         settle(0.8)
         XCTAssertTrue(app.buttons["playButton"].label.contains("Pip"), "A new player starts against the lowest bot")
         shot("11-hub-casual")
-        let card = app.buttons["modeCard"]
-        XCTAssertTrue(card.waitForExistence(timeout: 3), "Casual mode card")
-        card.tap()
-        XCTAssertTrue(app.buttons["sheetPlay"].waitForExistence(timeout: 5), "Setup sheet opens")
-        settle(1.0)
-        shot("13-setup-sheet")
         // The bot in the middle is the opponent, by tap or by swipe, and the first one gets there too.
-        let start = app.buttons["sheetPlay"].firstMatch
+        let start = app.buttons["playButton"].firstMatch
         let pip = app.buttons["bot-pip"].firstMatch, nell = app.buttons["bot-nell"].firstMatch
         XCTAssertEqual(pip.frame.midX, app.frame.midX, accuracy: 4, "Pip stands in the middle")
         nell.tap()
@@ -631,20 +625,16 @@ extension XCTestCase {
         XCTAssertTrue(start.label.contains("Pip"), "a tap picks Pip")
         let origin = app.coordinate(withNormalizedOffset: .zero)
         let right = origin.withOffset(CGVector(dx: app.frame.midX + 60, dy: pip.frame.midY))
-        let left = origin.withOffset(CGVector(dx: app.frame.midX - 70, dy: pip.frame.midY))
+        let left = origin.withOffset(CGVector(dx: app.frame.midX - 16, dy: pip.frame.midY))
         right.press(forDuration: 0.05, thenDragTo: left, withVelocity: .slow, thenHoldForDuration: 0.4)
         settle(1.0)
-        XCTAssertTrue(start.label.contains("Nell"), "a swipe by one card picks the next bot: \(start.label)")
+        XCTAssertTrue(start.label.contains("Nell"), "a swipe by one seat picks the next bot: \(start.label)")
         XCTAssertEqual(nell.frame.midX, app.frame.midX, accuracy: 4, "the wheel stops on a bot")
         shot("14-bot-wheel")
         left.press(forDuration: 0.05, thenDragTo: right, withVelocity: .slow, thenHoldForDuration: 0.4)
         settle(1.0)
         XCTAssertTrue(start.label.contains("Pip"), "and back: \(start.label)")
-        app.buttons["closeSheet"].tap()
-        settle(0.8)
-        XCTAssertTrue(app.buttons["playButton"].label.contains("Pip"), "The start screen has the bot that was picked last")
-
-        app.buttons["seg-Friend Duel"].tap()
+        app.buttons["seg-Same phone"].tap()
         settle(0.8)
         shot("12-hub-duel")
     }

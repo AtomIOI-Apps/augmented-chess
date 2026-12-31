@@ -4,17 +4,21 @@ import AppCore
 extension EnvironmentValues {
     /// Opens the drawer with every screen of the app.
     @Entry var openMenu: @MainActor () -> Void = {}
-    /// Goes to one of the main screens.
-    @Entry var openTab: @MainActor (AppTab) -> Void = { _ in }
 }
 
-/// At the top right of every main screen, where a right thumb reaches it. It opens the drawer.
+/// The player's picture at the top right of every main screen, where a right thumb reaches it. It opens
+/// the drawer.
 struct MenuButton: View {
     var size: CGFloat = 46
+    @Environment(AppStore.self) private var store
     @Environment(\.openMenu) private var openMenu
 
     var body: some View {
-        GlassIconButton(systemImage: "line.3.horizontal", size: size) { openMenu() }
+        Button { openMenu() } label: {
+            Avatar(profile: store.profile, size: size - 5, ring: 2.5)
+                .contentShape(Circle())
+        }
+        .buttonStyle(.pressable)
         .accessibilityLabel("Menu")
         .accessibilityIdentifier("menuButton")
     }

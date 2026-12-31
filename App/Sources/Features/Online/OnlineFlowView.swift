@@ -145,21 +145,13 @@ struct OnlineFlowView: View {
     @ViewBuilder
     private var createForm: some View {
         VStack(alignment: .leading, spacing: 16) {
-            VStack(alignment: .leading, spacing: 8) {
-                Text("Time control").font(Typo.section).foregroundStyle(Palette.sage900)
-                HStack(spacing: 8) {
-                    ForEach(OnlineSession.timeControls) { tc in
-                        Chip(title: tc.label, selected: tc == timeControl) {
-                            store.updatePrefs { $0.duel.onlineTimeControl = tc }
-                        }
-                    }
-                }
-            }
-            if AppFeatures.augmentDrafts {
-                VStack(alignment: .leading, spacing: 8) {
-                    Text("Game").font(Typo.section).foregroundStyle(Palette.sage900)
-                    GameKindPicker()
-                }
+            // Chosen on the start card.
+            VStack(alignment: .leading, spacing: 4) {
+                Text("Your game").font(Typo.section).foregroundStyle(Palette.sage900)
+                Text("\(store.profile.prefs.kind.title) · \(timeControl.longLabel)")
+                    .font(.system(size: 17))
+                    .foregroundStyle(Palette.ink)
+                    .accessibilityIdentifier("onlineGame")
             }
             nameField
         }

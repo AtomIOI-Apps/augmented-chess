@@ -106,7 +106,7 @@ final class FinishedMatchUITests: ReviewUITestCase {
     /// The system may throw the screens away while the app goes on running in the background.
     private func rebuilt(_ what: String) {
         launch(["-demo", "-uiTestSavedMatch", "-uiTestSavedMatchReset", "-uiTestRebuild", what])
-        tap("seg-Casual")
+        tap("seg-Bot")
         Thread.sleep(forTimeInterval: 2)
         tap("playButton")
         pickCard(0, app)

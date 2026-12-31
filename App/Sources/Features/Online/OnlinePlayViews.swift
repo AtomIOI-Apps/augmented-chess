@@ -1,52 +1,6 @@
 import SwiftUI
 import AppCore
 
-/// The Friend Duel card when online play is offered: the Same phone / Online switch.
-struct DuelHubCard: View {
-    let names: (white: String, black: String)
-    let summary: String
-    @Binding var place: DuelPlace
-    let onChange: () -> Void
-
-    var body: some View {
-        VStack(spacing: 10) {
-            if place == .samePhone {
-                Button(action: onChange) {
-                    DuelCardRow(names: names, summary: summary)
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.pressable)
-                .accessibilityIdentifier("modeCard")
-            } else {
-                HStack(spacing: 14) {
-                    DuelMedal()
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text("Friend Duel · Unrated").capsStyle()
-                        Text("Play a friend")
-                            .font(.system(size: 22, weight: .bold))
-                            .foregroundStyle(Palette.ink)
-                            .lineLimit(1)
-                            .minimumScaleFactor(0.7)
-                        Text("Send a code. Always timed.")
-                            .font(.footnote)
-                            .foregroundStyle(Palette.ink2)
-                            .lineLimit(2)
-                    }
-                    Spacer(minLength: 0)
-                }
-                .accessibilityElement(children: .combine)
-                .accessibilityIdentifier("onlineCard")
-            }
-            PillSegmented(options: DuelPlace.allCases, selection: $place) { $0.title }
-                .overlay(Capsule().strokeBorder(Palette.hairline, lineWidth: 1))
-        }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 12)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .cardSurface()
-    }
-}
-
 /// The local match that waits, or the note that it cannot go on.
 struct SavedMatchCard: View {
     let status: SavedMatchStore.Status

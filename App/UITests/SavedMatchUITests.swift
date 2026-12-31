@@ -58,14 +58,10 @@ final class SavedMatchUITests: XCTestCase {
 
     /// Casual as White with cards, up to the first draft.
     private func startMatch() {
-        tap("seg-Casual")
+        tap("seg-Bot")
         Thread.sleep(forTimeInterval: 2)   // the piece models load at launch
-        tap("modeCard")
-        XCTAssertTrue(app.buttons["sheetPlay"].waitForExistence(timeout: 5), "setup sheet")
-        let seat = app.buttons["seg-White"].firstMatch
-        for _ in 0..<3 where !seat.isHittable { app.swipeUp() }
-        seat.tap()
-        tap("sheetPlay")
+        turnOption("side", to: "White side", app)
+        tap("playButton")
         waitForDraft()
     }
 

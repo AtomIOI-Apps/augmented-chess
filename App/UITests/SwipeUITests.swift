@@ -1,6 +1,6 @@
 import XCTest
 
-/// Swipes to the left and right: the modes on the start screen, the tiers of the library and its open cards.
+/// Swipes to the left and right: the statues on the start screen, the tiers of the library and its open cards.
 final class SwipeUITests: XCTestCase {
     private var app: XCUIApplication!
 
@@ -38,38 +38,24 @@ final class SwipeUITests: XCTestCase {
                    thenHoldForDuration: slowly ? 0.3 : 0)
     }
 
-    func testSwipingTheModeCards() {
-        launch()
-        let casual = app.buttons["seg-Casual"].firstMatch, duel = app.buttons["seg-Friend Duel"].firstMatch
-        XCTAssertTrue(casual.waitForExistence(timeout: 15))
+    /// A finger that slides along the statues takes the choice with it.
+    func testSlidingAlongTheStatues() {
+        launch(["-uiTestOnline"])
+        func statue(_ name: String) -> XCUIElement { app.buttons["seg-\(name)"].firstMatch }
+        XCTAssertTrue(statue("Bot").waitForExistence(timeout: 15))
         Thread.sleep(forTimeInterval: 1)
-        casual.tap()
-        XCTAssertTrue(wait { casual.isSelected })
-        let card = app.buttons["modeCard"].firstMatch
-        XCTAssertTrue(card.waitForExistence(timeout: 5))
-        let y = card.frame.midY / app.frame.height, top = casual.frame.minY
-        shot("swipe-01-casual")
-
-        swipe(-0.6, y: y)
-        XCTAssertTrue(wait { duel.isSelected }, "a swipe to the left shows Friend Duel")
-        Thread.sleep(forTimeInterval: 0.8)
-        XCTAssertFalse(app.buttons["sheetPlay"].exists, "a swipe does not open the setup")
-        XCTAssertTrue(app.buttons["seg-Same phone"].exists || app.buttons["modeCard"].exists)
-        shot("swipe-02-duel")
-        if app.buttons["playButton"].exists {
-            XCTAssertEqual(casual.frame.minY, top, accuracy: 1, "the switch stays where it is")
+        statue("Bot").tap()
+        XCTAssertTrue(wait { statue("Bot").isSelected })
+        func slide(_ from: String, _ to: String) {
+            let middle = CGVector(dx: 0.5, dy: 0.5)
+            statue(from).coordinate(withNormalizedOffset: middle)
+                .press(forDuration: 0.05, thenDragTo: statue(to).coordinate(withNormalizedOffset: middle))
         }
-
-        swipe(0.6, y: y)
-        XCTAssertTrue(wait { casual.isSelected }, "a swipe to the right goes back")
-        swipe(0.6, y: y)
-        Thread.sleep(forTimeInterval: 0.8)
-        XCTAssertTrue(casual.isSelected, "there is nothing before Casual")
-
-        swipe(-0.15, y: y, slowly: true)
-        Thread.sleep(forTimeInterval: 0.8)
-        XCTAssertTrue(casual.isSelected, "a short pull falls back")
-        XCTAssertTrue(app.buttons["playButton"].label.contains("Play"))
+        slide("Bot", "Online")
+        XCTAssertTrue(wait { statue("Online").isSelected }, "a slide to the right takes the choice along")
+        slide("Online", "Same phone")
+        XCTAssertTrue(wait { statue("Same phone").isSelected }, "and back")
+        XCTAssertTrue(app.buttons["playButton"].label.contains("Start Duel"))
     }
 
     func testSwipingTheTiers() {

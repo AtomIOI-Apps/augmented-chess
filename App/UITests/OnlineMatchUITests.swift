@@ -10,7 +10,6 @@ final class OnlineMatchUITests: XCTestCase {
         app.launchArguments = ["-demo", "-uiTestOnline", "-uiTestOnlineMatch"]
             + friend.map { "-uiTestOnlineFriend-\($0)" } + extra
         app.launch()
-        tap(app.buttons["seg-Friend Duel"])
         tap(app.buttons["seg-Online"])
         tap(app.buttons["createGame"])
         tap(app.buttons["createOnline"])
