@@ -562,6 +562,7 @@ public final class MatchController {
 
     /// Runs the bot search. Pure and `Sendable`, so callers can run it off the main actor.
     public nonisolated static func searchBotAction(_ request: BotSearchRequest) -> Action? {
+        if let pick = request.scenario?.pick(in: request.state, for: request.color) { return pick }
         if let scenario = request.scenario,
            let reply = scenario.reply(in: request.engine.legalActions(
                request.state, for: request.color, includingOptionalMultiMoves: false)) {

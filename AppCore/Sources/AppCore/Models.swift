@@ -174,6 +174,8 @@ public struct MatchScenario: Hashable, Sendable {
     var lostByBlack: [PieceKind] = []
     /// The only cards the draft offers; nil for all.
     var pool: [AugmentID]?
+    /// The card the opponent takes when it is offered; nil to let it choose. Keeps the filmed card for one side.
+    var opponentPick: AugmentID?
 
     init(startFEN: String, replies: [String]) {
         self.startFEN = startFEN
@@ -205,6 +207,11 @@ public struct MatchScenario: Hashable, Sendable {
             state[player: .white].captured.append(Piece(kind, .black, id: 1100 + index))
         }
         mark(brokenShields) { $0.tags[GlassCannon.glassTag] = 1; $0.tags[GlassCannon.regrowTag] = 4 }
+    }
+
+    func pick(in state: MatchState, for color: PlayerColor) -> Action? {
+        guard let opponentPick, let draft = state.draft, !draft[color].locked else { return nil }
+        return draft[color].offers.firstIndex { $0.current == opponentPick }.map { .draftPick(slot: $0) }
     }
 
     func reply(in actions: [Action]) -> Action? {
@@ -420,12 +427,14 @@ public struct MatchSetup: Identifiable, Hashable, Sendable {
             // The draft offers the two cards that rebuild an army at the pick.
             setup.draftStyle = .prismaticChaos
             scenario.pool = [Recombobulator.id, GlassCannon.id]
+            scenario.opponentPick = Recombobulator.id
         case "glass":
             // The same pick; then h6xg5 runs into the armoured Bishop, whose glass grows back. The next draft offers the other card.
             setup.draftStyle = .prismaticChaos
             scenario = MatchScenario(startFEN: scenario.startFEN,
                                      replies: ["h7h6", "h6g5", "a7a6", "b7b6", "c7c6", "d7d6", "g7g6", "h6h5", "f7f6"])
             scenario.pool = [Recombobulator.id, GlassCannon.id]
+            scenario.opponentPick = Recombobulator.id
         // One match for each of six cards: picked in a real draft, then used by plain moves.
         case "pick-cavalry":
             // Ng5 leaves a Ghost on f3: the Rook cannot go to f2 and stops in front of it.
@@ -433,17 +442,20 @@ public struct MatchSetup: Identifiable, Hashable, Sendable {
             scenario = MatchScenario(startFEN: "3r1rk1/ppp1q1pp/2n1b3/4p3/8/2N2N2/PPP1Q1PP/2KR3R w - - 0 1",
                                      replies: ["f8f2", "f8f4"] + scenario.replies)
             scenario.pool = [PhantomCavalry.id, RicochetBishops.id]
+            scenario.opponentPick = RicochetBishops.id
         case "pick-heir":
             // Two Pawns, so both are Heirs: c4-c5-c6 promotes.
             setup.draftStyle = .goldRush
             scenario = MatchScenario(startFEN: "r1bqkb1r/p2ppppp/5n2/8/2P5/5N2/5P2/R1BQKB1R w KQkq - 0 1", replies: scenario.replies)
             scenario.pool = [HeirApparent.id, RicochetBishops.id]
+            scenario.opponentPick = RicochetBishops.id
         case "pick-toll":
             // Four captures in four turns: the Rook lost before comes back on a1.
             setup.draftStyle = .goldRush
             scenario = MatchScenario(startFEN: "r1bqkbnr/ppp2ppp/2n5/3pp3/4P3/5N2/PPPP1PPP/1NBQKB1R w Kkq - 0 1",
                                      replies: scenario.replies + ["h7h6", "h6h5"])
             scenario.pool = [NecromancersToll.id, RicochetBishops.id]
+            scenario.opponentPick = RicochetBishops.id
             scenario.lostByWhite = [.rook]
         case "pick-swap":
             // The Pawn on d3 and the Bishop on e3 change places.
@@ -451,16 +463,19 @@ public struct MatchSetup: Identifiable, Hashable, Sendable {
             scenario = MatchScenario(startFEN: "r2q1rk1/ppp2ppp/2np1n2/2b1p3/4P3/2NPBN2/PPP2PPP/R2QR1K1 w - - 0 1",
                                      replies: scenario.replies + ["h7h6", "h6h5"])
             scenario.pool = [VanguardSwap.id, RicochetBishops.id]
+            scenario.opponentPick = RicochetBishops.id
         case "pick-rebuild":
             setup.draftStyle = .prismaticChaos
             scenario = MatchScenario(startFEN: "r2q1rk1/ppp1bppp/2n1bn2/1B1p2B1/3P4/2N2N2/PP2QPPP/R4RK1 w - - 0 1", replies: scenario.replies)
             scenario.pool = [Recombobulator.id, AscendedMonarch.id]
+            scenario.opponentPick = AscendedMonarch.id
         case "pick-double":
             // The fifth turn is the double one: Ng5xe6.
             setup.draftStyle = .prismaticChaos
             scenario = MatchScenario(startFEN: "r2q1rk1/ppp2ppp/2npb3/2b1p3/2B1P3/3P1N2/PPP2PPP/R1BQ1RK1 w - - 0 1",
                                      replies: scenario.replies + ["a5a4", "b7b6", "b6b5"])
             scenario.pool = [DoubleTime.id, AscendedMonarch.id]
+            scenario.opponentPick = AscendedMonarch.id
         case "badges":
             // Next to each other on the tallest pieces and the Knight.
             scenario.cards = [ScenarioCard(id: HeirApparent.id), ScenarioCard(id: GlassCannon.id)]

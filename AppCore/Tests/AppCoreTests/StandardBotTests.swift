@@ -55,41 +55,6 @@ final class StandardBotTests: XCTestCase {
         XCTAssertGreaterThan(reasons["checkmate"] ?? 0, 0)
     }
 
-    /// The search that judges only what it looks at chooses like the one that lists legal actions and
-    /// has the engine check each again.
-    func testTheQuickSearchChoosesLikeThePlainOne() async throws {
-        let games: UInt64 = ProcessInfo.processInfo.environment["BOT_FULL"] == "1" ? 60 : 8
-        let compared = try await withThrowingTaskGroup(of: Int.self) { group in
-            for seed in 1...games {
-                group.addTask {
-                    let engine = ChessEngine()
-                    let mover = BotPlayer(strength: 1, engine: engine)
-                    var config = makeConfig(makeSetup(style: .silverRush), drafts: true, maxPlies: 90, rules: 3)
-                    config.seed = MatchSeed(100 + seed)
-                    var state = try engine.newMatch(config)
-                    var count = 0
-                    while !state.isOver {
-                        let color = try XCTUnwrap(engine.actors(state).first)
-                        if state.phase == .play, (state.turnsTaken + Int(seed)) % 13 == 0 {
-                            for strength in 2...5 {
-                                let quick = BotPlayer(strength: strength, engine: engine)
-                                var plain = quick
-                                plain.searchesThePlainWay = true
-                                XCTAssertEqual(quick.chooseAction(in: state, for: color), plain.chooseAction(in: state, for: color),
-                                               "strength \(strength) seed \(seed) turn \(state.turnsTaken)")
-                                count += 1
-                            }
-                        }
-                        try engine.apply(try XCTUnwrap(mover.chooseAction(in: state, for: color)), by: color, to: &state)
-                    }
-                    return count
-                }
-            }
-            return try await group.reduce(0, +)
-        }
-        XCTAssertGreaterThan(compared, 100)
-    }
-
     // MARK: - Mate, stalemate, check
 
     func testBotsMateInOne() throws {

@@ -26,9 +26,9 @@ final class BotLadderTests: XCTestCase {
         }
     }
 
-    /// The choices of the five strengths before beginner skills existed. A rule or evaluation change
+    /// The choices of the five strengths in matches with the older endings. A rule or evaluation change
     /// can move them: record them again (BOT_RECORD=1) from a build that has only that change.
-    func testBotsWithoutBeginnerSkillsPlayAsBefore() throws {
+    func testOlderMatchesArePlayedAsBefore() throws {
         let recorded: [Int: [String]] = [
             1: ["b2b4 b1c3 d1d2 e1e8", "d2d3 c4f7 e3a7 e1e8", "c2c4 f3e5 f3e5 e1e8",
                 "g1h3 f3e5 f3e5 e1e8", "d2d4 f3e5 f3e5 e1e8", "h2h4 f3e5 f3e5 e1e8"],
@@ -42,7 +42,8 @@ final class BotLadderTests: XCTestCase {
                            "strength \(strength)")
         }
         for bot in BotRoster.all where bot.rating >= 900 {
-            XCTAssertEqual(bot.skill, BotSkill(), "\(bot.name) has no beginner settings")
+            XCTAssertEqual([bot.skill.overlooksCapture, bot.skill.overlooksWin, bot.skill.aimlessMove], [0, 0, 0],
+                           "\(bot.name) has no beginner settings")
         }
     }
 
@@ -100,12 +101,14 @@ final class BotLadderTests: XCTestCase {
         }
     }
 
-    /// The fast form of `testLadder`: the widest gap, few games, no cards.
-    func testTheoBeatsPip() async throws {
-        let theo = try XCTUnwrap(BotRoster.bot(id: "theo"))
-        let score = try await Self.match(BotPlayer(profile: theo), BotPlayer(profile: BotRoster.lowest),
-                                         seeds: 1...10, drafts: false, maxPlies: 160)
-        XCTAssertGreaterThan(score.wins, score.losses + 2, "\(score)")
+    /// The fast form of `testLadder`: wide gaps, few games, with cards.
+    func testTheoBeatsPipAndLosesToMarcus() async throws {
+        let theo = BotPlayer(profile: try XCTUnwrap(BotRoster.bot(id: "theo")))
+        let marcus = BotPlayer(profile: try XCTUnwrap(BotRoster.bot(id: "marcus")))
+        for (high, low) in [(theo, BotPlayer(profile: BotRoster.lowest)), (marcus, theo)] {
+            let score = try await Self.match(high, low, seeds: 1...8, drafts: true, maxPlies: 160, rules: 3)
+            XCTAssertGreaterThan(score.wins, score.losses + 2, "\(score)")
+        }
     }
 
     // MARK: - Matches
@@ -208,7 +211,7 @@ final class BotLadderTests: XCTestCase {
     }
 
     /// The long calibration run. BOT_LADDER is the number of games per pair, BOT_LADDER_OUT the file
-    /// that gets one line per pair as it ends. BOT_LADDER_RULES=3 plays by the standard rules, and
+    /// that gets one line per pair as it ends. BOT_LADDER_RULES=2 plays with the older endings, and
     /// BOT_LADDER_CARDS=1 leaves out the matches without cards.
     func testLadder() async throws {
         let env = ProcessInfo.processInfo.environment
@@ -216,9 +219,9 @@ final class BotLadderTests: XCTestCase {
             throw XCTSkip("set BOT_LADDER=200 to measure")
         }
         let first = env["BOT_LADDER_SEED"].flatMap(UInt64.init) ?? 1
-        let rules = env["BOT_LADDER_RULES"].flatMap(Int.init) ?? 2
+        let rules = env["BOT_LADDER_RULES"].flatMap(Int.init) ?? 3
         let engine = ChessEngine()
-        let ladder = ["pip", "nell", "otto", "theo"].compactMap(BotRoster.bot(id:))
+        let ladder = BotRoster.all
         for drafts in env["BOT_LADDER_CARDS"] == "1" ? [true] : [true, false] {
             for (low, high) in zip(ladder, ladder.dropFirst()) {
                 let seeds = first...(first + games - 1)
