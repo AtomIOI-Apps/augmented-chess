@@ -199,6 +199,8 @@ final class GameReviewUITests: ReviewUITestCase {
         XCTAssertTrue(waitForLabel(rating, timeout: 40) { $0.hasPrefix("Blunder. Better was") }, "Nxc7+ gives the win away")
         let marked = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'reviewMove-' AND value == 'Blunder'"))
         XCTAssertTrue(waitUntil { marked.count > 0 }, "the list marks it")
+        // What is on the screen is plain words, not notation such as "Nxc7+".
+        XCTAssertFalse(app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'xc7'")).firstMatch.exists)
         waitFor3DSlide()
         shot("review-blunder-3d")
 

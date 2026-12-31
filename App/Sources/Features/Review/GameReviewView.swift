@@ -638,13 +638,9 @@ struct GameReviewView: View {
         let mark = analysis?.marks[review.index]
         return VStack(spacing: 0) {
             HStack(spacing: 8) {
-                if let mover = review.step.mover {
-                    Circle()
-                        .fill(mover == .white ? Color.white : Color(hex: 0x3A3633))
-                        .frame(width: 13, height: 13)
-                        .overlay(
-                            Circle().stroke(mover == .white ? Color(hex: 0x6B665A) : Color(hex: 0x3A3633), lineWidth: 1.5)
-                        )
+                if let mover = review.step.mover, let piece = review.step.text.steps.first?.piece {
+                    ChessPiece2DView(kind: piece, color: mover, pieceTheme: pieceTheme)
+                        .frame(width: isLow ? 22 : 26, height: isLow ? 22 : 26)
                         .accessibilityHidden(true)
                 }
                 Text(text)
@@ -653,8 +649,16 @@ struct GameReviewView: View {
                     .multilineTextAlignment(.center)
                     .lineLimit(2)
                     .minimumScaleFactor(0.8)
-                    .accessibilityLabel(text)
+                    .accessibilityLabel(review.step.kind == .draft ? text : spokenLine(review.step))
                     .accessibilityIdentifier("reviewStep")
+                ForEach(review.step.text.cards, id: \.self) { card in
+                    if let info = AugmentLibrary.info(card) {
+                        AugmentArt(info: info)
+                            .frame(width: 22, height: 22)
+                            .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+                            .accessibilityHidden(true)
+                    }
+                }
             }
             .frame(minHeight: isLow ? 22 : 30)
             ratingLine(review, mark: mark)
@@ -674,8 +678,7 @@ struct GameReviewView: View {
                         .fontWeight(.bold)
                         .foregroundStyle(mark.rating.ink)
                     if let better = mark.better {
-                        Text("Better: \(better.text)")
-                            .foregroundStyle(Color(hex: 0x5B564B))
+                        betterMove(better, mover: review.step.mover)
                     }
                 }
                 .accessibilityElement(children: .ignore)
@@ -697,8 +700,25 @@ struct GameReviewView: View {
         switch step.kind {
         case .start: "Start position"
         case .draft: "Draft"
-        case .move, .pair, .ability, .end: step.text.spoken
+        case .move, .pair, .ability, .end: step.text.plain
         }
+    }
+
+    /// For VoiceOver, which also names the cards.
+    private func spokenLine(_ step: ReviewGame.Step) -> String {
+        step.kind == .start ? "Start position" : step.text.spoken
+    }
+
+    /// In words where they fit, otherwise in pictures.
+    private func betterMove(_ better: MoveText, mover: PlayerColor?) -> some View {
+        ViewThatFits(in: .horizontal) {
+            Text("Better: \(better.plain)")
+            HStack(spacing: 4) {
+                Text("Better:")
+                MovePicture(text: better, mover: mover, theme: pieceTheme, size: 13, isLast: false)
+            }
+        }
+        .foregroundStyle(Color(hex: 0x5B564B))
     }
 
     private func moveStrip(_ review: GameReview, height: CGFloat) -> some View {
@@ -721,18 +741,13 @@ struct GameReviewView: View {
                         Button {
                             review.go(to: step.id)
                         } label: {
-                            HStack(spacing: 6) {
-                                Text(stripLabel(for: step))
-                                    .font(.system(size: 16, weight: step.kind == .end ? .semibold : .medium))
-                                    .lineLimit(1)
-
-                                ForEach(step.text.cards, id: \.self) { cardID in
-                                    if let info = AugmentLibrary.info(cardID) {
-                                        AugmentArt(info: info)
-                                            .frame(width: 22, height: 22)
-                                            .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
-                                            .accessibilityHidden(true)
-                                    }
+                            Group {
+                                if step.mover != nil {
+                                    MovePicture(text: step.text, mover: step.mover, theme: pieceTheme, size: 16, isLast: false)
+                                } else {
+                                    Text(stripLabel(for: step))
+                                        .font(.system(size: 16, weight: step.kind == .end ? .semibold : .medium))
+                                        .lineLimit(1)
                                 }
                             }
                             .foregroundStyle(stripForeground(kind: step.kind, selected: selected))
