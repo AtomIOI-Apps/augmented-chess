@@ -14,6 +14,9 @@ struct MatchActions: View {
         case cards(double: Bool, twinStep: Bool, swap: Bool, abilities: Int)
     }
 
+    /// Nothing is on offer, so the row is free for the moves.
+    var isIdle: Bool { offer == .none }
+
     private var abilities: [AbilityActivation] {
         guard AppFeatures.augmentDrafts, controller.setup.augmentsEnabled else { return [] }
         return controller.tapAbilities(for: controller.bottomColor)

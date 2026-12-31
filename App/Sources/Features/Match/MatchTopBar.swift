@@ -6,12 +6,14 @@ import ChessCore
 struct MatchTopBar: View {
     let controller: MatchController
     let session: OnlineSession?
+    /// Says the turns until the next draft here, where no row under the bar does.
+    let countsToDraft: Bool
 
     var body: some View {
         HStack(spacing: 6) {
             MatchBarPlayer(controller: controller, color: controller.topColor, trailing: false)
-            TurnStatusView(controller: controller, session: session)
-                .frame(maxWidth: 100)
+            TurnStatusView(controller: controller, session: session, countsToDraft: countsToDraft)
+                .frame(maxWidth: countsToDraft ? 108 : 100)
             MatchBarPlayer(controller: controller, color: controller.bottomColor, trailing: true)
         }
         .padding(.horizontal, 8)
@@ -93,6 +95,7 @@ private struct MatchAvatar: View {
 private struct TurnStatusView: View {
     let controller: MatchController
     let session: OnlineSession?
+    let countsToDraft: Bool
 
     /// A sent move shows only when the answer is slow.
     @State private var sending = false
@@ -126,7 +129,8 @@ private struct TurnStatusView: View {
         let first = Text(status.line1)
             .font(.system(size: 13.5, weight: .semibold))
             .foregroundStyle(status.isYourTurn ? Palette.sage700 : Palette.ink2)
-        let second = Text(status.line2)
+        let countdown = countsToDraft && !status.isFriendAway ? controller.turnsUntilDraft.map(AugmentCountdown.inBar) : nil
+        let second = Text([status.line2, countdown].compactMap { $0 }.joined(separator: " · "))
             .font(.system(size: 11).monospacedDigit())
             .foregroundStyle(Palette.ink2)
 

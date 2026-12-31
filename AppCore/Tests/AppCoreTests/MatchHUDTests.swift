@@ -82,6 +82,26 @@ final class MatchHUDTests: XCTestCase {
         }
     }
 
+    /// Bar, moves, the other player's cards, taken pieces: one under the other, clear of each other.
+    func testTheRowsUnderTheBar() throws {
+        for (index, phone) in phones.enumerated() {
+            let places = layout(index)
+            XCTAssertEqual(places.foeCards == nil, index == 0, "only the iPhone SE is short, \(phone.size)")
+            guard let foe = places.foeCards else {
+                XCTAssertGreaterThan(places.moves.minY, places.cards.maxY)
+                XCTAssertLessThan(places.moves.maxX, places.menuButton.minX)
+                XCTAssertEqual(places.foeCardsRow, 0)
+                continue
+            }
+            XCTAssertGreaterThan(places.moves.minY, places.bar.maxY)
+            XCTAssertGreaterThan(foe.minY, places.moves.maxY)
+            XCTAssertGreaterThan(places.topCaptures.minY, foe.maxY)
+            XCTAssertGreaterThan(try XCTUnwrap(places.flatFlower(own: false)).minY, foe.maxY)
+            // Without cards the counters take their row.
+            XCTAssertEqual(Double(places.topCaptures.minY) - places.foeCardsRow, Double(foe.minY), accuracy: 0.01)
+        }
+    }
+
     func testCardsShareTheRow() {
         let row = layout(2)
         XCTAssertEqual(row.card(0, of: 1), row.cards)
