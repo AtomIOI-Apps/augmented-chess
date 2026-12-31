@@ -74,10 +74,27 @@ struct BotWheel: View {
                 .accessibilityIdentifier("bot-\(bot.id)")
             }
         }
+        .background(alignment: .leading) { emptySeats(1).offset(x: -2 * (Self.seat + Self.gap)) }
+        .background(alignment: .trailing) { emptySeats(-1).offset(x: 2 * (Self.seat + Self.gap)) }
         // Room for the shadows.
-        .padding(.top, 2)
-        .padding(.bottom, 5)
+        .padding(.top, 3)
+        .padding(.bottom, 11)
         .scrollTargetLayout()
+    }
+
+    /// Before the first bot and after the last one, so that the wheel does not look cut in half there.
+    /// `side` is 1 on the left, where the seats grow to the right.
+    private func emptySeats(_ side: Int) -> some View {
+        HStack(spacing: Self.gap) {
+            ForEach(side > 0 ? [0.64, 0.82] : [0.82, 0.64], id: \.self) { scale in
+                Circle()
+                    .strokeBorder(Palette.goldRim.opacity(0.7), style: StrokeStyle(lineWidth: 1.5, dash: [4, 4]))
+                    .frame(width: Self.seat, height: Self.seat)
+                    .scaleEffect(scale)
+                    .opacity(scale - 0.1)
+            }
+        }
+        .accessibilityHidden(true)
     }
 
     /// How far a bot has turned away: 0 in the middle of the wheel, 1 at two seats from it.

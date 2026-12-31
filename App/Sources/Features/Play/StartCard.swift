@@ -59,9 +59,9 @@ struct StartCard: View {
 
     private var botStage: some View {
         let shown = BotRoster.bot(id: bot) ?? BotRoster.lowest
-        return VStack(spacing: 1) {
+        return VStack(spacing: -6) {
             BotWheel(bots: BotRoster.all, pick: $bot)
-                .frame(height: 68)
+                .frame(height: 75)
             HStack(alignment: .center, spacing: 7) {
                 Text(shown.name)
                     .font(.system(size: 17, weight: .bold))
@@ -95,7 +95,7 @@ struct StartCard: View {
             Button(action: onJoin) {
                 VStack(spacing: 4) {
                     Image(systemName: "ticket").font(.system(size: 20, weight: .semibold))
-                    Text("Join with a code").font(.system(size: 13, weight: .semibold))
+                    Text("Join with\na code").font(.system(size: 13, weight: .semibold))
                         .multilineTextAlignment(.center)
                 }
                 .foregroundStyle(Palette.goldInk)
@@ -199,9 +199,8 @@ private struct DuelPlates: View {
         let ink: Color = white ? Palette.ink : Color(hex: 0xF3EEE2)
         let shape = RoundedRectangle(cornerRadius: 17, style: .continuous)
         return HStack(spacing: 7) {
-            Text(white ? "\u{2654}\u{FE0E}" : "\u{265A}\u{FE0E}")
-                .font(.system(size: 23))
-                .accessibilityHidden(true)
+            KingFigure(white: white)
+                .frame(width: 20, height: 26)
             TextField("", text: Binding(get: { duel[keyPath: key] },
                                         set: { name in store.updatePrefs { $0.duel[keyPath: key] = name } }),
                       prompt: Text(placeholder).foregroundStyle(ink.opacity(0.72)))

@@ -108,8 +108,8 @@ private struct RivalSquare: View {
         }
         .shadow(color: Palette.shadow.opacity(chosen ? 0.35 : 0), radius: 4, y: 3)
         .scaleEffect(chosen ? 1 : 0.68, anchor: .bottom)
-        .saturation(chosen ? 1 : 0.6)
-        .opacity(chosen ? 1 : 0.78)
+        .saturation(chosen ? 1 : 0.8)
+        .opacity(chosen ? 1 : 0.92)
         .keyframeAnimator(initialValue: Hop(), trigger: hops) { figure, hop in
             figure
                 .scaleEffect(x: 2 - hop.stretch, y: hop.stretch, anchor: .bottom)
@@ -146,7 +146,7 @@ private struct RivalSquare: View {
     }
 
     private static let sage = LinearGradient(colors: [Color(hex: 0x9DB793), Color(hex: 0x7E9C78)], startPoint: .top, endPoint: .bottom)
-    private static let cream = LinearGradient(colors: [Color(hex: 0xEDE4CF), Color(hex: 0xDCD0B4)], startPoint: .top, endPoint: .bottom)
+    private static let cream = LinearGradient(colors: [Color(hex: 0xE9DBB8), Color(hex: 0xCFBC8C)], startPoint: .top, endPoint: .bottom)
     private static let gold = LinearGradient(colors: [Color(hex: 0xF6D88E), Color(hex: 0xC99B45)], startPoint: .top, endPoint: .bottom)
 }
 

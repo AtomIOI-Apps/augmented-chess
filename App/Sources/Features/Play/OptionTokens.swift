@@ -40,7 +40,7 @@ struct OptionToken<Choice: Hashable, Face: View>: View {
         }
         .frame(maxWidth: .infinity)
         .contentShape(Rectangle())
-        .onTapGesture { turn(1) }
+        // A flick that ends on the object is not a tap as well.
         .simultaneousGesture(DragGesture(minimumDistance: 10)
             .onChanged { value in
                 guard abs(value.translation.width) > abs(value.translation.height) else { return }
@@ -49,7 +49,8 @@ struct OptionToken<Choice: Hashable, Face: View>: View {
                 turn(now - steps)
                 steps = now
             }
-            .onEnded { _ in steps = 0 })
+            .onEnded { _ in steps = 0 }
+            .exclusively(before: TapGesture().onEnded { turn(1) }))
         .allowsHitTesting(isEnabled)
         .sensoryFeedback(.impact(flexibility: .rigid, intensity: 0.75), trigger: pick) { _, _ in hapticsOn }
         .accessibilityElement(children: .ignore)
@@ -212,31 +213,60 @@ struct ClockFace: View {
     }
 }
 
-/// A coin with the King of the player's side, or with both.
+/// A coin with the King the player gets, or half of each.
 struct SideFace: View {
     let side: SidePreference
 
-    private static let ivory = Color(hex: 0xFFFDF5), ebony = Color(hex: 0x3A3833)
-
     var body: some View {
         Flipping(value: side) { side in
-            let left: Color = side == .black ? Self.ebony : Self.ivory
-            let right: Color = side == .white ? Self.ivory : Self.ebony
-            ZStack {
-                Circle().fill(Self.halves(left, right))
-                Text("\u{265A}\u{FE0E}")
-                    .font(.system(size: 28))
-                    .foregroundStyle(Self.halves(right == left ? Self.other(left) : right, right == left ? Self.other(left) : left))
+            HStack(spacing: 0) {
+                half(white: side != .black, edge: .leading)
+                half(white: side == .white, edge: .trailing)
             }
             .modifier(CoinRim())
         }
     }
 
-    private static func other(_ color: Color) -> Color { color == ivory ? ebony : ivory }
+    private func half(white: Bool, edge: Alignment) -> some View {
+        ZStack {
+            white ? Palette.sage500 : Palette.goldTint
+            KingFigure(white: white)
+                .frame(width: 26, height: 32)
+        }
+        .frame(width: 46, height: 46)
+        .frame(width: 23, height: 46, alignment: edge)
+        .clipped()
+    }
+}
 
-    private static func halves(_ left: Color, _ right: Color) -> LinearGradient {
-        LinearGradient(stops: [.init(color: left, location: 0.5), .init(color: right, location: 0.5)],
-                       startPoint: .leading, endPoint: .trailing)
+/// A flat King in the colour of a side.
+struct KingFigure: View {
+    let white: Bool
+
+    var body: some View {
+        KingShape()
+            .fill(white ? Color(hex: 0xFFFDF5) : Color(hex: 0x3A3833))
+            .overlay(KingShape().stroke(white ? Palette.sage900 : Palette.goldRim,
+                                        style: StrokeStyle(lineWidth: 1.1, lineJoin: .round)))
+            .accessibilityHidden(true)
+    }
+}
+
+private struct KingShape: Shape {
+    func path(in r: CGRect) -> Path {
+        // The right half from the top of the cross to the foot, in parts of the frame; the left one mirrors it.
+        let half: [(CGFloat, CGFloat)] = [
+            (0.05, 0.00), (0.05, 0.07), (0.14, 0.07), (0.14, 0.15), (0.05, 0.15), (0.05, 0.22),
+            (0.30, 0.27), (0.22, 0.47), (0.29, 0.47), (0.29, 0.54), (0.17, 0.54),
+            (0.24, 0.80), (0.36, 0.86), (0.40, 1.00),
+        ]
+        func point(_ p: (CGFloat, CGFloat), _ side: CGFloat) -> CGPoint {
+            CGPoint(x: r.midX + side * p.0 * r.width, y: r.minY + p.1 * r.height)
+        }
+        return Path { path in
+            path.addLines(half.map { point($0, 1) } + half.reversed().map { point($0, -1) })
+            path.closeSubpath()
+        }
     }
 }
 

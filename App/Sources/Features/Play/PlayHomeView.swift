@@ -32,6 +32,8 @@ struct PlayHomeView: View {
     @State private var asksToReplace = false
     /// The launch has looked for a match that was on the screen.
     @State private var launched = false
+    /// The height of the whole start card.
+    @State private var dockHeight: CGFloat = .infinity
 
     private var rival: Rival {
         let prefs = store.profile.prefs
@@ -185,12 +187,16 @@ struct PlayHomeView: View {
 
     /// The start card, on top of the Play button. It scrolls only when it does not fit.
     private func dock(_ profile: PlayerProfile) -> some View {
-        ViewThatFits(in: .vertical) {
+        // One view in both cases: a second copy for the scrolling would take the keyboard from a name.
+        ScrollView {
             dockContent(profile)
-            ScrollView { dockContent(profile) }
-                .scrollIndicators(.hidden)
-                .scrollDismissesKeyboard(.interactively)
+                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { dockHeight = $0 }
         }
+        .scrollIndicators(.hidden)
+        .scrollBounceBehavior(.basedOnSize)
+        .scrollClipDisabled()
+        .scrollDismissesKeyboard(.interactively)
+        .frame(maxHeight: dockHeight)
     }
 
     private func dockContent(_ profile: PlayerProfile) -> some View {
