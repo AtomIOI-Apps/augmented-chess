@@ -49,19 +49,20 @@ public struct BotProfile: Identifiable, Hashable, Sendable {
 }
 
 public enum BotRoster {
-    /// From Otto up, the ratings are measured in classic chess: against Stockfish 16 with its strength
-    /// limited (it starts at 1320), and below that against the next bot. Pip and Nell are easier than theirs.
-    /// Measure again (BotLadderTests) after a change to the search or to these numbers.
+    /// From Theo up the ratings are measured in classic chess: against Stockfish 16 with its strength
+    /// limited to the same number, and Theo and Isla also against their neighbours (its lowest is 1320).
+    /// The three beginners are easier than their ratings. Measure again after a change to the search or
+    /// to these numbers.
     public static let all: [BotProfile] = [
         BotProfile(id: "pip", name: "Pip", rating: 300, level: 1, strength: 1,
                    persona: "First lessons · moves before looking", portrait: nil, hue: 0.16,
                    skill: BotSkill(noise: 560, overlooksCapture: 88, overlooksWin: 65, aimlessMove: 15)),
         BotProfile(id: "nell", name: "Nell", rating: 450, level: 2, strength: 1,
                    persona: "Daydreamer · forgets what is attacked", portrait: nil, hue: 0.78,
-                   skill: BotSkill(noise: 500, overlooksCapture: 45, overlooksWin: 45, aimlessMove: 8, depth: 1)),
+                   skill: BotSkill(noise: 450, overlooksCapture: 45, overlooksWin: 45, aimlessMove: 8, depth: 1)),
         BotProfile(id: "otto", name: "Otto", rating: 600, level: 3, strength: 1,
                    persona: "Cheerful · grabs whatever he spots", portrait: nil, hue: 0.53,
-                   skill: BotSkill(noise: 320, overlooksCapture: 18, overlooksWin: 18, aimlessMove: 3, depth: 1)),
+                   skill: BotSkill(noise: 200, overlooksCapture: 14, overlooksWin: 14, aimlessMove: 2, depth: 1)),
         BotProfile(id: "theo", name: "Theo", rating: 900, level: 4, strength: 1,
                    persona: "Eager apprentice · still learning", portrait: nil, hue: 0.33,
                    skill: BotSkill(noise: 230, depth: 2)),
