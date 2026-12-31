@@ -12,14 +12,16 @@ public struct CaptureCount: Equatable, Sendable {
 
     /// Most valuable first.
     public let groups: [Group]
+    /// Points ahead of the other player; negative when behind.
+    public let balance: Int
     /// Points ahead of the other player; 0 when level or behind.
-    public let lead: Int
+    public var lead: Int { max(0, balance) }
 
-    public var isEmpty: Bool { groups.isEmpty && lead == 0 }
+    public var isEmpty: Bool { groups.isEmpty && balance == 0 }
 
     public init(captured: [PieceKind], lead: Int) {
         groups = Self.grouped(captured)
-        self.lead = max(0, lead)
+        balance = lead
     }
 
     public static func grouped(_ kinds: [PieceKind]) -> [Group] {
@@ -29,11 +31,16 @@ public struct CaptureCount: Equatable, Sendable {
         }
     }
 
+    /// "+3" or "\u{2212}3"; nil when level.
+    public var signed: String? {
+        balance == 0 ? nil : balance > 0 ? "+\(balance)" : "\u{2212}\(-balance)"
+    }
+
     /// "Mira took 1 rook, 2 pawns. 7 points ahead"
     public func spoken(_ name: String) -> String {
         let taken = groups.map { "\($0.count) \(Self.word($0.kind))\($0.count == 1 ? "" : "s")" }
         return [taken.isEmpty ? "\(name) took nothing" : "\(name) took " + taken.joined(separator: ", "),
-                lead > 0 ? "\(lead) \(lead == 1 ? "point" : "points") ahead" : nil]
+                balance == 0 ? nil : "\(abs(balance)) \(abs(balance) == 1 ? "point" : "points") \(balance > 0 ? "ahead" : "behind")"]
             .compactMap { $0 }.joined(separator: ". ")
     }
 

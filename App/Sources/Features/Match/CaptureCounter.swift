@@ -2,12 +2,14 @@ import SwiftUI
 import AppCore
 import ChessCore
 
-/// What a player has taken, by kind and number, and how many points that player is ahead.
+/// How many points a player is ahead or behind. Over the flat board also what that player has taken, by
+/// kind and number; beside the 3D board the pieces themselves stand on the table.
 /// Nothing is there until there is something to count.
 struct CaptureCounter: View {
     let controller: MatchController
     let color: PlayerColor
     let pieceTheme: PieceTheme
+    let showsPieces: Bool
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -19,7 +21,7 @@ struct CaptureCounter: View {
 
         ZStack(alignment: isTop ? .leading : .trailing) {
             Color.clear
-            if !count.isEmpty {
+            if showsPieces ? !count.isEmpty : count.balance != 0 {
                 ViewThatFits(in: .horizontal) {
                     row(count, icon: 19)
                     row(count, icon: 16)
@@ -42,7 +44,7 @@ struct CaptureCounter: View {
     private func row(_ count: CaptureCount, icon: CGFloat) -> some View {
         let small = icon < 16
         return HStack(spacing: small ? 0 : 1) {
-            ForEach(count.groups) { group in
+            ForEach(showsPieces ? count.groups : []) { group in
                 HStack(spacing: small ? -1 : 0) {
                     ChessPiece2DView(kind: group.kind, color: color.opponent, pieceTheme: pieceTheme)
                         .frame(width: icon, height: icon)
@@ -53,11 +55,11 @@ struct CaptureCounter: View {
                     }
                 }
             }
-            if count.lead > 0 {
-                Text("+\(count.lead)")
+            if let signed = count.signed {
+                Text(signed)
                     .font(.system(size: small ? 11.5 : 13, weight: .bold).monospacedDigit())
-                    .foregroundStyle(Palette.sage700)
-                    .padding(.leading, count.groups.isEmpty ? 0 : small ? 2 : 4)
+                    .foregroundStyle(count.balance > 0 ? Palette.sage700 : Palette.ink2)
+                    .padding(.leading, count.groups.isEmpty || !showsPieces ? 0 : small ? 2 : 4)
             }
         }
         .lineLimit(1)

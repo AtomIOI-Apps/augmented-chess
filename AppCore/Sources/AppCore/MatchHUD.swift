@@ -25,6 +25,9 @@ public struct MatchLayout: Equatable, Sendable {
     public let actions: CGRect
     /// The player's own cards, between the board and the actions.
     public let cards: CGRect
+    /// The round button that brings the 3D camera back to the seat: over the cards' right end, or on a short phone, where
+    /// the board reaches down to the cards, under the middle of the bar.
+    public let homeButton: CGRect
     /// The flat board. The 3D board fills the screen and stands around the same middle.
     public let flatBoard: CGRect
     /// Lower edge of the online banner.
@@ -51,6 +54,10 @@ public struct MatchLayout: Equatable, Sendable {
         cards = CGRect(x: 12, y: cardsTop, width: side, height: 84)
         // Over the cards where a notice has room there, else on them for the short time it is up.
         let overCards = cardsTop - 6, boardEnd = middle + side / 2
+        let home = 46.0
+        homeButton = cardsTop - 8 - home > boardEnd
+            ? CGRect(x: width - 16 - home, y: cardsTop - 8 - home, width: home, height: home)
+            : CGRect(x: (width - home) / 2, y: Double(bar.maxY) + 4, width: home, height: home)
         bannerBottom = overCards - 60 > boardEnd ? overCards : bottom - button - 6
         toastBottom = overCards - 34 > boardEnd ? overCards : bottom - button - 18
     }
@@ -68,7 +75,7 @@ extension MatchLayout {
 
 extension MatchLayout {
     /// Middle of the word over a King in check, clear of the bar and the screen's edges.
-    public func checkLabel(over king: Square, viewer: PlayerColor, flat: Bool) -> CGPoint {
+    public func checkLabel(over king: Square, viewer: PlayerColor, flat: Bool, look: BoardLook = .rest) -> CGPoint {
         let flipped = viewer == .black
         var x: Double, y: Double
         if flat {
@@ -78,7 +85,7 @@ extension MatchLayout {
             y = Double(flatBoard.minY) + 7 + Double(row) * side - 18
         } else {
             let at = GardenSeat.squareCentre(file: king.file, rank: king.rank, flipped: flipped)
-            let head = GardenSeat.screenPoint(boardX: at.x, boardZ: at.z, height: 0.2, size: size) ?? (0.5, 0.3)
+            let head = GardenSeat.screenPoint(boardX: at.x, boardZ: at.z, height: 0.2, size: size, look: look) ?? (0.5, 0.3)
             x = head.x * Double(size.width)
             y = head.y * Double(size.height) - 48
         }
@@ -96,6 +103,12 @@ extension MatchLayout {
         let number = Double(SixfoldEffects.middle) + 0.035
         guard let at = GardenSeat.screenPoint(boardX: 0, boardZ: number, size: size) else { return false }
         return at.y * Double(size.height) > Double(cards.minY)
+    }
+
+    /// The player's cards lie on the pieces that player has taken (iPhone SE); the counter names them there.
+    public var coversFrontRow: Bool {
+        guard let at = GardenSeat.screenPoint(boardX: 0, boardZ: CapturedRow.distance, size: size) else { return false }
+        return at.y * Double(size.height) > Double(cards.minY) - 8
     }
 
     /// The Sixfold flower beside the flat board, or nil where it would be too small to read.

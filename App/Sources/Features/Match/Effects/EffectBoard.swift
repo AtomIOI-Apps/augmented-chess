@@ -37,6 +37,8 @@ struct EffectBoardAccess {
     /// Lifts or lowers a tile and its shadow.
     let raise: @MainActor (Square, Float) -> Void
     let camera: @MainActor () -> Transform
+    /// The painted parts of the garden around the board; lit ones are shaded with the board.
+    let shadeGarden: @MainActor (Float) -> Void
     let material: @MainActor (PlayerColor) -> PhysicallyBasedMaterial
     let paint: @MainActor (Entity, PhysicallyBasedMaterial) -> Void
     /// The kind that stands on the board, which can be a promotion behind the projection.
@@ -188,7 +190,13 @@ final class EffectBoard: EffectHost {
 
     func effectCamera() -> (eye: SIMD3<Float>, pitch: Float) {
         let camera = access.camera()
-        return (camera.translation, camera.rotation.angle)
+        let ahead = camera.rotation.act([0, 0, -1])
+        return (camera.translation, asin(max(-1, min(1, -ahead.y))))
+    }
+
+    func effectTurn() -> Float {
+        let across = access.camera().rotation.act([1, 0, 0])
+        return atan2(-across.z, across.x)
     }
 
     func effectMarkers() -> [SIMD2<Float>] {
@@ -315,6 +323,7 @@ final class EffectBoard: EffectHost {
         // The effect layer shades its own meshes as it draws them.
         shade.apply(dusk, below: access.boardRoot.parent ?? access.boardRoot, except: layer.root)
         layer.shade = EffectDuskShade.factor(dusk)
+        access.shadeGarden(dusk)
     }
 
     /// Lamps, camera, veil and materials as with no effect, at once: no frame may follow.

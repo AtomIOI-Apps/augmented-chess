@@ -99,7 +99,7 @@ final class CardBoardUITests: XCTestCase {
             let board = flat ? "2d" : "3d"
             if flat { open("captured", "-uiTestFlat") } else { open("captured") }
             waitFor("capturesBottom", "label == '\(taken), 7 pawns. 3 points ahead'")
-            waitFor("capturesTop", "label == 'Elena took 1 queen, 2 rooks, 2 bishops, 1 knight, 7 pawns'")
+            waitFor("capturesTop", "label == 'Elena took 1 queen, 2 rooks, 2 bishops, 1 knight, 7 pawns. 3 points behind'")
             let top = element("capturesTop").frame, bottom = element("capturesBottom").frame
             XCTAssertTrue(app.frame.contains(top) && app.frame.contains(bottom), "\(top) \(bottom)")
             XCTAssertLessThan(top.maxX, bottom.minX)
@@ -116,7 +116,8 @@ final class CardBoardUITests: XCTestCase {
     /// Nothing is there before the first capture; then only the player who took something has a counter.
     func testTheFirstCapture() {
         open("toll")
-        XCTAssertFalse(element("capturesBottom").exists, "White has taken nothing")
+        // White starts a Rook down and has taken nothing.
+        waitFor("capturesBottom", "label == 'Player took nothing. 5 points behind'", timeout: 5)
         shot("captures-first-before")
         tap("e4", "d5")
         waitFor("capturesBottom", "label BEGINSWITH 'Player took 1 pawn'", timeout: 5)
