@@ -146,104 +146,11 @@ struct GameReviewView: View {
 
     private func reviewBody(_ review: GameReview) -> some View {
         let snapshot = makeSnapshot(for: review)
-        let isTopDown = boardView == .topDown
         let style = BoardThemeStyle.forTheme(boardTheme)
 
         return GeometryReader { geo in
-            let width = geo.size.width
-            let height = geo.size.height
-            let isNarrow = width < 350
-            let panelBottomPadding: CGFloat = geo.safeAreaInsets.bottom > 0 ? 0 : 8
-            // On a low screen (iPhone SE) the panel gives way, or the flat board would get small.
-            let isLow = height < 700
-            // Header, both players, the bar, the gap and the panel.
-            let aroundBoard: CGFloat = isLow ? 52 + 96 + 22 + 4 + 45 + 46 + 58 : 52 + 96 + 28 + 6 + 55 + 52 + 72
-            let boardSide = max(180, min(width - 14, height - aroundBoard - panelBottomPadding))
-
-            ZStack {
-                if stage == nil || isTopDown {
-                    reviewBackdrop(style: style, isTopDown: isTopDown)
-                }
-
-                if !isTopDown, stage == nil {
-                    if AppFeatures.showsBoardEffects {
-                        EffectDuskVeil(state: effectVeil)
-                    }
-                    ZStack {
-                        ChessBoard3DView(
-                            snapshot: snapshot,
-                            onTap: { _ in },
-                            onReady: { boardReady = true },
-                            revealed: true,
-                            dealsIn: false,
-                            onLanded: { batch, step in land(batch, step: step) },
-                            veil: effectVeil,
-                            framing: .fitted,
-                            look: look
-                        )
-                        .ignoresSafeArea()
-                    }
-                    .accessibilityElement(children: .contain)
-                    .accessibilityIdentifier("reviewBoard")
-                }
-
-                VStack(spacing: 0) {
-                    headerBar(
-                        title: headerTitle(review.game),
-                        showModeToggle: true,
-                        onBack: {
-                            review.stop()
-                            isClosed = true
-                            onClose()
-                        },
-                        onFlip: { review.flip() }
-                    )
-
-                    playerRow(review, color: review.bottom.opponent, isNarrow: isNarrow)
-                        .padding(.horizontal, 8)
-
-                    EvaluationBar(score: analysis?.score(at: review.index), bottom: review.bottom, height: isLow ? 18 : 22)
-                        .padding(.horizontal, 12)
-                        .padding(.top, isLow ? 4 : 6)
-
-                    ZStack {
-                        if isTopDown {
-                            ZStack {
-                                ChessBoard2DView(
-                                    snapshot: snapshot,
-                                    onTap: { _ in },
-                                    onReady: { boardReady = true },
-                                    revealed: true,
-                                    dealsIn: false,
-                                    onLanded: { batch, step in land(batch, step: step) }
-                                )
-                                .frame(maxWidth: boardSide, maxHeight: boardSide)
-                                .padding(.horizontal, 12)
-                            }
-                            .accessibilityElement(children: .contain)
-                            .accessibilityIdentifier("reviewBoard")
-                        } else {
-                            Color.clear
-                        }
-
-                        if review.step.kind == .draft {
-                            draftOverlay(review, availableWidth: width, isNarrow: isNarrow)
-                        }
-                    }
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .overlay(alignment: .bottomTrailing) {
-                        LookHomeButton(look: look, hidden: review.step.kind == .draft)
-                            .padding(.trailing, 14)
-                            .padding(.bottom, 6)
-                    }
-
-                    playerRow(review, color: review.bottom, isNarrow: isNarrow)
-                        .padding(.horizontal, 8)
-
-                    bottomPanel(review, isNarrow: isNarrow, isLow: isLow, bottomPadding: panelBottomPadding)
-                        .padding(.top, isLow ? 4 : 6)
-                }
-            }
+            reviewScreen(review, snapshot: snapshot, style: style,
+                         metrics: ReviewMetrics(size: geo.size, bottomInset: geo.safeAreaInsets.bottom))
         }
         .onChange(of: snapshot, initial: true) { _, now in
             stage?.board = now.boardView == .topDown ? .hidden : .shows(now)
@@ -257,6 +164,99 @@ struct GameReviewView: View {
         .onChange(of: review.index) { _, _ in
             let spoken = review.step.kind == .start ? "Start position" : review.step.text.spoken
             AccessibilityNotification.Announcement(spoken).post()
+        }
+    }
+
+    private func reviewScreen(
+        _ review: GameReview, snapshot: BoardSnapshot, style: BoardThemeStyle, metrics: ReviewMetrics
+    ) -> some View {
+        let isTopDown = snapshot.boardView == .topDown
+        let isNarrow = metrics.isNarrow, isLow = metrics.isLow
+        let boardSide = metrics.boardSide
+
+        return ZStack {
+            if stage == nil || isTopDown {
+                reviewBackdrop(style: style, isTopDown: isTopDown)
+            }
+
+            if !isTopDown, stage == nil {
+                if AppFeatures.showsBoardEffects {
+                    EffectDuskVeil(state: effectVeil)
+                }
+                ZStack {
+                    ChessBoard3DView(
+                        snapshot: snapshot,
+                        onTap: { _ in },
+                        onReady: { boardReady = true },
+                        revealed: true,
+                        dealsIn: false,
+                        onLanded: { batch, step in land(batch, step: step) },
+                        veil: effectVeil,
+                        framing: .fitted,
+                        look: look
+                    )
+                    .ignoresSafeArea()
+                }
+                .accessibilityElement(children: .contain)
+                .accessibilityIdentifier("reviewBoard")
+            }
+
+            VStack(spacing: 0) {
+                headerBar(
+                    title: headerTitle(review.game),
+                    showModeToggle: true,
+                    onBack: {
+                        review.stop()
+                        isClosed = true
+                        onClose()
+                    },
+                    onFlip: { review.flip() }
+                )
+
+                playerRow(review, color: review.bottom.opponent, isNarrow: isNarrow)
+                    .padding(.horizontal, 8)
+
+                EvaluationBar(score: analysis?.score(at: review.index), bottom: review.bottom, height: isLow ? 18 : 22)
+                    .padding(.horizontal, 12)
+                    .padding(.top, isLow ? 4 : 6)
+
+                ZStack {
+                    if isTopDown {
+                        ZStack {
+                            ChessBoard2DView(
+                                snapshot: snapshot,
+                                onTap: { _ in },
+                                onReady: { boardReady = true },
+                                revealed: true,
+                                dealsIn: false,
+                                onLanded: { batch, step in land(batch, step: step) }
+                            )
+                            .frame(maxWidth: boardSide, maxHeight: boardSide)
+                            .padding(.horizontal, 12)
+                        }
+                        .accessibilityElement(children: .contain)
+                        .accessibilityIdentifier("reviewBoard")
+                    } else {
+                        Color.clear
+                    }
+
+                    if review.step.kind == .draft {
+                        draftOverlay(review, availableWidth: metrics.width, isNarrow: isNarrow)
+                    }
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .overlay(alignment: .bottomTrailing) {
+                    LookHomeButton(look: look, hidden: review.step.kind == .draft)
+                        .padding(.trailing, 14)
+                        .padding(.bottom, 6)
+                }
+
+                playerRow(review, color: review.bottom, isNarrow: isNarrow)
+                    .padding(.horizontal, 8)
+
+                bottomPanel(review, isNarrow: isNarrow, isLow: isLow, bottomPadding: metrics.panelBottomPadding)
+                    .padding(.top, isLow ? 4 : 6)
+            }
         }
     }
 
@@ -934,6 +934,34 @@ struct GameReviewView: View {
         case .gold: Color(hex: 0xC59B38)
         case .prismatic: Color(hex: 0xB3A9C9)
         }
+    }
+}
+
+/// The sizes of the review for one screen. Plain sums with written types: inside a view they are too
+/// much for the compiler.
+private struct ReviewMetrics {
+    let width: CGFloat
+    let isNarrow: Bool
+    /// On a low screen (iPhone SE) the panel gives way, or the flat board would get small.
+    let isLow: Bool
+    let panelBottomPadding: CGFloat
+    /// The flat board.
+    let boardSide: CGFloat
+
+    init(size: CGSize, bottomInset: CGFloat) {
+        width = size.width
+        isNarrow = size.width < 350
+        isLow = size.height < 700
+        panelBottomPadding = bottomInset > 0 ? 0 : 8
+        let bar: CGFloat = isLow ? 22 : 28
+        let gap: CGFloat = isLow ? 4 : 6
+        let stepLine: CGFloat = isLow ? 47 : 55
+        let moves: CGFloat = isLow ? 46 : 52
+        let keys: CGFloat = isLow ? 58 : 72
+        let headerAndPlayers: CGFloat = 148
+        let panel: CGFloat = gap + stepLine + moves + keys + panelBottomPadding
+        let free: CGFloat = size.height - headerAndPlayers - bar - panel
+        boardSide = max(180, min(size.width - 14, free))
     }
 }
 
