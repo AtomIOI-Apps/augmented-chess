@@ -902,9 +902,7 @@ struct BotBoard: Equatable {
                 if file == 7, castled & 0x4000_0000_0000_0040 != 0 { continue }
                 if file == 0, castled & 0x0400_0000_0000_0004 != 0 { continue }
                 let right = home + file > from
-                let kingFiles = [from & 7, right ? 6 : 2], rookFiles = [file, right ? 5 : 3]
-                let path = (kingFiles.min()!...kingFiles.max()!).reduce(UInt64(0)) { $0 | 1 << UInt64(home + $1) }
-                    | (rookFiles.min()!...rookFiles.max()!).reduce(UInt64(0)) { $0 | 1 << UInt64(home + $1) }
+                let path = Self.files(from & 7, right ? 6 : 2, home: home) | Self.files(file, right ? 5 : 3, home: home)
                 let others = occupied & ~king & ~(1 << UInt64(home + file))
                 if path & (others | wall) == 0 { add(BotMove(from: from, to: home + file, flag: 5)) }
             }
@@ -919,6 +917,13 @@ struct BotBoard: Equatable {
             }
         }
         return count
+    }
+
+    /// All squares between two files of a home rank, both included.
+    private static func files(_ a: Int, _ b: Int, home: Int) -> UInt64 {
+        var out: UInt64 = 0
+        for file in min(a, b)...max(a, b) { out |= UInt64(1) << UInt64(home + file) }
+        return out
     }
 
     /// Vanguard Swap: pairs of neighbours that may change places now.
