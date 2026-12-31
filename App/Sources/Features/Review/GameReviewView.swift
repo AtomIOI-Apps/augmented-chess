@@ -255,7 +255,7 @@ struct GameReviewView: View {
                     .padding(.horizontal, 8)
 
                 bottomPanel(review, isNarrow: isNarrow, isLow: isLow, bottomPadding: metrics.panelBottomPadding)
-                    .padding(.top, isLow ? 4 : 6)
+                    .padding(.top, isLow ? 2 : 6)
             }
         }
     }
@@ -872,7 +872,7 @@ struct GameReviewView: View {
             controlButton("forward.end.fill", label: "Last", disabled: review.isAtEnd, height: keyHeight) { review.last() }
                 .accessibilityIdentifier("reviewLast")
         }
-        .frame(height: keyHeight + (keyHeight < 58 ? 8 : 14))
+        .frame(height: keyHeight + (keyHeight < 58 ? 4 : 14))
         .padding(.horizontal, isNarrow ? 4 : 8)
     }
 
@@ -960,10 +960,10 @@ private struct ReviewMetrics {
         isLow = size.height < 700
         panelBottomPadding = bottomInset > 0 ? 0 : 8
         let bar: CGFloat = isLow ? 22 : 28
-        let gap: CGFloat = isLow ? 4 : 6
+        let gap: CGFloat = isLow ? 2 : 6
         let stepLine: CGFloat = isLow ? 47 : 55
         let moves: CGFloat = isLow ? 46 : 52
-        let keys: CGFloat = isLow ? 58 : 72
+        let keys: CGFloat = isLow ? 54 : 72
         let headerAndPlayers: CGFloat = 148
         let panel: CGFloat = gap + stepLine + moves + keys + panelBottomPadding
         let free: CGFloat = size.height - headerAndPlayers - bar - panel

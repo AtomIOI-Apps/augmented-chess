@@ -189,10 +189,12 @@ final class GameReviewUITests: ReviewUITestCase {
         shot("review-rating-3d")
 
         // The shown move is rated first, also while the rest of the game is still open.
+        // Two moves in a row can read the same, so the list tells when a step is done.
+        let selected = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'reviewMove-' AND isSelected == true")).firstMatch
         for _ in 0..<14 where !step.label.hasPrefix("Knight takes c7") {
-            let before = step.label
+            let before = selected.identifier
             forward.tap()
-            XCTAssertTrue(waitForLabel(step) { $0 != before })
+            XCTAssertTrue(waitUntil { selected.exists && selected.identifier != before }, "Forward leaves \(before)")
         }
         XCTAssertTrue(waitForLabel(rating, timeout: 40) { $0.hasPrefix("Blunder. Better was") }, "Nxc7+ gives the win away")
         let marked = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'reviewMove-' AND value == 'Blunder'"))
@@ -219,9 +221,8 @@ final class GameReviewUITests: ReviewUITestCase {
         app.buttons["reviewFirst"].firstMatch.tap()
         XCTAssertTrue(waitForLabel(step) { $0 == "Start position" })
         forward.press(forDuration: 2)
-        let held = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'reviewMove-' AND isSelected == true")).firstMatch
-        XCTAssertTrue(waitUntil { held.exists }, "a move is shown")
-        let reached = Int(held.identifier.dropFirst("reviewMove-".count)) ?? 0
+        XCTAssertTrue(waitUntil { selected.exists }, "a move is shown")
+        let reached = Int(selected.identifier.dropFirst("reviewMove-".count)) ?? 0
         XCTAssertGreaterThan(reached, 2, "holding Forward goes on")
         app.buttons["reviewBoardToggle"].firstMatch.tap()
         XCTAssertTrue(element("board2D").waitForExistence(timeout: 8))
