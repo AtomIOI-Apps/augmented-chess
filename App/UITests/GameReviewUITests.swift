@@ -188,11 +188,15 @@ final class GameReviewUITests: ReviewUITestCase {
         XCTAssertTrue((bar.value as? String ?? "").contains("ahead") || bar.value as? String == "Even", "\(bar.value ?? "")")
         shot("review-rating-3d")
 
-        // The ratings of the whole game, one with a better move among them.
-        let blunders = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'reviewMove-' AND value == 'Blunder'"))
-        XCTAssertTrue(waitUntil(timeout: 90) { blunders.count > 0 || self.nextStep(forward, step) }, "a blunder is marked")
-        blunders.firstMatch.tap()
-        XCTAssertTrue(waitForLabel(rating) { $0.hasPrefix("Blunder. Better was") }, rating.label)
+        // The shown move is rated first, also while the rest of the game is still open.
+        for _ in 0..<14 where !step.label.hasPrefix("Knight takes c7") {
+            let before = step.label
+            forward.tap()
+            XCTAssertTrue(waitForLabel(step) { $0 != before })
+        }
+        XCTAssertTrue(waitForLabel(rating, timeout: 40) { $0.hasPrefix("Blunder. Better was") }, "Nxc7+ gives the win away")
+        let marked = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'reviewMove-' AND value == 'Blunder'"))
+        XCTAssertTrue(waitUntil { marked.count > 0 }, "the list marks it")
         waitFor3DSlide()
         shot("review-blunder-3d")
 
@@ -223,12 +227,6 @@ final class GameReviewUITests: ReviewUITestCase {
         XCTAssertTrue(element("board2D").waitForExistence(timeout: 8))
         shot("review-rating-2d")
         assertControlsFitScreen()
-    }
-
-    /// Steps on, so that other moves of the list are on the screen. Always false.
-    private func nextStep(_ forward: XCUIElement, _ step: XCUIElement) -> Bool {
-        if forward.isEnabled { forward.tap() }
-        return false
     }
 
     func testDraftStep() {
