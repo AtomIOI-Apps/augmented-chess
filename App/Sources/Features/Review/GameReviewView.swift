@@ -48,6 +48,8 @@ struct GameReviewView: View {
     @State private var boardView: BoardView = .threeD
     @State private var inspectedAugment: AugmentInfo?
     @State private var boardReady = false
+    @State private var analysis: ReviewAnalysis?
+    @State private var isClosed = false
     @State private var effectVeil = EffectVeilState()
     @State private var ownLook = BoardLookControl()
 
@@ -73,11 +75,17 @@ struct GameReviewView: View {
             await loadGame()
         }
         .onChange(of: scenePhase) { _, phase in
-            if phase != .active, case .ready(let review) = state {
+            guard case .ready(let review) = state else { return }
+            if phase == .active {
+                analysis?.start()
+            } else {
                 review.stop()
+                analysis?.stop()
+                if !isClosed { onStep(review.index) }
             }
         }
         .onDisappear {
+            analysis?.stop()
             if case .ready(let review) = state {
                 review.stop()
             }
@@ -111,7 +119,11 @@ struct GameReviewView: View {
         case .failure(let problem):
             state = .unavailable(problem.message)
         case .success(let game):
-            state = .ready(GameReview(game, at: startStep))
+            let review = GameReview(game, at: startStep)
+            let analysis = ReviewAnalysis.of(game, focus: review.index)
+            self.analysis = analysis
+            state = .ready(review)
+            analysis.start()
         }
     }
 
@@ -142,7 +154,11 @@ struct GameReviewView: View {
             let height = geo.size.height
             let isNarrow = width < 350
             let panelBottomPadding: CGFloat = geo.safeAreaInsets.bottom > 0 ? 0 : 8
-            let boardSide = max(180, min(width - 14, height - 52 - 96 - 6 - 41 - 52 - 56 - panelBottomPadding))
+            // On a low screen (iPhone SE) the panel gives way, or the flat board would get small.
+            let isLow = height < 700
+            // Header, both players, the bar, the gap and the panel.
+            let aroundBoard: CGFloat = isLow ? 52 + 96 + 22 + 4 + 45 + 46 + 58 : 52 + 96 + 28 + 6 + 55 + 52 + 72
+            let boardSide = max(180, min(width - 14, height - aroundBoard - panelBottomPadding))
 
             ZStack {
                 if stage == nil || isTopDown {
@@ -177,12 +193,18 @@ struct GameReviewView: View {
                         showModeToggle: true,
                         onBack: {
                             review.stop()
+                            isClosed = true
                             onClose()
-                        }
+                        },
+                        onFlip: { review.flip() }
                     )
 
                     playerRow(review, color: review.bottom.opponent, isNarrow: isNarrow)
                         .padding(.horizontal, 8)
+
+                    EvaluationBar(score: analysis?.score(at: review.index), bottom: review.bottom, height: isLow ? 18 : 22)
+                        .padding(.horizontal, 12)
+                        .padding(.top, isLow ? 4 : 6)
 
                     ZStack {
                         if isTopDown {
@@ -218,15 +240,20 @@ struct GameReviewView: View {
                     playerRow(review, color: review.bottom, isNarrow: isNarrow)
                         .padding(.horizontal, 8)
 
-                    bottomPanel(review, isNarrow: isNarrow, bottomPadding: panelBottomPadding)
-                        .padding(.top, 6)
+                    bottomPanel(review, isNarrow: isNarrow, isLow: isLow, bottomPadding: panelBottomPadding)
+                        .padding(.top, isLow ? 4 : 6)
                 }
             }
         }
         .onChange(of: snapshot, initial: true) { _, now in
             stage?.board = now.boardView == .topDown ? .hidden : .shows(now)
         }
-        .onChange(of: review.index, initial: true) { _, index in onStep(index) }
+        .onChange(of: review.index, initial: true) { _, index in analysis?.focus = index }
+        .task(id: review.index) {
+            // It writes a file, so quick taps through the game wait with it until they rest.
+            try? await Task.sleep(for: .milliseconds(200))
+            if !Task.isCancelled, !isClosed { onStep(review.index) }
+        }
         .onChange(of: review.index) { _, _ in
             let spoken = review.step.kind == .start ? "Start position" : review.step.text.spoken
             AccessibilityNotification.Announcement(spoken).post()
@@ -294,7 +321,8 @@ struct GameReviewView: View {
 
     // MARK: - Header
 
-    private func headerBar(title: String, showModeToggle: Bool, onBack: @escaping () -> Void) -> some View {
+    private func headerBar(title: String, showModeToggle: Bool, onBack: @escaping () -> Void,
+                           onFlip: (() -> Void)? = nil) -> some View {
         HStack(spacing: 8) {
             GlassIconButton(systemImage: "chevron.left", tint: Palette.titleInk, size: 44, action: onBack)
                 .accessibilityLabel("Back")
@@ -325,6 +353,12 @@ struct GameReviewView: View {
             .background(.ultraThinMaterial, in: Capsule())
             .overlay(Capsule().stroke(Color.white.opacity(0.75), lineWidth: 1))
             .shadow(color: Color(hex: 0x6E5424, opacity: 0.16), radius: 6, y: 2)
+
+            if let onFlip {
+                GlassIconButton(systemImage: "arrow.up.arrow.down", tint: Palette.titleInk, size: 44, action: onFlip)
+                    .accessibilityLabel("Flip board")
+                    .accessibilityIdentifier("reviewFlip")
+            }
 
             if showModeToggle {
                 GlassIconButton(
@@ -579,11 +613,11 @@ struct GameReviewView: View {
 
     // MARK: - Bottom Panel
 
-    private func bottomPanel(_ review: GameReview, isNarrow: Bool, bottomPadding: CGFloat) -> some View {
+    private func bottomPanel(_ review: GameReview, isNarrow: Bool, isLow: Bool, bottomPadding: CGFloat) -> some View {
         VStack(spacing: 0) {
-            stepLine(review)
-            moveStrip(review)
-            controlsRow(review, isNarrow: isNarrow)
+            stepLine(review, isLow: isLow)
+            moveStrip(review, height: isLow ? 46 : 52)
+            controlsRow(review, isNarrow: isNarrow, keyHeight: isLow ? 50 : 58)
         }
         .padding(.bottom, bottomPadding)
         .background(
@@ -599,30 +633,62 @@ struct GameReviewView: View {
         .shadow(color: Color(hex: 0x463719, opacity: 0.16), radius: 9, y: -4)
     }
 
-    private func stepLine(_ review: GameReview) -> some View {
+    private func stepLine(_ review: GameReview, isLow: Bool) -> some View {
         let text = stepLineText(review.step)
-        return HStack(spacing: 8) {
-            if let mover = review.step.mover {
-                Circle()
-                    .fill(mover == .white ? Color.white : Color(hex: 0x3A3633))
-                    .frame(width: 13, height: 13)
-                    .overlay(
-                        Circle().stroke(mover == .white ? Color(hex: 0x6B665A) : Color(hex: 0x3A3633), lineWidth: 1.5)
-                    )
-                    .accessibilityHidden(true)
+        let mark = analysis?.marks[review.index]
+        return VStack(spacing: 0) {
+            HStack(spacing: 8) {
+                if let mover = review.step.mover {
+                    Circle()
+                        .fill(mover == .white ? Color.white : Color(hex: 0x3A3633))
+                        .frame(width: 13, height: 13)
+                        .overlay(
+                            Circle().stroke(mover == .white ? Color(hex: 0x6B665A) : Color(hex: 0x3A3633), lineWidth: 1.5)
+                        )
+                        .accessibilityHidden(true)
+                }
+                Text(text)
+                    .font(.system(size: 17, weight: .semibold))
+                    .foregroundStyle(Palette.titleInk)
+                    .multilineTextAlignment(.center)
+                    .lineLimit(2)
+                    .minimumScaleFactor(0.8)
+                    .accessibilityLabel(text)
+                    .accessibilityIdentifier("reviewStep")
             }
-            Text(text)
-                .font(.system(size: 17, weight: .semibold))
-                .foregroundStyle(Palette.titleInk)
-                .multilineTextAlignment(.center)
-                .lineLimit(2)
-                .minimumScaleFactor(0.8)
-                .accessibilityLabel(text)
-                .accessibilityIdentifier("reviewStep")
+            .frame(minHeight: isLow ? 22 : 30)
+            ratingLine(review, mark: mark)
         }
-        .frame(maxWidth: .infinity, minHeight: 36)
+        .frame(maxWidth: .infinity)
         .padding(.horizontal, 14)
         .padding(.top, 5)
+    }
+
+    /// The rating of the shown move and what would have been better. Its height stays, so nothing jumps.
+    private func ratingLine(_ review: GameReview, mark: ReviewAnalysis.Mark?) -> some View {
+        HStack(spacing: 6) {
+            if let mark {
+                RatingBadge(rating: mark.rating, size: 17)
+                Text(mark.rating.title)
+                    .fontWeight(.bold)
+                    .foregroundStyle(mark.rating.ink)
+                if let better = mark.better {
+                    Text("Better: \(better.text)")
+                        .foregroundStyle(Color(hex: 0x5B564B))
+                }
+            } else if review.step.mover != nil, analysis?.isDone == false {
+                Text("Rating…")
+                    .foregroundStyle(Color(hex: 0x6B665A))
+            }
+        }
+        .font(.system(size: 14, weight: .medium))
+        .lineLimit(1)
+        .minimumScaleFactor(0.8)
+        .frame(height: 20)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(mark?.spoken ?? "")
+        .accessibilityHidden(mark == nil)
+        .accessibilityIdentifier("reviewRating")
     }
 
     private func stepLineText(_ step: ReviewGame.Step) -> String {
@@ -633,7 +699,7 @@ struct GameReviewView: View {
         }
     }
 
-    private func moveStrip(_ review: GameReview) -> some View {
+    private func moveStrip(_ review: GameReview, height: CGFloat) -> some View {
         let visibleSteps = Array(review.game.steps.dropFirst())
 
         return ScrollViewReader { proxy in
@@ -654,6 +720,9 @@ struct GameReviewView: View {
                             review.go(to: step.id)
                         } label: {
                             HStack(spacing: 6) {
+                                if let rating = analysis?.marks[step.id]?.rating, rating.showsInList {
+                                    RatingBadge(rating: rating, size: 15)
+                                }
                                 Text(stripLabel(for: step))
                                     .font(.system(size: 16, weight: step.kind == .end ? .semibold : .medium))
                                     .lineLimit(1)
@@ -683,6 +752,7 @@ struct GameReviewView: View {
                         .id(step.id)
                         .accessibilityIdentifier("reviewMove-\(step.id)")
                         .accessibilityLabel(step.text.spoken)
+                        .accessibilityValue(analysis?.marks[step.id]?.rating.title ?? "")
                         .accessibilityAddTraits(selected ? .isSelected : [])
                     }
 
@@ -695,9 +765,9 @@ struct GameReviewView: View {
                     }
                 }
                 .padding(.horizontal, 10)
-                .padding(.vertical, 4)
+                .padding(.vertical, (height - 44) / 2)
             }
-            .frame(height: 52)
+            .frame(height: height)
             .overlay(alignment: .bottom) {
                 Rectangle()
                     .fill(Color(hex: 0xCEAE6E, opacity: 0.45))
@@ -773,77 +843,47 @@ struct GameReviewView: View {
         }
     }
 
-    private func controlsRow(_ review: GameReview, isNarrow: Bool) -> some View {
+    /// The buttons share the whole width: a tap between two of them still hits one. Back and Forward go
+    /// on while they are held.
+    private func controlsRow(_ review: GameReview, isNarrow: Bool, keyHeight: CGFloat) -> some View {
         let canPlay = review.game.steps.count > 1
-        return HStack(spacing: isNarrow ? 2 : 8) {
-            controlButton(systemImage: "backward.end.fill", label: "First", disabled: review.isAtStart) {
-                review.first()
-            }
-            .accessibilityIdentifier("reviewFirst")
+        return HStack(spacing: 0) {
+            controlButton("backward.end.fill", label: "First", disabled: review.isAtStart, height: keyHeight) { review.first() }
+                .accessibilityIdentifier("reviewFirst")
 
-            controlButton(systemImage: "chevron.left", label: "Back", disabled: review.isAtStart) {
-                review.back()
-            }
-            .accessibilityIdentifier("reviewBack")
+            controlButton("chevron.left", label: "Back", disabled: review.isAtStart, height: keyHeight) { review.back() }
+                .buttonRepeatBehavior(.enabled)
+                .accessibilityIdentifier("reviewBack")
 
-            Button {
-                review.togglePlay()
-            } label: {
-                Image(systemName: review.isPlaying ? "pause.fill" : "play.fill")
-                    .font(.system(size: 18, weight: .bold))
-                    .foregroundStyle(.white)
-                    .frame(width: 52, height: 48)
-                    .background(
-                        RoundedRectangle(cornerRadius: 24, style: .continuous)
-                            .fill(LinearGradient(colors: [Color(hex: 0x7C9A82), Color(hex: 0x567660)], startPoint: .top, endPoint: .bottom))
-                    )
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 24, style: .continuous)
-                            .strokeBorder(Color(hex: 0xD3B062), lineWidth: 1.5)
-                    )
-            }
-            .buttonStyle(.pressable)
-            .disabled(!canPlay)
-            .opacity(canPlay ? 1 : 0.36)
-            .accessibilityLabel(review.isPlaying ? "Pause" : "Play")
-            .accessibilityIdentifier("reviewPlay")
+            controlButton(review.isPlaying ? "pause.fill" : "play.fill", label: review.isPlaying ? "Pause" : "Play",
+                          disabled: !canPlay, height: keyHeight, isMain: true) { review.togglePlay() }
+                .accessibilityIdentifier("reviewPlay")
 
-            controlButton(systemImage: "chevron.right", label: "Forward", disabled: review.isAtEnd) {
-                review.forward()
-            }
-            .accessibilityIdentifier("reviewForward")
+            controlButton("chevron.right", label: "Forward", disabled: review.isAtEnd, height: keyHeight) { review.forward() }
+                .buttonRepeatBehavior(.enabled)
+                .accessibilityIdentifier("reviewForward")
 
-            controlButton(systemImage: "forward.end.fill", label: "Last", disabled: review.isAtEnd) {
-                review.last()
-            }
-            .accessibilityIdentifier("reviewLast")
-
-            controlButton(systemImage: "arrow.up.arrow.down", label: "Flip board", disabled: false) {
-                review.flip()
-            }
-            .accessibilityIdentifier("reviewFlip")
+            controlButton("forward.end.fill", label: "Last", disabled: review.isAtEnd, height: keyHeight) { review.last() }
+                .accessibilityIdentifier("reviewLast")
         }
-        .frame(height: 56)
-        .padding(.horizontal, isNarrow ? 2 : 8)
+        .frame(height: keyHeight + (keyHeight < 58 ? 8 : 14))
+        .padding(.horizontal, isNarrow ? 4 : 8)
     }
 
     private func controlButton(
-        systemImage: String,
+        _ systemImage: String,
         label: String,
         disabled: Bool,
+        height: CGFloat,
+        isMain: Bool = false,
         action: @escaping () -> Void
     ) -> some View {
         Button(action: action) {
             Image(systemName: systemImage)
-                .font(.system(size: 16, weight: .semibold))
-                .foregroundStyle(Color(hex: 0x2B2720))
-                .frame(width: 44, height: 44)
-                .background(Circle().fill(Color(hex: 0xFFFDF8)))
-                .overlay(Circle().strokeBorder(Color(hex: 0xC59B38, opacity: 0.42), lineWidth: 1))
+                .font(.system(size: 22, weight: .bold))
         }
-        .buttonStyle(.pressable)
+        .buttonStyle(ReviewControlStyle(height: height, isMain: isMain))
         .disabled(disabled)
-        .opacity(disabled ? 0.36 : 1)
         .accessibilityLabel(label)
     }
 

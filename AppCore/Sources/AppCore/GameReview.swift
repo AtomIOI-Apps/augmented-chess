@@ -25,6 +25,8 @@ public struct ReviewGame: Sendable {
         public let mover: PlayerColor?
         public let text: MoveText
         let givesCheck: Bool
+        /// What was played; nil for the start, a draft and the end.
+        var action: Action? = nil
         /// The state after the step, without its log: `ReviewGame.state(at:)` has that.
         let bare: MatchState
         let logCount: Int
@@ -62,11 +64,12 @@ public struct ReviewGame: Sendable {
             color == me ? (isSamePhone ? setup.playerName : "You") : setup.opponentName
         }
         var steps: [Step] = []
-        func add(_ kind: Step.Kind, number: Int, mover: PlayerColor? = nil, text: MoveText, givesCheck: Bool = false) {
+        func add(_ kind: Step.Kind, number: Int, mover: PlayerColor? = nil, text: MoveText, givesCheck: Bool = false,
+                 action: Action? = nil) {
             var bare = state
             bare.log = []
             steps.append(Step(id: steps.count, kind: kind, number: number, mover: mover, text: text,
-                              givesCheck: givesCheck, bare: bare, logCount: state.log.count))
+                              givesCheck: givesCheck, action: action, bare: bare, logCount: state.log.count))
         }
         add(.start, number: 1, text: MoveText(text: "Start", spoken: "Start"))
 
@@ -96,7 +99,8 @@ public struct ReviewGame: Sendable {
                     text: MoveNotation.turn(action, by: color, before: before, after: state,
                                             isMate: state.outcome?.reason == .checkmate && [.checkmate, .sixfoldCheck].contains(record.endReason),
                                             engine: engine),
-                    givesCheck: state.outcome == nil && engine.isInCheck(state, color.opponent))
+                    givesCheck: state.outcome == nil && engine.isInCheck(state, color.opponent),
+                    action: action)
             } else if state.draftHistory.count > before.draftHistory.count, let draft = state.draftHistory.last {
                 add(.draft, number: number,
                     text: MoveNotation.draft(draft, names: names, first: isSamePhone ? .white : me, engine: engine))

@@ -40,7 +40,7 @@ final class GameReviewUITests: ReviewUITestCase {
         let screen = app.frame
         let ids = [
             "reviewFirst", "reviewBack", "reviewForward",
-            "reviewLast", "reviewClose", "reviewBoardToggle"
+            "reviewLast", "reviewClose", "reviewBoardToggle", "reviewFlip", "reviewPlay"
         ]
         for id in ids {
             let control = app.buttons[id].firstMatch
@@ -166,6 +166,66 @@ final class GameReviewUITests: ReviewUITestCase {
 
         close.tap()
         XCTAssertTrue(row.waitForExistence(timeout: 8), "closing returns to History row")
+    }
+
+    /// The bar and the ratings arrive while the review is open; the keys are large and go on while held.
+    func testRatingsAndControls() {
+        launch(["-demo", "-uiTestReview", "-startTab", "history"])
+        scrollToAndTap(app.buttons[Self.reviewRowID].firstMatch)
+        let step = element("reviewStep"), bar = element("reviewEvaluation"), rating = element("reviewRating")
+        XCTAssertTrue(waitForLabel(step, timeout: 10) { $0 == "Black resigned" }, "opens at end step")
+        XCTAssertTrue(waitUntil { bar.exists && bar.value as? String == "White won" }, "the bar shows the result")
+
+        app.buttons["reviewFirst"].firstMatch.tap()
+        XCTAssertTrue(waitForLabel(step) { $0 == "Start position" })
+        XCTAssertFalse(rating.exists, "the start has no rating")
+        let forward = app.buttons["reviewForward"].firstMatch
+        forward.tap()
+        XCTAssertTrue(waitUntil(timeout: 20) { rating.exists }, "the move is rated")
+        XCTAssertTrue((bar.value as? String ?? "").contains("ahead") || bar.value as? String == "Even", "\(bar.value ?? "")")
+        shot("review-rating-3d")
+
+        // The ratings of the whole game, one with a better move among them.
+        let blunders = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'reviewMove-' AND value == 'Blunder'"))
+        XCTAssertTrue(waitUntil(timeout: 90) { blunders.count > 0 || self.nextStep(forward, step) }, "a blunder is marked")
+        blunders.firstMatch.tap()
+        XCTAssertTrue(waitForLabel(rating) { $0.hasPrefix("Blunder. Better was") }, rating.label)
+        waitFor3DSlide()
+        shot("review-blunder-3d")
+
+        let ids = ["reviewFirst", "reviewBack", "reviewPlay", "reviewForward", "reviewLast"]
+        let frames = ids.map { app.buttons[$0].firstMatch.frame }
+        for (id, frame) in zip(ids, frames) {
+            XCTAssertGreaterThanOrEqual(frame.width, 56, id)
+            XCTAssertGreaterThanOrEqual(frame.height, 50, id)
+        }
+        for (left, right) in zip(frames, frames.dropFirst()) {
+            XCTAssertLessThan(right.minX - left.maxX, 8, "no gap to miss a key in")
+        }
+        let flip = app.buttons["reviewFlip"].firstMatch
+        XCTAssertLessThan(flip.frame.maxY, step.frame.minY - 200, "the board is turned from the top bar")
+        flip.tap()
+        waitFor3DSlide()
+        shot("review-flipped-3d")
+        flip.tap()
+
+        app.buttons["reviewFirst"].firstMatch.tap()
+        XCTAssertTrue(waitForLabel(step) { $0 == "Start position" })
+        forward.press(forDuration: 2)
+        let held = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'reviewMove-' AND isSelected == true")).firstMatch
+        XCTAssertTrue(waitUntil { held.exists }, "a move is shown")
+        let reached = Int(held.identifier.dropFirst("reviewMove-".count)) ?? 0
+        XCTAssertGreaterThan(reached, 2, "holding Forward goes on")
+        app.buttons["reviewBoardToggle"].firstMatch.tap()
+        XCTAssertTrue(element("board2D").waitForExistence(timeout: 8))
+        shot("review-rating-2d")
+        assertControlsFitScreen()
+    }
+
+    /// Steps on, so that other moves of the list are on the screen. Always false.
+    private func nextStep(_ forward: XCUIElement, _ step: XCUIElement) -> Bool {
+        if forward.isEnabled { forward.tap() }
+        return false
     }
 
     func testDraftStep() {

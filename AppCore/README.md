@@ -12,6 +12,8 @@ swift test --package-path AppCore      # Swift 6.4 tested
 |---|---|
 | `MatchController.swift` | `@MainActor @Observable` live match. It owns the `MatchState`, turns taps into actions, runs drafts, clocks, bot turns, promotion and confirm-move flows, resign and draw, and records the result. |
 | `BotPlayer.swift` | Tiered search with augment-aware evaluation. `BotPlayer(strength:engine:)` (strength is clamped to 1…5) or `BotPlayer(profile:)`, then `chooseAction(in:for:salt:)`. |
+| `MoveJudge.swift` | A search without noise for the review: the score of a position, the best action and what the played one was worth. A node limit, not a clock, ends it, so every phone gives the same ratings. |
+| `ReviewAnalysis.swift` | The evaluation bar and the move ratings of a `ReviewGame`, worked out in the background from the shown step outwards. |
 | `Bots.swift` | `BotProfile` and the `BotRoster` ladder (name, rating, level, strength, persona, portrait, hue). |
 | `Models.swift` | `GameMode`, `MatchResult`, `EndReason`, `TimeControl`, `DraftStyle` (+ `draftConfig`), `MatchSetup` (+ `augmentsEnabled`, `effectiveDraftConfig`, `rematch`, `.uiTest`), `MatchRecord`, `BoardView`, `GameSettings`, `PlayerProfile`, `BoardTheme`, `PieceTheme`. |
 | `AppStore.swift` | `@Observable` store for the profile and match history; JSON persistence; `.live()` and `.demo()`. |
