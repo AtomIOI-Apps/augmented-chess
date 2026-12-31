@@ -144,8 +144,17 @@ struct BotEvaluation: Sendable {
             let file = square & 7
             return files[file] | (file > 0 ? files[file - 1] : 0) | (file < 7 ? files[file + 1] : 0)
         }
-        aheadOfWhite = (0..<64).map { $0 >= 56 ? 0 : lanes[$0] & ~UInt64(0) << UInt64(($0 >> 3 + 1) * 8) }
-        aheadOfBlack = (0..<64).map { $0 < 8 ? 0 : lanes[$0] & ~UInt64(0) >> UInt64((8 - $0 >> 3) * 8) }
+        var aheadOfWhite = [UInt64](repeating: 0, count: 64)
+        var aheadOfBlack = aheadOfWhite
+        for square in 0..<64 {
+            let rank = square >> 3
+            let above: UInt64 = rank == 7 ? 0 : UInt64.max << UInt64((rank + 1) * 8)
+            let below: UInt64 = rank == 0 ? 0 : UInt64.max >> UInt64((8 - rank) * 8)
+            aheadOfWhite[square] = lanes[square] & above
+            aheadOfBlack[square] = lanes[square] & below
+        }
+        self.aheadOfWhite = aheadOfWhite
+        self.aheadOfBlack = aheadOfBlack
     }
 
     /// Rough value of a kind, for ordering moves and exchanges.
