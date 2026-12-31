@@ -151,29 +151,38 @@ final class BoardLookUITests: XCTestCase {
     /// The deep under a missing square is dark, from wherever it is seen: about 120 to 330 with the colours
     /// in it. The table's stone reads about 650, a green square 430.
     private func assertDeep(_ squares: [String], _ look: BoardLook, line: UInt = #line) {
-        guard let image = XCUIScreen.main.screenshot().image.cgImage else { return XCTFail("no picture", line: line) }
         for name in squares {
-            let p = place(name, look)
-            guard (0.02...0.98).contains(p.x), (0.15...0.80).contains(p.y),
-                  let part = image.cropping(to: CGRect(x: p.x * Double(image.width) - 6, y: p.y * Double(image.height) - 6, width: 12, height: 12))
-            else { XCTFail("\(name) is in view: \(p)", line: line); continue }
-            var pixel = [UInt8](repeating: 255, count: 4)
-            pixel.withUnsafeMutableBytes { buffer in
-                let context = CGContext(data: buffer.baseAddress, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 4,
-                                        space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
-                context?.interpolationQuality = .medium
-                context?.draw(part, in: CGRect(x: 0, y: 0, width: 1, height: 1))
-            }
-            let sum = Int(pixel[0]) + Int(pixel[1]) + Int(pixel[2])
-            XCTAssertLessThan(sum, 400, "\(name) shows the deep, not \(pixel)", line: line)
+            guard let light = light(name, look) else { XCTFail("\(name) is in view", line: line); continue }
+            XCTAssertLessThan(light, Self.deep, "\(name) shows the deep", line: line)
         }
     }
 
+    private static let deep = 400
+
+    /// Red, green and blue in the middle of a square, added up.
+    private func light(_ name: String, _ look: BoardLook) -> Int? {
+        let p = place(name, look)
+        guard (0.02...0.98).contains(p.x), (0.15...0.80).contains(p.y), let image = XCUIScreen.main.screenshot().image.cgImage,
+              let part = image.cropping(to: CGRect(x: p.x * Double(image.width) - 6, y: p.y * Double(image.height) - 6, width: 12, height: 12))
+        else { return nil }
+        var pixel = [UInt8](repeating: 255, count: 4)
+        pixel.withUnsafeMutableBytes { buffer in
+            let context = CGContext(data: buffer.baseAddress, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 4,
+                                    space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
+            context?.interpolationQuality = .medium
+            context?.draw(part, in: CGRect(x: 0, y: 0, width: 1, height: 1))
+        }
+        return Int(pixel[0]) + Int(pixel[1]) + Int(pixel[2])
+    }
+
+    /// Ends when the squares are gone, however long a busy machine takes over it.
     private func collapse(from look: BoardLook) {
         tap("a2", look)
         tap("a3", look)
         wait("the reply has come", 25) { self.label("turnPill").contains("Turn 2") }
         pause(2.5)
+        wait("the square has fallen", 20) { self.light("d1", look).map { $0 < Self.deep } ?? true }
+        pause(1.5)
     }
 
     /// The squares fall while the camera stands elsewhere.
