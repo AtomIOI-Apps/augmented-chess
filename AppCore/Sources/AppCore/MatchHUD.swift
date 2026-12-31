@@ -51,12 +51,15 @@ public struct MatchLayout: Equatable, Sendable {
         let side = max(0, width - 24)
         let middle = GardenSeat.Framing.match.boardCentre(size: size) * height
         flatBoard = CGRect(x: 12, y: middle - side / 2, width: side, height: side)
-        // The middle stays free: on a short phone the other player's Sixfold flower stands there.
-        let chip = max(0, (Double(bar.width) - 64) / 2), pathRow = 40.0, cardRow = 26.0, gap = 3.0
         let isTall = middle - side / 2 - Double(bar.maxY) >= 110
+        let cardRow = 26.0, gap = 3.0
+        // The other player's Sixfold flower needs 48 above the board.
+        let pathRow = isTall ? min(48, middle - side / 2 - Double(bar.maxY) - 2 * gap - cardRow - 48) : 42
+        // The middle stays free: on a short phone the other player's Sixfold flower stands there.
+        let chip = max(0, (Double(bar.width) - 64) / 2)
         let firstRow = Double(bar.maxY) + (isTall ? gap : 4)
         path = isTall ? CGRect(x: Double(bar.minX), y: firstRow, width: Double(bar.width), height: pathRow)
-            : CGRect(x: 12, y: bottom - button + 8, width: max(0, width - 12 - 84), height: pathRow)
+            : CGRect(x: 12, y: bottom - button + (button - pathRow) / 2, width: max(0, width - 12 - 84), height: pathRow)
         foeCards = isTall ? CGRect(x: Double(bar.minX), y: firstRow + pathRow + gap, width: Double(bar.width), height: cardRow) : nil
         let chipTop = isTall ? firstRow + pathRow + cardRow + 2 * gap : firstRow
         topCaptures = CGRect(x: Double(bar.minX), y: chipTop, width: chip, height: 24)

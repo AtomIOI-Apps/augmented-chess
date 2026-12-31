@@ -94,6 +94,7 @@ final class MatchHUDTests: XCTestCase {
                 continue
             }
             XCTAssertGreaterThan(places.path.minY, places.bar.maxY)
+            XCTAssertGreaterThanOrEqual(places.path.height, 42, "room for the arch of the next augment")
             XCTAssertGreaterThan(foe.minY, places.path.maxY)
             XCTAssertGreaterThan(places.topCaptures.minY, foe.maxY)
             XCTAssertGreaterThan(try XCTUnwrap(places.flatFlower(own: false)).minY, foe.maxY)
