@@ -2441,7 +2441,7 @@ final class BoardScene {
         var mat = PhysicallyBasedMaterial()
         mat.baseColor = .init(tint: style.trimGold)
         mat.roughness = .init(floatLiteral: 0.30)
-        mat.metallic = .init(floatLiteral: 0.60)
+        mat.metallic = .init(floatLiteral: 0.40)
         return mat
     }
 

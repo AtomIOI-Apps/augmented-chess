@@ -21,6 +21,9 @@ struct ChessPiece2DView: View {
             context.translateBy(x: (size.width - side) / 2, y: (size.height - side) / 2)
             context.scaleBy(x: side / Self.grid, y: side / Self.grid)
 
+            // Clear of the file letters.
+            context.translateBy(x: 0, y: -0.8)
+
             func stroke(_ width: CGFloat) -> StrokeStyle { StrokeStyle(lineWidth: width, lineCap: .round, lineJoin: .round) }
             func shading(_ colors: [Color]) -> GraphicsContext.Shading {
                 .linearGradient(Gradient(colors: colors), startPoint: CGPoint(x: 10, y: 8), endPoint: CGPoint(x: 36, y: 38))

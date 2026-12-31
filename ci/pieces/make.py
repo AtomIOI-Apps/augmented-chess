@@ -40,16 +40,48 @@ def openness(points, normals, scene, count=160):
     return seen / weight
 
 
+def settle(mesh, ao, others):
+    """Points inside another part are never seen, but the triangles that lead to them are: such a point takes the
+    value of its nearest seen neighbours, so a joint has no dark teeth. Then all values are evened out a little."""
+    n = len(ao)
+    hidden = np.zeros(n, bool)
+    for other in others:
+        near = np.all((mesh.vertices > other.bounds[0]) & (mesh.vertices < other.bounds[1]), axis=1)
+        if near.any():
+            hidden[np.flatnonzero(near)[other.contains(mesh.vertices[near])]] = True
+    # Copies of one point on both sides of a crease count as neighbours.
+    _, same = np.unique(mesh.vertices.round(5), axis=0, return_inverse=True)
+    same = same.ravel()
+    m = same.max() + 1
+    edges = same[np.concatenate([mesh.faces[:, [0, 1]], mesh.faces[:, [1, 2]], mesh.faces[:, [2, 0]]])]
+    edges = np.concatenate([edges, edges[:, ::-1]])
+    seen = np.zeros(m, bool); value = np.zeros(m); count = np.bincount(same[~hidden], minlength=m)
+    value = np.bincount(same, weights=np.where(hidden, 0, ao), minlength=m) / np.maximum(count, 1)
+    seen = count > 0
+    for _ in range(60):
+        if seen.all():
+            break
+        from_seen = edges[seen[edges[:, 0]]]
+        c = np.bincount(from_seen[:, 1], minlength=m)
+        v = np.bincount(from_seen[:, 1], weights=value[from_seen[:, 0]], minlength=m) / np.maximum(c, 1)
+        new = ~seen & (c > 0)
+        value[new], seen[new] = v[new], True
+    for _ in range(3):
+        c = np.bincount(edges[:, 1], minlength=m)
+        value = .5 * value + .5 * np.bincount(edges[:, 1], weights=value[edges[:, 0]], minlength=m) / np.maximum(c, 1)
+    return value[same]
+
+
 def assemble(kind):
     parts = shapes.build(kind)
     whole = trimesh.util.concatenate([m for m, _ in parts])
     scene = trimesh.ray.ray_pyembree.RayMeshIntersector(whole)
     P, N, UV, F, base = [], [], [], [], 0
-    for m, zone in parts:
+    for i, (m, zone) in enumerate(parts):
         # Creases stay sharp: a corner takes only the faces that lie within 40 degrees of its own.
         s = trimesh.graph.smooth_shade(m, angle=np.radians(40))
         v, n = np.asarray(s.vertices), np.asarray(s.vertex_normals)
-        ao = openness(v, n, scene)
+        ao = settle(s, openness(v, n, scene), [o for j, (o, _) in enumerate(parts) if j != i])
         P.append(v); N.append(n); F.append(np.asarray(s.faces) + base)
         UV.append(np.stack([np.clip(ao, 0, 1) * .46 + (.52 if zone else .02), np.full(len(v), .5)], 1))
         base += len(v)

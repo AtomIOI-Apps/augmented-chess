@@ -120,7 +120,7 @@ def box(x, y, z, at, half, round_=0.0):
 def foot(r, h=0.10, ringed=True):
     """The turned foot every piece stands on, with a thin metal ring in it. `r` is its widest radius."""
     body = lathe([(r*.94, 0), (r*.94, 0), (r, .018), (r, h*.42), (r*.93, h*.58), (r*.93, h*.58),
-                  (r*.80, h*.80), (r*.74, h), (r*.74, h), (0, h)])
+                  (r*.80, h*.80), (r*.68, h*.91), (r*.50, h*.94), (0, h*.94)])
     ring = lathe([(r*.70, h*.60), (r*.88, h*.60), (r*.905, h*.70), (r*.865, h*.80), (r*.70, h*.80)], n=3)
     return [(body, BODY), (ring, TRIM)] if ringed else [(body, BODY)]
 
@@ -132,8 +132,8 @@ def collar(y, r, thick=0.022, zone=TRIM):
 def pawn():
     r = .190
     return foot(r, .11, ringed=False) + [
-        (lathe([(r*.76, .10), (r*.62, .15), (.085, .24), (.070, .33), (.075, .36), (0, .36)]), BODY),
-        collar(.335, .118, .02),
+        (lathe([(r*.69, .09), (r*.62, .15), (.085, .24), (.070, .33), (.075, .36), (0, .36)]), BODY),
+        collar(.335, .134, .02),
         (ball([0, .445, 0], .122, 3), BODY),
     ]
 
@@ -154,10 +154,10 @@ def rook():
     for t in (np.pi/4, 3*np.pi/4):
         turret = turret.difference(slab([.112, .15, .6], [0, .637, 0], t))
     return foot(r, .11) + [
-        (lathe([(r*.78, .10), (.150, .17), (.128, .28), (.132, .37), (.160, .43), (.160, .44), (0, .445)]), BODY),
+        (lathe([(r*.70, .09), (.150, .17), (.128, .28), (.132, .37), (.160, .43), (.160, .44), (0, .445)]), BODY),
         collar(.412, .178, .018),
         (turret, BODY),
-        (lathe([(.1235, .455), (.1235, .470), (.1235, .470), (.060, .480), (0, .482)], n=2), TRIM),
+        (lathe([(.1235, .455), (.1235, .480), (.1235, .480), (.108, .486), (.092, .480), (.092, .480), (.092, .455)], n=2), TRIM),
     ]
 
 
@@ -174,7 +174,7 @@ def bishop():
     lining = lining.intersection(slab([.10, .19, .4], [.062, .745, 0], -.62, (0, 0, 1)))
     mitre = mitre.difference(slab([.046, .24, .5], [.062, .775, 0], -.62, (0, 0, 1)))
     return foot(r, .11) + [
-        (lathe([(r*.78, .10), (.125, .18), (.082, .30), (.066, .42), (.080, .50), (.085, .53), (0, .53)]), BODY),
+        (lathe([(r*.70, .09), (.125, .18), (.082, .30), (.066, .42), (.080, .50), (.085, .53), (0, .53)]), BODY),
         collar(.455, .108, .016, BODY), collar(.500, .134, .020),
         (mitre, BODY), (lining, TRIM),
         (ball([0, .872, 0], .042), TRIM),
@@ -192,10 +192,10 @@ def queen():
         return [rr * np.sin(a), y + .034 * k * k * wave * (rad > .10), rr * np.cos(a)]
     cup = lathe([(.082, .625), (.100, .67), (.135, .76), (.186, .850), (.186, .850), (.166, .852), (.166, .852),
                  (.120, .79), (.06, .765), (0, .762)], shape=crown, sides=80, n=3)
-    pearls = [(ball([.196*np.sin(t), .888, .196*np.cos(t)], .030, 1), TRIM)
+    pearls = [(ball([.196*np.sin(t), .888, .196*np.cos(t)], .030, 2), TRIM)
               for t in np.arange(points) * 2 * np.pi / points]
     return foot(r, .12) + [
-        (lathe([(r*.78, .11), (.140, .20), (.092, .34), (.073, .50), (.080, .60), (.090, .64), (0, .64)]), BODY),
+        (lathe([(r*.70, .10), (.140, .20), (.092, .34), (.073, .50), (.080, .60), (.090, .64), (0, .64)]), BODY),
         collar(.560, .118, .018, BODY), collar(.610, .138, .022),
         (cup, BODY),
         (lathe([(.105, .775), (.098, .83), (.060, .875), (.024, .892), (0, .895)]), BODY),
@@ -216,7 +216,7 @@ def king():
     c = lighter(field(cross, (-.13, .78, -.13), (.13, 1.02, .13), .0065), 1300)
     c.vertices[:, 1] *= 1.0 / c.vertices[:, 1].max()
     return foot(r, .12) + [
-        (lathe([(r*.78, .11), (.148, .20), (.104, .34), (.088, .46), (.096, .54), (.105, .58), (0, .58)]), BODY),
+        (lathe([(r*.70, .10), (.148, .20), (.104, .34), (.088, .46), (.096, .54), (.105, .58), (0, .58)]), BODY),
         collar(.500, .130, .018, BODY), collar(.550, .150, .022),
         (lathe([(.100, .57), (.112, .60), (.150, .70), (.172, .755), (.172, .755), (.172, .755), (0, .756)]), BODY),
         (lathe([(.12, .738), (.176, .740), (.186, .757), (.176, .775), (.12, .777)], n=4), TRIM),
@@ -247,7 +247,7 @@ def knight():
         d = cut(d, egg(ax, y, z, [.054, .492, .306], [.013, .012, .015]), .005)       # nose holes
         d = cut(d, cone(ax, y, z, [.074, .466, .235], [.080, .500, .175], .009, .005), .005)  # mouth
         d = cut(d, egg(x, y, z, [0, .375, .195], [.2, .080, .095]), .04)               # throat
-        return np.maximum(d, .105 - y)
+        return np.maximum(d, .072 - y)
 
     def mane(x, y, z):
         # One swept crest from the brow down the back of the neck, with shallow waves.
@@ -258,7 +258,7 @@ def knight():
             d = np.minimum(d, cone(x, y, z, [0, *path[i]], [0, *path[i+1]], wide[i], wide[i+1]))
         along = np.arctan2(y - .45, -(z - .02))
         return d - .0045 * np.sin(along * 17)
-    head = lighter(field(horse, (-.21, .09, -.26), (.21, .82, .36), .0085), 5600)
+    head = lighter(field(horse, (-.21, .055, -.26), (.21, .82, .36), .0085), 5600)
     crest = lighter(field(mane, (-.08, .14, -.28), (.08, .80, .14), .0085), 1600)
     for m in (head, crest):
         trimesh.smoothing.filter_taubin(m, iterations=6)
