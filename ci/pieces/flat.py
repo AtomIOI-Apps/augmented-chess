@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Draws the six flat pieces and writes App/Sources/Features/Match/FlatPieceShapes.swift (or an SVG sheet: --svg=FILE).
 
-A piece is a list of layers on a grid of 45 by 45: body and trim are filled shapes, line and dent are drawn on top.
+A piece is a list of layers on a grid of 45 by 45: body and trim are filled shapes in one common outline,
+shade is the dark side of the body before it, line and eye are drawn in the outline's colour.
 """
 import os
 import sys
@@ -64,69 +65,77 @@ def poly(points):
     return "M" + "L".join(f"{x:.2f} {y:.2f}" for x, y in points) + "Z"
 
 
-def foot(half, top=35.6):
-    return [("body", bar(half, top + 1.6, 41.2, 1.9)), ("trim", bar(half - 2.0, top, top + 2.2))]
+def outline(points, mirrored=True):
+    return curve(points, mirrored=mirrored)
+
+
+def flip(points):
+    return [(2*MID - x, y) for x, y in points]
+
+
+def foot(half=12.9, neck=8.6):
+    """A broad foot with a thin gold band on it."""
+    return [
+        ("body", outline([(0, 34.5), (half - 5, 34.8), (half - 1.5, 35.7), (half - .2, 38), (half, 41), (half, 41)])),
+        ("shade", outline([(MID + half - 4.6, 34), (MID + half - 4.6, 34), (MID + half - 3, 37), (MID + half - 2.8, 42), (MID + half - 2.8, 42), (MID + half + 2, 42), (MID + half + 2, 42), (MID + half + 2, 34), (MID + half + 2, 34)], False)),
+        ("trim", bar(neck, 32.7, 34.9, .9)),
+    ]
 
 
 PAWN = [
-    ("body", curve([(3.2, 21.5), (3.2, 21.5), (4.0, 27.0), (8.6, 34.0), (9.6, 37.6), (9.6, 37.6)])),
-    ("body", bar(11.2, 36.6, 41.2, 1.9)),
-    ("body", circle(MID, 15.6, 6.4)),
-    ("trim", bar(6.6, 21.3, 24.0)),
+    ("body", outline([(3.0, 20), (3.0, 20), (4.0, 25.4), (8.2, 30.2), (10.9, 34.2), (11.6, 38), (11.6, 41), (11.6, 41)])),
+    ("shade", outline([(21, 21), (21, 21), (23.8, 27), (28.6, 32.4), (30.8, 36.6), (31.1, 42), (31.1, 42), (36, 42), (36, 42), (36, 21), (36, 21)], False)),
+    ("body", circle(MID, 13.9, 5.9)),
+    ("shade", outline([(26.0, 7), (26.0, 7), (27.0, 13), (24.6, 17.2), (18.5, 19.6), (18.5, 19.6), (22, 23), (22, 23), (31, 22), (31, 22), (31, 7), (31, 7)], False)),
+    ("trim", bar(6.5, 20.0, 22.7, 1.2)),
 ]
 ROOK = [
-    ("body", curve([(7.6, 18.2), (7.6, 18.2), (7.4, 25.0), (9.4, 32.5), (11.0, 36.4), (11.0, 36.4)])),
-    ("body", poly([(10.6, 7.6), (16.2, 7.6), (16.2, 11.4), (19.7, 11.4), (19.7, 7.6), (25.3, 7.6), (25.3, 11.4), (28.8, 11.4),
-                   (28.8, 7.6), (34.4, 7.6), (34.4, 14.6), (31.4, 18.4), (13.6, 18.4), (10.6, 14.6)])),
-    ("trim", bar(9.6, 17.4, 20.0)),
-] + foot(13.6)
+    ("body", outline([(6.9, 18), (6.9, 18), (7.3, 25), (8.5, 34), (8.5, 34)])),
+    ("shade", outline([(18, 20.6), (18, 20.6), (25.4, 22.2), (27.4, 27), (28.0, 34), (28.0, 34), (36, 34), (36, 34), (36, 18), (36, 18), (18, 18), (18, 18)], False)),
+    ("body", poly([(12.3, 8.8), (17.0, 7.9), (17.6, 12.0), (19.9, 11.9), (19.9, 7.6), (25.1, 7.6), (25.1, 11.9), (27.4, 12.0), (28.0, 7.9), (32.7, 8.8),
+                   (32.2, 15.2), (30.0, 19.0), (15.0, 19.0), (12.8, 15.2)])),
+    ("shade", outline([(30.2, 7), (30.2, 7), (29.8, 13.6), (26.6, 20), (26.6, 20), (35, 20), (35, 20), (35, 7), (35, 7)], False)),
+    ("line", "M14.40 19.20L30.60 19.20"),
+] + foot(neck=9.4)
+CUT = [(25.3, 9.5), (25.3, 9.5), (22.6, 14.2), (21.5, 20.8), (21.5, 20.8), (25.9, 21.6), (25.9, 21.6), (26.6, 17.0), (29.2, 12.9), (29.2, 12.9)]
 BISHOP = [
-    ("body", curve([(4.0, 26.5), (4.0, 26.5), (5.2, 31.0), (9.6, 36.4), (9.6, 36.4)])),
-    ("body", curve([(0, 6.9), (4.2, 10.6), (8.1, 16.6), (7.9, 21.6), (5.0, 26.0), (5.0, 26.0)])),
-    ("trim", circle(MID, 5.7, 2.35)),
-    ("trim", bar(7.4, 24.9, 27.6)),
-    ("dent", "M27.30 13.20L23.40 18.60"),
-] + foot(12.6)
+    ("body", outline([(22.5, 7.0), (22.5, 7.0)] + CUT + [(32.0, 18.0), (32.6, 24.0), (30.2, 30.2), (27.2, 34), (27.2, 34), (17.8, 34), (17.8, 34),
+                                                         (14.8, 30.2), (12.4, 24.0), (13.4, 17.4), (17.6, 11.4)], False)),
+    ("shade", outline([(30.0, 12), (30.0, 12), (30.2, 20), (28.4, 27), (22.6, 34), (22.6, 34), (36, 34), (36, 34), (36, 12), (36, 12)], False)),
+    ("body", circle(MID, 6.0, 2.7)),
+] + foot()
+TIPS = [(6.6, 12.6, 2.3), (14.0, 8.0, 2.4), (22.5, 6.3, 2.5), (31.0, 8.0, 2.4), (38.4, 12.6, 2.3)]
 QUEEN = [
-    ("body", curve([(6.4, 27.0), (6.4, 27.0), (7.6, 32.0), (10.4, 36.4), (10.4, 36.4)])),
-    ("body", poly([(6.4, 12.2), (12.9, 19.4), (14.4, 8.9), (19.5, 18.2), (22.5, 7.4), (25.5, 18.2), (30.6, 8.9), (32.1, 19.4), (38.6, 12.2),
-                   (33.6, 25.4), (32.0, 28.2), (13.0, 28.2), (11.4, 25.4)])),
-    ("trim", circle(5.9, 11.0, 2.1)), ("trim", circle(14.0, 7.6, 2.1)), ("trim", circle(MID, 5.9, 2.3)),
-    ("trim", circle(31.0, 7.6, 2.1)), ("trim", circle(39.1, 11.0, 2.1)),
-    ("trim", bar(9.8, 26.8, 29.5)),
-] + foot(13.6)
+    ("body", poly([(6.6, 13.4), (13.7, 21.2), (14.0, 9.0), (18.7, 20.0), (22.5, 7.4), (26.3, 20.0), (31.0, 9.0), (31.3, 21.2), (38.4, 13.4),
+                   (33.8, 25.6), (31.6, 34.0), (13.4, 34.0), (11.2, 25.6)])),
+    ("shade", outline([(38.6, 13), (38.6, 13), (33.0, 22.4), (28.4, 28.6), (20.6, 34), (20.6, 34), (40, 34), (40, 34), (40, 13), (40, 13)], False)),
+] + [("body", circle(*t)) for t in TIPS] + foot(neck=9.8)
+EYE = [(26.0, 26.9), (26.0, 26.9), (30.2, 24.4), (32.9, 20.6), (31.2, 17.4), (27.8, 17.2), (26.0, 19.2), (26.0, 19.2)]
 KING = [
-    ("body", curve([(6.4, 27.0), (6.4, 27.0), (7.6, 32.0), (10.4, 36.4), (10.4, 36.4)])),
-    ("body", curve([(0, 14.4), (0, 14.4), (4.6, 11.6), (10.2, 11.8), (13.4, 16.4), (12.2, 22.4), (9.4, 28.0), (9.4, 28.0)])),
-    ("trim", poly([(20.9, 2.4), (24.1, 2.4), (24.1, 5.2), (27.2, 5.2), (27.2, 8.3), (24.1, 8.3), (24.1, 14.6), (20.9, 14.6), (20.9, 8.3), (17.8, 8.3), (17.8, 5.2), (20.9, 5.2)])),
-    ("line", "M22.50 15.60L22.50 26.20"),
-    ("line", "M31.60 16.20C32.60 19.60 31.00 22.80 28.90 25.40"),
-    ("line", "M13.40 16.20C12.40 19.60 14.00 22.80 16.10 25.40"),
-    ("trim", bar(9.8, 26.8, 29.5)),
-] + foot(13.6)
+    ("body", poly([(20.7, 3.4), (24.3, 3.4), (24.3, 6.3), (27.4, 6.3), (27.4, 9.7), (24.3, 9.7), (24.7, 16), (20.3, 16), (20.7, 9.7), (17.6, 9.7), (17.6, 6.3), (20.7, 6.3)])),
+    ("body", outline([(0, 15.6), (0, 15.6), (3.6, 13.0), (9.4, 11.9), (14.2, 14.6), (15.2, 20.4), (12.4, 26.2), (9.0, 30.4), (8.2, 34), (8.2, 34)])
+     + outline(EYE, False) + outline(flip(EYE)[::-1], False)),
+    ("shade", outline([(34.2, 13), (34.2, 13), (35.4, 19.4), (32.4, 25.0), (27.6, 29.4), (25.2, 34), (25.2, 34), (40, 34), (40, 34), (40, 13), (40, 13)], False)),
+] + foot(neck=9.4)
 KNIGHT = [
-    ("body", curve([(11.2, 37.2), (11.2, 37.2), (12.6, 32.6), (17.6, 28.2), (20.6, 23.6), (20.6, 23.6), (17.2, 24.2), (14.0, 25.4),
-                    (12.4, 27.4), (9.6, 27.9), (7.2, 25.8), (6.9, 22.8), (9.4, 19.2), (11.8, 14.6), (15.2, 10.6), (15.2, 10.6),
-                    (15.0, 4.4), (15.0, 4.4), (18.4, 6.2), (20.6, 8.6), (20.6, 8.6), (27.6, 9.4), (33.2, 14.4), (35.4, 22.4), (34.8, 30.4), (33.4, 37.2), (33.4, 37.2)], mirrored=False)),
-    ("trim", curve([(20.6, 6.6), (20.6, 6.6), (28.6, 7.0), (35.2, 12.6), (37.8, 21.4), (36.8, 31.6), (36.8, 31.6), (34.4, 29.4), (34.4, 29.4), (34.2, 25.4), (34.2, 25.4), (31.9, 22.8), (31.9, 22.8), (31.8, 18.8), (31.8, 18.8), (28.7, 16.4), (28.7, 16.4), (27.4, 12.6), (27.4, 12.6), (24.0, 11.6), (20.9, 9.6), (20.9, 9.6)], mirrored=False)),
-    ("eye", circle(16.7, 15.6, 1.35)),
-    ("eye", circle(10.0, 23.4, .85)),
-    ("line", "M22.60 17.60C23.80 20.40 23.00 23.00 20.60 23.60"),
-] + foot(13.0)
+    ("body", outline([(14.2, 34), (14.2, 34), (15.8, 29.8), (20.2, 25.8), (22.4, 22.2), (22.2, 18.8), (22.2, 18.8), (19.8, 21.8), (16.0, 22.8), (13.6, 25.6), (13.6, 25.6),
+                      (10.4, 26.2), (7.0, 23.6), (7.0, 20.8), (10.8, 15.8), (12.6, 11.2), (16.0, 8.0), (16.0, 8.0),
+                      (17.4, 3.8), (17.4, 3.8), (21.4, 7.2), (21.4, 7.2), (28.4, 8.8), (33.4, 14.0), (35.0, 21.6), (33.6, 28.6), (31.8, 34), (31.8, 34)], False)),
+    ("shade", outline([(27.0, 7), (27.0, 7), (29.2, 12.4), (28.4, 15.0), (28.4, 15.0), (31.0, 17.2), (30.6, 21.0), (30.6, 21.0), (31.0, 24.4), (28.4, 27.0), (28.4, 27.0), (27.6, 31.0), (25.4, 34), (25.4, 34), (40, 34), (40, 34), (40, 7), (40, 7)], False)),
+    ("eye", outline([(14.6, 15.0), (14.6, 15.0), (15.9, 12.9), (18.0, 13.2), (18.0, 13.2), (17.4, 15.0)], False)),
+    ("eye", circle(9.8, 22.2, .7)),
+] + foot()
 
 PIECES = [("pawn", PAWN), ("knight", KNIGHT), ("bishop", BISHOP), ("rook", ROOK), ("queen", QUEEN), ("king", KING)]
 
 
 def svg(path):
     looks = {
-        "white": dict(a="#FFFDF6", b="#EADFC8", c="#C3B08C", out="#3A2E22", t1="#F6D884", t2="#B98324", line="#8A7452", eye="#3A2E22"),
-        "black": dict(a="#6A6872", b="#3A393F", c="#1F1E22", out="#0E0D10", t1="#F3CC6C", t2="#A8721B", line="#85838E", eye="#F3CC6C"),
+        "white": dict(body="#FCFAF4", shade="#D6CEBF", out="#453E36", trim="#E2B23F"),
+        "black": dict(body="#56535A", shade="#3F3D43", out="#211F24", trim="#E2B23F"),
     }
     s, side = [], 90
     s.append(f'<svg xmlns="http://www.w3.org/2000/svg" width="{side*8}" height="{side*4+140}"><defs>')
-    for c, l in looks.items():
-        s.append(f'<linearGradient id="{c}b" gradientUnits="userSpaceOnUse" x1="10" y1="8" x2="36" y2="38"><stop offset="0" stop-color="{l["a"]}"/><stop offset=".5" stop-color="{l["b"]}"/><stop offset="1" stop-color="{l["c"]}"/></linearGradient>')
-        s.append(f'<linearGradient id="{c}t" gradientUnits="userSpaceOnUse" x1="10" y1="8" x2="36" y2="38"><stop offset="0" stop-color="{l["t1"]}"/><stop offset="1" stop-color="{l["t2"]}"/></linearGradient>')
     s.append("</defs>")
     def draw(c, layers, x, y, size):
         l = looks[c]
@@ -137,12 +146,17 @@ def svg(path):
         for role, d in layers:
             if role in ("body", "trim"):
                 s.append(f'<path d="{d}" fill="{l["out"]}" stroke="{l["out"]}" stroke-width="2.5"/>')
-        for role, d in layers:
-            if role == "body": s.append(f'<path d="{d}" fill="url(#{c}b)"/>')
-            if role == "trim": s.append(f'<path d="{d}" fill="url(#{c}t)" stroke="{l["out"]}" stroke-width=".9"/>')
-            if role == "line": s.append(f'<path d="{d}" fill="none" stroke="{l["line"]}" stroke-width="1.2"/>')
-            if role == "dent": s.append(f'<path d="{d}" fill="none" stroke="{l["out"]}" stroke-width="3.4"/><path d="{d}" fill="none" stroke="url(#{c}t)" stroke-width="1.6"/>')
-            if role == "eye": s.append(f'<path d="{d}" fill="{l["eye"]}"/>')
+        before = ""
+        for i, (role, d) in enumerate(layers):
+            if role == "body":
+                before = d
+                s.append(f'<path d="{d}" fill="{l["body"]}"/>')
+            if role == "shade":
+                name = f"c{len(s)}"
+                s.append(f'<clipPath id="{name}"><path d="{before}"/></clipPath><path d="{d}" clip-path="url(#{name})" fill="{l["shade"]}"/>')
+            if role == "trim": s.append(f'<path d="{d}" fill="{l["trim"]}" stroke="{l["out"]}" stroke-width="1"/>')
+            if role == "line": s.append(f'<path d="{d}" fill="none" stroke="{l["out"]}" stroke-width="1.3"/>')
+            if role == "eye": s.append(f'<path d="{d}" fill="{l["out"]}"/>')
         s.append("</g>")
     d = dict(PIECES)
     back = ["rook", "knight", "bishop", "queen", "king", "bishop", "knight", "rook"]
@@ -158,14 +172,13 @@ def svg(path):
 
 
 def swift(path):
-    role = {"body": "body", "trim": "trim", "line": "line", "dent": "dent", "eye": "eye"}
     o = ["import ChessCore", "", "/// The flat pieces on a grid of 45 by 45, drawn by ci/pieces/flat.py. Change them there.", "enum FlatPieceShapes {",
-         "    enum Role { case body, trim, line, dent, eye }", "", "    static func layers(_ kind: PieceKind) -> [(role: Role, path: String)] {", "        switch kind {"]
+         "    enum Role { case body, shade, trim, line, eye }", "", "    static func layers(_ kind: PieceKind) -> [(role: Role, path: String)] {", "        switch kind {"]
     for k, layers in PIECES:
         o.append(f"        case .{k}: {k}")
     o += ["        }", "    }"]
     for k, layers in PIECES:
-        o += ["", f"    private static let {k}: [(role: Role, path: String)] = ["] + [f'        (.{role[r]}, "{d}"),' for r, d in layers] + ["    ]"]
+        o += ["", f"    private static let {k}: [(role: Role, path: String)] = ["] + [f'        (.{r}, "{d}"),' for r, d in layers] + ["    ]"]
     open(path, "w").write("\n".join(o) + "\n}\n")
 
 

@@ -83,12 +83,10 @@ struct PieceFinish {
     let trimRoughness: Double
     let trimMetal: Double
     let clearcoat: Float
-    /// Flat pieces: three steps of the body, two of the trim.
-    let flatBody: [Color]
-    let flatTrim: [Color]
+    /// Flat pieces: the body, its dark side and the outline.
+    let flatBody: Color
+    let flatShade: Color
     let outline: Color
-    let detail: Color
-    let eye: Color
 }
 
 struct PieceThemeStyle {
@@ -96,7 +94,7 @@ struct PieceThemeStyle {
     let black: PieceFinish
 
     private static let gold: [(at: Double, hex: UInt32)] = [(0, 0x5A3508), (0.35, 0xA86E1E), (0.8, 0xF0B040), (1, 0xFFCF66)]
-    private static let flatGold = [Color(hex: 0xF6D884), Color(hex: 0xB98324)]
+    static let flatGold = Color(hex: 0xE2B23F)
 
     static func forTheme(_ theme: PieceTheme) -> PieceThemeStyle { theme == .boxwood ? boxwood : classic }
 
@@ -105,14 +103,12 @@ struct PieceThemeStyle {
         white: PieceFinish(
             body: [(0, 0x8E7354), (0.3, 0xC4AC88), (0.65, 0xE9DCC0), (1, 0xF8F0DE)], trim: gold,
             roughness: 0.42, trimRoughness: 0.30, trimMetal: 0.45, clearcoat: 0.25,
-            flatBody: [Color(hex: 0xFFFDF6), Color(hex: 0xEADFC8), Color(hex: 0xC3B08C)], flatTrim: flatGold,
-            outline: Color(hex: 0x3A2E22), detail: Color(hex: 0x8A7452), eye: Color(hex: 0x3A2E22)
+            flatBody: Color(hex: 0xFCFAF4), flatShade: Color(hex: 0xD6CEBF), outline: Color(hex: 0x453E36)
         ),
         black: PieceFinish(
             body: [(0, 0x0C0B0D), (0.35, 0x1D1C20), (0.7, 0x37363C), (1, 0x53525A)], trim: gold,
             roughness: 0.38, trimRoughness: 0.30, trimMetal: 0.45, clearcoat: 0.30,
-            flatBody: [Color(hex: 0x6A6872), Color(hex: 0x3A393F), Color(hex: 0x1F1E22)], flatTrim: flatGold,
-            outline: Color(hex: 0x0E0D10), detail: Color(hex: 0x85838E), eye: Color(hex: 0xF3CC6C)
+            flatBody: Color(hex: 0x56535A), flatShade: Color(hex: 0x3F3D43), outline: Color(hex: 0x211F24)
         )
     )
 
@@ -121,14 +117,12 @@ struct PieceThemeStyle {
         white: PieceFinish(
             body: [(0, 0x5A3514), (0.3, 0xA87438), (0.65, 0xDDB273), (1, 0xF0CF98)], trim: gold,
             roughness: 0.46, trimRoughness: 0.30, trimMetal: 0.45, clearcoat: 0.20,
-            flatBody: [Color(hex: 0xF8DFAE), Color(hex: 0xE2BC7E), Color(hex: 0xB9884A)], flatTrim: flatGold,
-            outline: Color(hex: 0x40240F), detail: Color(hex: 0x8C5F2C), eye: Color(hex: 0x40240F)
+            flatBody: Color(hex: 0xF4D7A2), flatShade: Color(hex: 0xD3A86A), outline: Color(hex: 0x43280F)
         ),
         black: PieceFinish(
             body: [(0, 0x1A0805), (0.35, 0x3A140D), (0.7, 0x642A1C), (1, 0x86402C)], trim: gold,
             roughness: 0.42, trimRoughness: 0.30, trimMetal: 0.45, clearcoat: 0.25,
-            flatBody: [Color(hex: 0x9A4C36), Color(hex: 0x66291B), Color(hex: 0x3A130C)], flatTrim: flatGold,
-            outline: Color(hex: 0x1E0805), detail: Color(hex: 0xC27A5E), eye: Color(hex: 0xF3CC6C)
+            flatBody: Color(hex: 0x86402E), flatShade: Color(hex: 0x632B1E), outline: Color(hex: 0x260C06)
         )
     )
 }

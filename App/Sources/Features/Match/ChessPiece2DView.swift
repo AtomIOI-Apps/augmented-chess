@@ -25,10 +25,7 @@ struct ChessPiece2DView: View {
             context.translateBy(x: 0, y: -0.8)
 
             func stroke(_ width: CGFloat) -> StrokeStyle { StrokeStyle(lineWidth: width, lineCap: .round, lineJoin: .round) }
-            func shading(_ colors: [Color]) -> GraphicsContext.Shading {
-                .linearGradient(Gradient(colors: colors), startPoint: CGPoint(x: 10, y: 8), endPoint: CGPoint(x: 36, y: 38))
-            }
-            let body = shading(finish.flatBody), trim = shading(finish.flatTrim), outline = GraphicsContext.Shading.color(finish.outline)
+            let outline = GraphicsContext.Shading.color(finish.outline)
             let shapes = layers.filter { $0.role == .body || $0.role == .trim }
 
             // One silhouette first: only its rim stays in view, so no outline runs through the piece.
@@ -41,20 +38,22 @@ struct ChessPiece2DView: View {
                 context.fill(layer.path, with: outline)
                 context.stroke(layer.path, with: outline, style: stroke(2.5))
             }
+            var shaded = context
             for layer in layers {
                 switch layer.role {
                 case .body:
-                    context.fill(layer.path, with: body)
+                    context.fill(layer.path, with: .color(finish.flatBody))
+                    shaded = context
+                    shaded.clip(to: layer.path)
+                case .shade:
+                    shaded.fill(layer.path, with: .color(finish.flatShade))
                 case .trim:
-                    context.fill(layer.path, with: trim)
-                    context.stroke(layer.path, with: outline, style: stroke(0.9))
+                    context.fill(layer.path, with: .color(PieceThemeStyle.flatGold))
+                    context.stroke(layer.path, with: outline, style: stroke(1))
                 case .line:
-                    context.stroke(layer.path, with: .color(finish.detail), style: stroke(1.2))
-                case .dent:
-                    context.stroke(layer.path, with: outline, style: stroke(3.4))
-                    context.stroke(layer.path, with: trim, style: stroke(1.6))
+                    context.stroke(layer.path, with: outline, style: stroke(1.3))
                 case .eye:
-                    context.fill(layer.path, with: .color(finish.eye))
+                    context.fill(layer.path, with: outline)
                 }
             }
         }
