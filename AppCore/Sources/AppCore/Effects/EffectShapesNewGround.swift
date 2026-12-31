@@ -111,6 +111,13 @@ extension EffectSurface {
         var light = EffectSurface(look: .rainbow, tint: .one, opacity: alpha, additive: true)
         var stars = EffectSurface(look: .picture, tint: [0.92, 0.92, 1], opacity: alpha, additive: true)
 
+        /// The faint clouds in the dark, on walls and floor alike, fading as it gets deeper.
+        func cloud(_ p: SIMD3<Float>) -> SIMD2<Float> {
+            let y = -p.y, cloud = 0.5 + 0.5 * Fx.sine(p.x * 31 + y * 17) * Fx.sine(p.z * 27 - y * 23)
+            let left = Fx.seg(y, 0.065, 0.14) * Fx.lerp(1, 0.5, Fx.seg(y, 0.2, floor))
+            return SIMD2((0.23 + 0.10 * cloud + 3.5) / 8, ramp((0.03 + 0.13 * cloud) * left))
+        }
+
         for copy in batch.copies {
             let c = SIMD2(copy.at.x, copy.at.z), seen = SIMD2(eye.x, eye.z)
             /// How far a point `depth` below an entry point lies further away from the eye.
@@ -161,10 +168,7 @@ extension EffectSurface {
                         let line = Fx.io(1 - Fx.clamp(abs(y - 0.035) / 0.03))
                         return SIMD2((((axis == 0 ? p.z : p.x) * 6.6) + y * 4 + 3.5) / 8, ramp(0.42 * glow * line))
                     }
-                    rows([0.065, 0.12, 0.2, 0.32, floor], &light) { p, y in
-                        let cloud = 0.5 + 0.5 * Fx.sine(p.x * 31 + y * 17) * Fx.sine(p.z * 27 - y * 23)
-                        return SIMD2((0.23 + 0.10 * cloud + 3.5) / 8, ramp((0.03 + 0.13 * cloud) * Fx.seg(y, 0.065, 0.14)))
-                    }
+                    rows([0.065, 0.12, 0.2, 0.32, floor], &light) { p, _ in cloud(p) }
                 }
             }
             let (x0, x1) = range(0, floor), (z0, z1) = range(1, floor)
@@ -172,6 +176,12 @@ extension EffectSurface {
                 let p: [SIMD3<Float>] = [[x0, -floor, z0], [x1, -floor, z0], [x0, -floor, z1], [x1, -floor, z1]]
                 for q in [0, 1, 2, 1, 3, 2] {
                     night.vertices.append(EffectVertex(px: p[q].x, py: p[q].y, pz: p[q].z, nx: 0, ny: 1, nz: 0, u: 0.01, v: ramp(1)))
+                }
+                for i in 0..<16 {
+                    for (u, v) in [(0, 0), (1, 0), (0, 1), (1, 0), (1, 1), (0, 1)] {
+                        let p = SIMD3(Fx.lerp(x0, x1, Float(i % 4 + u) / 4), -floor, Fx.lerp(z0, z1, Float(i / 4 + v) / 4)), t = cloud(p)
+                        light.vertices.append(EffectVertex(px: p.x, py: p.y, pz: p.z, nx: 0, ny: 1, nz: 0, u: t.x, v: t.y))
+                    }
                 }
             }
 
@@ -194,6 +204,8 @@ extension EffectSurface {
                 }
             }
         }
+        // The picture of the dark lets a sixth of what lies behind it through: drawn three times, nothing is left.
+        night.vertices += night.vertices + night.vertices
         return [night, light, stars].map { surface in
             var surface = surface
             surface.measure()
