@@ -142,6 +142,12 @@ final class EffectBoard: EffectHost {
         director.level = .now(setting: access.snapshot()?.effectSetting ?? .full, reduceMotion: reduceMotion)
     }
 
+    /// The deep under a missing square and everything that faces the player are drawn for one place of the camera.
+    /// With the clock running the next frame does it anyway.
+    func cameraMoved() {
+        if frames == nil { director.drawFrame() }
+    }
+
     private var isBlack: Bool { access.snapshot()?.viewer == .black }
 
     // MARK: EffectHost
