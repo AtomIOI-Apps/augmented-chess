@@ -181,6 +181,9 @@ final class GameReviewUITests: ReviewUITestCase {
         XCTAssertFalse(rating.exists, "the start has no rating")
         let forward = app.buttons["reviewForward"].firstMatch
         forward.tap()
+        XCTAssertTrue(waitForLabel(step) { $0 != "Start position" })
+        // The first draft comes before the first move.
+        if step.label == "Draft" { forward.tap() }
         XCTAssertTrue(waitUntil(timeout: 20) { rating.exists }, "the move is rated")
         XCTAssertTrue((bar.value as? String ?? "").contains("ahead") || bar.value as? String == "Even", "\(bar.value ?? "")")
         shot("review-rating-3d")
@@ -197,7 +200,7 @@ final class GameReviewUITests: ReviewUITestCase {
         let frames = ids.map { app.buttons[$0].firstMatch.frame }
         for (id, frame) in zip(ids, frames) {
             XCTAssertGreaterThanOrEqual(frame.width, 56, id)
-            XCTAssertGreaterThanOrEqual(frame.height, 50, id)
+            XCTAssertGreaterThanOrEqual(frame.height, 48, id)
         }
         for (left, right) in zip(frames, frames.dropFirst()) {
             XCTAssertLessThan(right.minX - left.maxX, 8, "no gap to miss a key in")

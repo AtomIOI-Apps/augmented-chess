@@ -30,7 +30,7 @@ final class GardenSeatTests: XCTestCase {
         [1.2, -0.022855, 13.632691, 22.433237, 0.5, 1.332047, 1412.940592, -0.022498, 1, 311.293258, 473.425093],
         [1.35, 0, 13.539922, 22.606121, 0.5, 1.343904, 1414.89386, 0, 1, 310.011892, 473.772593]
     ]
-    private let framings: [GardenSeat.Framing] = [.match, .fitted]
+    private let framings: [GardenSeat.Framing] = [.match, .fitted, .review]
 
     func testFlightMatchesTheApprovedMockUp() throws {
         try checkFlight(fittedMockUp, .fitted)
@@ -74,7 +74,7 @@ final class GardenSeatTests: XCTestCase {
         }
     }
 
-    /// The review and the loop on a card's page keep the seat they were designed for.
+    /// The loop on a card's page keeps the seat it was designed for.
     func testTheFittedSeatHasNotMoved() {
         let camera = GardenSeat(size: phone, framing: .fitted).boardCamera
         XCTAssertEqual(camera.y, 3.545396, accuracy: 1e-5)

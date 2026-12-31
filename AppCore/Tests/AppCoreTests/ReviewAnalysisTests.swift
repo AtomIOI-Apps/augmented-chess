@@ -6,6 +6,14 @@ import ChessCore
 final class ReviewAnalysisTests: XCTestCase {
     private let engine = ChessEngine(catalog: AugmentCatalog.forRules(rulesVersion)!)
 
+    /// Few positions: the tests are not built for speed.
+    private var judge: MoveJudge {
+        var judge = MoveJudge(engine: engine)
+        judge.botNodes = 6_000
+        judge.nodeLimit = 3_000
+        return judge
+    }
+
     private func state(_ fen: String) throws -> MatchState {
         try engine.newMatch(MatchConfig(seed: MatchSeed(1), rules: .current, clock: nil, draft: .none, startFEN: fen))
     }
@@ -16,7 +24,7 @@ final class ReviewAnalysisTests: XCTestCase {
 
     private func rating(_ from: String, _ to: String, _ fen: String) throws -> MoveRating {
         let state = try state(fen)
-        let verdict = try XCTUnwrap(MoveJudge(engine: engine).judge(state, played: action(from, to, in: state)))
+        let verdict = try XCTUnwrap(judge.judge(state, played: action(from, to, in: state)))
         return .of(best: verdict.score, played: try XCTUnwrap(verdict.played))
     }
 
@@ -24,14 +32,33 @@ final class ReviewAnalysisTests: XCTestCase {
 
     func testFindsMatesAndCountsTheirTurns() throws {
         let one = try state("6k1/5ppp/8/8/8/8/8/R5K1 w - - 0 1")
-        let verdict = try XCTUnwrap(MoveJudge(engine: engine).judge(one))
+        let verdict = try XCTUnwrap(judge.judge(one))
         XCTAssertEqual(verdict.best, try action("a1", "a8", in: one))
         XCTAssertEqual(PositionScore(verdict.score, for: .white), .mate(.white, 1))
         // Two Rooks need one quiet move first.
         let two = try state("7k/8/8/8/8/8/R7/1R4K1 w - - 0 1")
-        XCTAssertEqual(PositionScore(try XCTUnwrap(MoveJudge(engine: engine).judge(two)).score, for: .white), .mate(.white, 2))
+        XCTAssertEqual(PositionScore(try XCTUnwrap(judge.judge(two)).score, for: .white), .mate(.white, 2))
         // The other side sees the same mate coming.
         XCTAssertEqual(PositionScore(-(MoveJudge.mate - 2), for: .black), .mate(.white, 1))
+    }
+
+    /// Matches from before checkmate ended them are judged without the bots' search.
+    func testJudgesOldRulesToo() throws {
+        let fen = "4k3/8/8/3q4/4P3/8/8/3QK3 w - - 0 1"
+        for number in [2, 3] {
+            let old = ChessEngine(catalog: try XCTUnwrap(AugmentCatalog.forRules(number)))
+            let rules = try XCTUnwrap(RuleConfig.forRules(number))
+            let state = try old.newMatch(MatchConfig(seed: MatchSeed(1), rules: rules, clock: nil, draft: .none, startFEN: fen))
+            var judge = MoveJudge(engine: old)
+            judge.nodeLimit = 3_000
+            let played = try XCTUnwrap(old.resolveMove(state, from: .named("e1"), to: .named("f2")))
+            for verdict in [judge.judge(state, played: played), judge.judgeAlone(state, played: played)] {
+                let verdict = try XCTUnwrap(verdict)
+                let takes = ["e4", "d1"].map { old.resolveMove(state, from: .named($0), to: .named("d5")) }
+                XCTAssertTrue(takes.contains(verdict.best), "one of the two takes the Queen")
+                XCTAssertEqual(MoveRating.of(best: verdict.score, played: try XCTUnwrap(verdict.played)), .blunder)
+            }
+        }
     }
 
     func testRatesMoves() throws {
@@ -59,7 +86,7 @@ final class ReviewAnalysisTests: XCTestCase {
         config.draft.stagesAfterFullTurns = [1]
         var state = try engine.newMatch(config)
         try engine.apply(action("e8", "e7", in: state), by: .black, elapsedMs: 0, to: &state)
-        let verdict = try XCTUnwrap(MoveJudge(engine: engine).judge(state, played: action("d1", "d5", in: state)))
+        let verdict = try XCTUnwrap(judge.judge(state, played: action("d1", "d5", in: state)))
         XCTAssertEqual(MoveRating.of(best: verdict.score, played: try XCTUnwrap(verdict.played)), .blunder)
     }
 
@@ -87,6 +114,7 @@ final class ReviewAnalysisTests: XCTestCase {
             return XCTFail("the demo game loads")
         }
         let analysis = ReviewAnalysis(game, focus: game.steps.count - 1)
+        analysis.judge = judge
         let begun = ContinuousClock.now
         analysis.start()
         while !analysis.isDone, ContinuousClock.now - begun < .seconds(300) { try await Task.sleep(for: .milliseconds(50)) }
@@ -113,6 +141,7 @@ final class ReviewAnalysisTests: XCTestCase {
             return XCTFail("the demo game loads")
         }
         let analysis = ReviewAnalysis(game, focus: 5)
+        analysis.judge = judge
         analysis.start(workers: 1)
         while analysis.scores.isEmpty { try await Task.sleep(for: .milliseconds(20)) }
         XCTAssertEqual(Array(analysis.scores.keys), [5], "the shown step comes first")

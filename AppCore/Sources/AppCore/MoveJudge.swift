@@ -1,5 +1,6 @@
-// How good a position is and how good a move was, for the review of a finished game. A small search
-// of its own: unlike a bot it has no noise and says what the played move was worth as well.
+// How good a position is and how good a move was, for the review of a finished game. It asks the search
+// of the bots, without their mistakes. Games from before checkmate ended a match (rules 1 and 2), which
+// that search doesn't know, get a small search of their own.
 
 import ChessCore
 
@@ -26,6 +27,10 @@ public struct MoveJudge: Sendable {
     /// Positions looked at. A search that runs out keeps its last finished depth, so the answer never
     /// depends on how fast the phone is.
     var nodeLimit = 12_000
+    /// The same for the bots' search, which is far quicker.
+    var botNodes = 150_000
+    /// Below the bots' own limit, at which they don't look ahead when there is only one thing to play.
+    private static let botDepth = 24
     private let scorer: BotPlayer
 
     init(engine: ChessEngine) {
@@ -37,6 +42,36 @@ public struct MoveJudge: Sendable {
     func judge(_ state: MatchState, played: Action? = nil) -> Verdict? {
         let state = Self.searchState(for: state)
         guard state.outcome == nil else { return nil }
+        return askBots(state, played: played) ?? judgeAlone(state, played: played)
+    }
+
+    private func askBots(_ state: MatchState, played: Action?) -> Verdict? {
+        let search = BotSearch(engine: engine)
+        guard let answer = search.answer(in: state, limit: .init(depth: Self.botDepth, nodes: botNodes, seconds: 6)),
+              let best = answer.choices.first else { return nil }
+        var verdict = Verdict(score: Self.fromBots(best.score), best: best.action, isForced: answer.choices.count == 1,
+                              depth: answer.depth)
+        guard let played else { return verdict }
+        if played == best.action {
+            verdict.played = verdict.score
+        } else {
+            // As deep as the best move was looked at, or the two could not be compared.
+            guard let score = search.score(of: played, in: state,
+                                           limit: .init(depth: max(1, answer.depth), nodes: botNodes * 2, seconds: 6))
+            else { return nil }
+            verdict.played = Self.fromBots(score)
+            verdict.isForced = false
+        }
+        return verdict
+    }
+
+    /// The bots' search has its own number for a mate.
+    static func fromBots(_ score: Int) -> Int {
+        guard abs(score) > BotSearch.surelyWon else { return score }
+        return score > 0 ? score - BotSearch.mate + mate : score + BotSearch.mate - mate
+    }
+
+    func judgeAlone(_ state: MatchState, played: Action? = nil) -> Verdict? {
         let color = state.sideToMove
         var root = ordered(actions(state), in: state).compactMap { action in
             next(action, in: state).map { (action: action, state: $0) }

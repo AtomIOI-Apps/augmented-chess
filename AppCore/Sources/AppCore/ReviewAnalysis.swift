@@ -32,10 +32,10 @@ public enum MoveRating: String, CaseIterable, Sendable {
         let lost = PositionScore.chance(best) - PositionScore.chance(played)
         return switch lost {
         case ..<0.005: .best
-        case ..<0.025: .excellent
-        case ..<0.06: .good
-        case ..<0.11: .inaccuracy
-        case ..<0.20: .mistake
+        case ..<0.03: .excellent
+        case ..<0.08: .good
+        case ..<0.14: .inaccuracy
+        case ..<0.22: .mistake
         default: .blunder
         }
     }
@@ -124,11 +124,13 @@ public final class ReviewAnalysis {
     public private(set) var marks: [Int: Mark] = [:]
     public private(set) var isDone = false
 
+    @ObservationIgnored var judge: MoveJudge
     @ObservationIgnored private var open: Set<Int>
     @ObservationIgnored private var workers: [Task<Void, Never>] = []
 
     public init(_ game: ReviewGame, focus: Int) {
         self.game = game
+        judge = MoveJudge(engine: game.engine)
         self.focus = focus
         open = Set(game.steps.indices)
     }
@@ -152,11 +154,11 @@ public final class ReviewAnalysis {
     /// Goes on where it stopped. Two at a time, so the board stays smooth.
     public func start(workers count: Int = 2) {
         guard workers.isEmpty, !open.isEmpty else { return }
-        let game = game
+        let game = game, judge = judge
         workers = (0..<count).map { _ in
             Task.detached(priority: .medium) { [weak self] in
                 while let index = await self?.take() {
-                    let finding = Self.find(index, in: game)
+                    let finding = Self.find(index, in: game, judge: judge)
                     await self?.add(finding, at: index)
                 }
             }
@@ -182,13 +184,12 @@ public final class ReviewAnalysis {
         isDone = open.isEmpty && scores.count == game.steps.count
     }
 
-    nonisolated static func find(_ index: Int, in game: ReviewGame) -> Finding {
+    nonisolated static func find(_ index: Int, in game: ReviewGame, judge: MoveJudge) -> Finding {
         let step = game.steps[index]
         if step.kind == .end { return Finding(score: .over(game.record.winner)) }
         let state = game.state(at: index)
         if let outcome = state.outcome { return Finding(score: .over(outcome.winner)) }
         let next = game.steps.indices.contains(index + 1) ? game.steps[index + 1] : nil
-        let judge = MoveJudge(engine: game.engine)
         guard let verdict = judge.judge(state, played: next?.action) else { return Finding() }
         var finding = Finding(score: PositionScore(verdict.score, for: state.sideToMove))
         if let played = verdict.played, let action = next?.action {
