@@ -52,8 +52,13 @@ struct MatchPathBar: View {
             .accessibilityIdentifier("matchPathOpen")
             .accessibilityShowsLargeContentViewer { Label("All moves", systemImage: "list.bullet") }
         }
-        .background(alignment: .leading) {
-            Image("path-hedge").resizable().scaledToFill().accessibilityHidden(true)
+        .background {
+            // On something clear, or the picture's own width counts as the bar's.
+            Color.clear
+                .overlay(alignment: .leading) { Image("path-hedge").resizable().scaledToFill() }
+                .clipped()
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
         }
         .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
         .overlay {
