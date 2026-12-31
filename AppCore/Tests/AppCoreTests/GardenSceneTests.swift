@@ -162,15 +162,40 @@ final class GardenSceneTests: XCTestCase {
         }
     }
 
-    func testTableIsSetUpForAGame() {
-        let pieces = GardenScene.tablePieces
-        XCTAssertEqual(pieces.count, 32)
-        XCTAssertEqual(pieces.map(\.z), pieces.map(\.z).sorted(by: >))
-        XCTAssertEqual(Set(pieces.map(\.sprite)).count, 12)
-        XCTAssertEqual(pieces.filter { $0.sprite == "garden-board-pawn-light" }.count, 8)
-        XCTAssertEqual(pieces.last?.sprite, "garden-board-rook-light")
-        XCTAssertTrue(pieces.allSatisfy { abs($0.x) < GardenScene.tableHalfWidth })
-        XCTAssertTrue(pieces.allSatisfy { $0.z > GardenScene.tableFront && $0.z < GardenScene.tableBack })
+    func testTheFlightEndsAtTheMatchCamera() {
+        for size in phones {
+            let camera = GardenFlight.camera(at: GardenFlight.duration, idle: 0, size: size)
+            let seat = GardenSeat(size: size)
+            XCTAssertEqual(camera.onBoard.x, 0, accuracy: 1e-9)
+            XCTAssertEqual(camera.onBoard.y, seat.boardCamera.y, accuracy: 1e-9)
+            XCTAssertEqual(camera.onBoard.z, seat.boardCamera.z, accuracy: 1e-9)
+            XCTAssertEqual(camera.pitch, seat.pitch, accuracy: 1e-9)
+            // The garden is drawn enlarged; the 3D board's camera is not.
+            XCTAssertEqual(camera.fieldOfViewDegrees(heights: 1 / GardenScene.overscan),
+                           GardenSeat.Framing.match.fieldOfViewDegrees, accuracy: 1e-9)
+        }
+    }
+
+    func testBoardAreaHoldsTheBoardAndItsPieces() throws {
+        for size in phones {
+            let view = CGRect(origin: .zero, size: size)
+            for t in flightTimes {
+                let camera = GardenFlight.camera(at: t, idle: 0, size: size)
+                let area = try XCTUnwrap(GardenScene.boardArea(camera: camera, size: size), "at \(t)")
+                XCTAssertTrue(view.contains(area))
+                for x in [-0.42, 0.42] {
+                    for z in [-0.42, 0.42] {
+                        for y in [0, 0.238] {
+                            let p = try XCTUnwrap(GardenScene.project(
+                                x: x * GardenSeat.boardScale, y: GardenScene.boardSurface + y * GardenSeat.boardScale,
+                                z: GardenScene.tableZ + z * GardenSeat.boardScale, camera: camera, size: size))
+                            let at = CGPoint(x: p.x, y: p.y)
+                            XCTAssertTrue(area.contains(at) || !view.contains(at), "\(at) at \(t)")
+                        }
+                    }
+                }
+            }
+        }
     }
 
     func testUnrollingUndoesTheCameraRoll() {

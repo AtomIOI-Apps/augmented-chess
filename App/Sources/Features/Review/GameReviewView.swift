@@ -237,7 +237,7 @@ struct GameReviewView: View {
         ZStack {
             themeGradient(style: style)
             if !isTopDown {
-                GardenStill(forMatch: true, framing: .fitted)
+                GardenStill(framing: .fitted)
                     .equatable()
                     .ignoresSafeArea()
                 themeGradient(style: style)
