@@ -92,6 +92,13 @@ extension ChessEngine {
         return after
     }
 
+    /// Has the position now on the board been there before in this match? Counted since the last change
+    /// that cannot be undone, as for the draw by repetition.
+    public func hasOccurredBefore(_ s: MatchState) -> Bool {
+        guard let history = s.positionHistory, let now = history.last else { return false }
+        return history.dropLast().contains(now)
+    }
+
     /// May `m` follow `prefix` in a turn of grant `g` that began in `start`? The first step must be a
     /// legal single move, so a legal pair always means there is a legal single move too. Later
     /// steps are judged by the whole turn up to there.

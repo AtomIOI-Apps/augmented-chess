@@ -100,7 +100,7 @@ final class BotTests: XCTestCase {
     /// Saved matches and choices store these ids.
     func testRosterKeepsItsBots() {
         let expected = ["pip": 300, "nell": 450, "otto": 600, "theo": 900, "isla": 1180, "bram": 1320, "elena": 1442,
-                        "marcus": 1560, "sora": 1680, "vivienne": 1820, "warden": 2000]
+                        "marcus": 1560, "sora": 1680, "vivienne": 1820, "warden": 2200]
         XCTAssertEqual(Dictionary(uniqueKeysWithValues: BotRoster.all.map { ($0.id, $0.rating) }), expected)
     }
 
