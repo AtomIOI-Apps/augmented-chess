@@ -101,7 +101,7 @@ public final class OnlineSession {
     // MARK: The current attempt
 
     private enum Opening {
-        case create(name: String, picture: String?, clock: ClockConfig?)
+        case create(name: String, picture: String?, clock: ClockConfig?, kind: GameKind)
         case join(code: String, name: String, picture: String?)
         case resume
     }
@@ -171,9 +171,10 @@ public final class OnlineSession {
     // MARK: - Commands
 
     /// `picture`: raw value of a `ProfilePicture`, for the friend to see.
-    public func create(name: String, picture: String? = nil, timeControl: TimeControl) {
+    public func create(name: String, picture: String? = nil, timeControl: TimeControl,
+                       kind: GameKind = .augmented) {
         guard canBegin else { return }
-        begin(.create(name: name, picture: picture, clock: timeControl.clock))
+        begin(.create(name: name, picture: picture, clock: timeControl.clock, kind: kind))
     }
 
     public func join(code: String, name: String, picture: String? = nil) {
@@ -323,8 +324,9 @@ public final class OnlineSession {
     private func open() {
         let first: ClientMessage
         switch opening {
-        case .create(let name, let picture, let clock):
-            first = .create(versions: .current, name: name, clock: clock, picture: picture)
+        case .create(let name, let picture, let clock, let kind):
+            first = .create(versions: .current, name: name, clock: clock, picture: picture,
+                            augments: kind == .augmented)
         case .join(let code, let name, let picture):
             first = .join(versions: .current, code: code, name: name, picture: picture)
         case .resume:
