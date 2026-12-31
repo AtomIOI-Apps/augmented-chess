@@ -6,6 +6,9 @@ import ChessCore
 /// ahead on the right. It moves along by itself; a tap opens the full list of moves.
 struct MatchPathBar: View {
     let controller: MatchController
+    /// Beside the menu button of a short phone. The blank turns are narrower there, so that the running
+    /// turn and the next augment are both in view.
+    let isNarrow: Bool
     let onOpen: () -> Void
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -62,7 +65,8 @@ struct MatchPathBar: View {
         switch stop.kind {
         case .turn(let number, let white, let black):
             // VoiceOver has the button beside it, which names the last move and opens the list.
-            PathTurn(number: number, white: white, black: black, progress: stop.progress, lastMove: lastMove)
+            PathTurn(number: number, white: white, black: black, progress: stop.progress, lastMove: lastMove,
+                     blank: isNarrow && stop.progress == .ahead ? 16 : 20)
                 .accessibilityHidden(true)
         case .draft(let tier, let picks, let turnsLeft):
             PathDraft(tier: tier, picks: picks, turnsLeft: turnsLeft, progress: stop.progress)
@@ -91,6 +95,7 @@ private struct PathTurn: View {
     let black: [LiveMove]
     let progress: PathProgress
     let lastMove: Int?
+    let blank: CGFloat
 
     private var isBlank: Bool { white.isEmpty && black.isEmpty }
 
@@ -100,7 +105,7 @@ private struct PathTurn: View {
                 Text("\(number)")
                     .font(.system(size: 11, weight: progress == .current ? .bold : .medium).monospacedDigit())
                     .foregroundStyle(progress == .current ? Palette.sage700 : Palette.ink2.opacity(0.55))
-                    .frame(width: 22)
+                    .frame(width: blank)
             } else {
                 HStack(spacing: 3) {
                     Text("\(number)")
@@ -159,10 +164,10 @@ private struct PathDraft: View {
     var body: some View {
         Group {
             if progress == .done {
-                HStack(spacing: 3) {
-                    // Both players may draft the same card.
+                // White's over Black's, like the moves. Both players may draft the same card.
+                VStack(spacing: 1) {
                     ForEach(Array(picks.enumerated()), id: \.offset) { _, id in
-                        if let info = AugmentLibrary.info(id) { AugmentArt(info: info).frame(width: 24, height: 24) }
+                        if let info = AugmentLibrary.info(id) { AugmentArt(info: info).frame(width: 17, height: 17) }
                     }
                     if picks.isEmpty { Image(systemName: "sparkles").font(.system(size: 13, weight: .semibold)) }
                 }

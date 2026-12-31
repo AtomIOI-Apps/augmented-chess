@@ -780,7 +780,7 @@ struct MatchView: View {
 
         let actions = MatchActions(controller: controller)
         if layout.foeCards != nil || actions.isIdle {
-            MatchPathBar(controller: controller) { showMoves = true }
+            MatchPathBar(controller: controller, isNarrow: layout.foeCards == nil) { showMoves = true }
                 .placed(in: layout.path)
                 .transition(.opacity)
         }

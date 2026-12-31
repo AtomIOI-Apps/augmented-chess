@@ -106,7 +106,7 @@ final class LiveMovesTests: XCTestCase {
         match.pickDraft(slot: 0)
         match.pickDraft(slot: 1)
         guard case .draft(_, let picks, _) = try stop("draft-0").kind else { return XCTFail() }
-        XCTAssertEqual(picks, match.moves[0].text.cards)
+        XCTAssertEqual(picks, [PlayerColor.white, .black].flatMap { match.state[player: $0].augments.map(\.id) }, "White's stands first, like White's moves")
         XCTAssertEqual(try stop("draft-0").progress, .done)
         XCTAssertEqual(try stop("turn-1").progress, .current)
         XCTAssertEqual(match.path.lookout, "draft-1")
@@ -127,10 +127,10 @@ final class LiveMovesTests: XCTestCase {
 
     func testThePathOfClassicChess() {
         let match = duel(augments: false)
-        XCTAssertEqual(match.path.stops.map(\.id), (1...5).map { "turn-\($0)" })
+        XCTAssertEqual(match.path.stops.map(\.id), (1...21).map { "turn-\($0)" })
         XCTAssertEqual(match.path.lookout, "turn-3")
         play(match, "e2e4", "e7e5")
-        XCTAssertEqual(match.path.stops.last?.id, "turn-6")
+        XCTAssertEqual(match.path.stops.last?.id, "turn-22")
         XCTAssertEqual(match.path.lookout, "turn-4")
     }
 
