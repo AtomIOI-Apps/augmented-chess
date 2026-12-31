@@ -16,6 +16,10 @@ struct StartCard: View {
     @Environment(AppStore.self) private var store
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
+    /// On a short phone the card is a little lower, so that a waiting match above it leaves the garden free.
+    static let isShort = UIScreen.main.bounds.height < 700
+    private static let stageHeight: CGFloat = isShort ? 91 : 94
+
     private static let duelTimes: [TimeControl] = [.blitz3, .blitz5, .rapid10, .untimed]
 
     private var prefs: QuickStartPrefs { store.profile.prefs }
@@ -36,7 +40,7 @@ struct StartCard: View {
                     .padding(.top, 8)
             }
         }
-        .padding(.bottom, 11)
+        .padding(.bottom, Self.isShort ? 9 : 11)
         .cardSurface(radius: 26)
         .padding(.top, RivalStatues.overhang)
     }
@@ -51,9 +55,9 @@ struct StartCard: View {
                 store.update { $0.lastSeenStreak = seen }
             }
             .padding(.horizontal, 10)
-        case .bot: botStage.frame(height: 94, alignment: .top)
-        case .samePhone: DuelPlates().frame(height: 94)
-        case .online: onlineStage.frame(height: 94)
+        case .bot: botStage.frame(height: Self.stageHeight, alignment: .top)
+        case .samePhone: DuelPlates().frame(height: Self.stageHeight)
+        case .online: onlineStage.frame(height: Self.stageHeight)
         }
     }
 
