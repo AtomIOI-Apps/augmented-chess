@@ -12,16 +12,19 @@ struct SavedMatchCard: View {
         case .none:
             EmptyView()
         case .waiting(let match):
-            VStack(alignment: .leading, spacing: 10) {
+            // Side by side, so that it leaves the garden free above the start card.
+            HStack(spacing: 12) {
                 VStack(alignment: .leading, spacing: 4) {
                     Text("Match in progress").capsStyle()
                     title(match.title)
                     note(match.turn)
                 }
+                .frame(maxWidth: .infinity, alignment: .leading)
                 .accessibilityElement(children: .combine)
                 .accessibilityIdentifier("continueMatchCard")
                 Button("Continue", action: onContinue)
-                    .buttonStyle(.primary)
+                    .buttonStyle(.primary(height: 46))
+                    .frame(width: 128)
                     .accessibilityIdentifier("continueMatch")
             }
             .padding(14)

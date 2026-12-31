@@ -74,12 +74,13 @@ struct BotWheel: View {
                 .accessibilityIdentifier("bot-\(bot.id)")
             }
         }
+        // On the bots alone: the empty seats are no places to stop at.
+        .scrollTargetLayout()
         .background(alignment: .leading) { emptySeats(1).offset(x: -2 * (Self.seat + Self.gap)) }
         .background(alignment: .trailing) { emptySeats(-1).offset(x: 2 * (Self.seat + Self.gap)) }
         // Room for the shadows.
         .padding(.top, 3)
         .padding(.bottom, 11)
-        .scrollTargetLayout()
     }
 
     /// Before the first bot and after the last one, so that the wheel does not look cut in half there.
@@ -91,7 +92,7 @@ struct BotWheel: View {
                     .strokeBorder(Palette.goldRim.opacity(0.7), style: StrokeStyle(lineWidth: 1.5, dash: [4, 4]))
                     .frame(width: Self.seat, height: Self.seat)
                     .scaleEffect(scale)
-                    .opacity(scale - 0.1)
+                    .opacity(scale)
             }
         }
         .accessibilityHidden(true)

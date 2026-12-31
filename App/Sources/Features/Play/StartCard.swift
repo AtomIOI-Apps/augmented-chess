@@ -200,7 +200,9 @@ private struct DuelPlates: View {
         let shape = RoundedRectangle(cornerRadius: 17, style: .continuous)
         return HStack(spacing: 7) {
             KingFigure(white: white)
-                .frame(width: 20, height: 26)
+                .frame(width: 17, height: 21)
+                .frame(width: 32, height: 32)
+                .background(Circle().fill(white ? Palette.sage500 : Palette.goldTint))
             TextField("", text: Binding(get: { duel[keyPath: key] },
                                         set: { name in store.updatePrefs { $0.duel[keyPath: key] = name } }),
                       prompt: Text(placeholder).foregroundStyle(ink.opacity(0.72)))
@@ -213,7 +215,7 @@ private struct DuelPlates: View {
                 .accessibilityIdentifier(white ? "whiteName" : "blackName")
         }
         .foregroundStyle(ink)
-        .padding(.horizontal, 11)
+        .padding(.horizontal, 10)
         .frame(height: 56)
         .background(shape.fill(white ? Color(hex: 0xFFFDF8) : Color(hex: 0x3A3833)))
         .overlay(shape.strokeBorder(Gradients.goldRim, lineWidth: 1.5))

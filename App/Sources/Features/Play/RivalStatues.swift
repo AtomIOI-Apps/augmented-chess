@@ -13,6 +13,7 @@ struct RivalStatues: View {
     @Binding var pick: Rival
 
     @State private var width: CGFloat = 1
+    @Environment(\.isEnabled) private var isEnabled
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.haptics) private var haptics
     @Environment(\.sound) private var sound
@@ -20,21 +21,26 @@ struct RivalStatues: View {
     var body: some View {
         HStack(spacing: 0) {
             ForEach(Array(choices.enumerated()), id: \.element) { place, rival in
-                Button { choose(rival) } label: {
-                    RivalSquare(rival: rival, chosen: rival == pick, light: place % 2 == 1)
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel(rival.title)
-                .accessibilityAddTraits(rival == pick ? .isSelected : [])
-                .accessibilityIdentifier("seg-\(rival.title)")
+                RivalSquare(rival: rival, chosen: rival == pick, light: place % 2 == 1)
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel(rival.title)
+                    .accessibilityAddTraits(rival == pick ? [.isButton, .isSelected] : .isButton)
+                    .accessibilityAction { choose(rival) }
+                    .accessibilityIdentifier("seg-\(rival.title)")
             }
         }
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
         .simultaneousGesture(DragGesture(minimumDistance: 12).onChanged { value in
             guard abs(value.translation.width) > abs(value.translation.height) else { return }
-            let place = Int(value.location.x / max(1, width) * CGFloat(choices.count))
-            choose(choices[min(choices.count - 1, max(0, place))])
-        })
+            choose(rival(at: value.location.x))
+        }
+        // Not a button for each: the one where a slide begins would take the choice back at its end.
+        .exclusively(before: SpatialTapGesture().onEnded { choose(rival(at: $0.location.x)) }))
+        .allowsHitTesting(isEnabled)
+    }
+
+    private func rival(at x: CGFloat) -> Rival {
+        choices[min(choices.count - 1, max(0, Int(x / max(1, width) * CGFloat(choices.count))))]
     }
 
     private func choose(_ rival: Rival) {
