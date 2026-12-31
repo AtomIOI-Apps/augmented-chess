@@ -70,6 +70,14 @@ struct BoardThemeStyle {
     }
 }
 
+/// The veil in the theme's colours over the garden of a match, also drawn by the end of the flight.
+enum MatchVeil {
+    static let opacity: Double = 0.4
+    static let glow: Double = 0.45
+    static let glowCentre = UnitPoint(x: 0.5, y: 0.28)
+    static let glowRadii: ClosedRange<CGFloat> = 20...360
+}
+
 struct PieceThemeStyle {
     let whiteColor: UIColor
     let blackColor: UIColor

@@ -260,7 +260,7 @@ struct MatchView: View {
         ZStack {
             themeGradient(style: style)
             // The review of this match keeps its own seat; board and table change together.
-            GardenStill(forMatch: true, framing: review == nil ? .match : .fitted)
+            GardenStill(framing: review == nil ? .match : .fitted)
                 .equatable()
                 .modifier(TableCloseUp(king: isFlat || reduceMotion || review != nil ? nil : controller?.kingFall,
                                        look: look,
@@ -268,7 +268,7 @@ struct MatchView: View {
                 .ignoresSafeArea()
                 .modifier(ResultBackdrop(active: showResult && review == nil))
             themeGradient(style: style)
-                .opacity(0.4)
+                .opacity(MatchVeil.opacity)
             // A flat review brings its own ground.
             FlatGround()
                 .opacity(isFlat && review == nil ? 1 : 0)
@@ -284,10 +284,10 @@ struct MatchView: View {
                 endPoint: .bottom
             )
             RadialGradient(
-                colors: [style.ambientGlow.opacity(0.45), .clear],
-                center: UnitPoint(x: 0.5, y: 0.28),
-                startRadius: 20,
-                endRadius: 360
+                colors: [style.ambientGlow.opacity(MatchVeil.glow), .clear],
+                center: MatchVeil.glowCentre,
+                startRadius: MatchVeil.glowRadii.lowerBound,
+                endRadius: MatchVeil.glowRadii.upperBound
             )
         }
         .ignoresSafeArea()
@@ -347,10 +347,12 @@ struct MatchView: View {
     @ViewBuilder
     private func introBackdrop(style: BoardThemeStyle) -> some View {
         if let trip {
-            if trip.arrival == .flight {
-                GardenSceneView(flightStart: trip.flightStart, paused: scenePhase != .active,
-                                idleStart: trip.idleStart, landed: landed)
-                    .ignoresSafeArea()
+            let flies = trip.arrival == .flight
+            GardenSceneView(flightStart: flies ? trip.flightStart : .distantPast, paused: scenePhase != .active,
+                            idleStart: trip.idleStart, landed: landed || !flies,
+                            board: GardenBoard.Look(profile: store.profile, viewer: controller?.viewerColor ?? setup.humanColor))
+                .ignoresSafeArea()
+            if flies {
                 if !landed {
                     Button { skipFlight() } label: {
                         Color.clear.contentShape(Rectangle())
@@ -360,10 +362,6 @@ struct MatchView: View {
                     .accessibilityLabel("Skip Flight")
                     .accessibilityIdentifier("skipFlight")
                 }
-            } else {
-                GardenStill(forMatch: false)
-                    .equatable()
-                    .ignoresSafeArea()
             }
         } else {
             matchBackdrop(style: style)

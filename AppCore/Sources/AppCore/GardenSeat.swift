@@ -123,3 +123,17 @@ public struct GardenSeat: Equatable, Sendable {
         return (drawn.x / Double(size.width), drawn.y / Double(size.height))
     }
 }
+
+extension GardenCamera {
+    /// Where this camera is in the 3D board's space: origin in the middle of the squares, +z towards the player.
+    public var onBoard: (x: Double, y: Double, z: Double) {
+        (x / GardenSeat.boardScale,
+         (y - GardenScene.boardSurface) / GardenSeat.boardScale,
+         (GardenScene.tableZ - z) / GardenSeat.boardScale)
+    }
+
+    /// Vertical field of view of a picture this many times as high as the view, with the same centre.
+    public func fieldOfViewDegrees(heights: Double = 1) -> Double {
+        2 * atan(heights / 2 * GardenScene.referenceHeight / focal) * 180 / .pi
+    }
+}

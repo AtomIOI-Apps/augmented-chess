@@ -488,11 +488,22 @@ final class BoardScene {
     }
 
     func build(into content: inout RealityViewCameraContent, snapshot: BoardSnapshot, hapticsEnabled: Bool) {
-        latestSnapshot = snapshot
         self.hapticsEnabled = hapticsEnabled
-        guard !isBuilt else { return }
+        let isNew = !isBuilt
+        if isNew { EffectReport.shared?.boardBuilt() }
+        assemble(snapshot)
+        guard isNew else { return }
+        configureCamera()
+        content.add(root)
+        content.add(cameraAnchor)
+    }
+
+    /// Board, lights and pieces without the match's camera. Returns what a renderer has to show.
+    @discardableResult
+    func assemble(_ snapshot: BoardSnapshot) -> Entity {
+        latestSnapshot = snapshot
+        guard !isBuilt else { return root }
         isBuilt = true
-        EffectReport.shared?.boardBuilt()
         let buildMark = FlowTiming.now()
 
         let boardStyle = BoardThemeStyle.forTheme(snapshot.boardTheme)
@@ -506,17 +517,19 @@ final class BoardScene {
         FlowTiming.measure(.frame) { buildFrame(style: boardStyle) }
         FlowTiming.measure(.squares) { buildSquaresAndOverlays(style: boardStyle) }
         FlowTiming.measure(.labels) { buildCoordinateLabels(style: boardStyle) }
-        configureCamera()
-        applyViewer(snapshot.viewer, animated: false)
-        layoutCoordinates(viewer: snapshot.viewer, show: snapshot.showCoordinates)
-
-        content.add(root)
-        content.add(cameraAnchor)
+        seat(snapshot.viewer, showCoordinates: snapshot.showCoordinates)
         FlowTiming.add(.build, since: buildMark)
 
         if applyCachedTemplatesIfAvailable() || templatesLoaded {
             finishInitialSync(snapshot)
         }
+        return root
+    }
+
+    /// Turns the board to a player at once.
+    func seat(_ viewer: PlayerColor, showCoordinates: Bool) {
+        applyViewer(viewer, animated: false)
+        layoutCoordinates(viewer: viewer, show: showCoordinates)
     }
 
     static func preloadTemplates() async {

@@ -121,7 +121,8 @@ struct PlayHomeView: View {
         .allowsHitTesting(trip == nil)
         .accessibilityHidden(starting != nil)
         .background {
-            GardenSceneView(flightStart: trip?.flight.flightStart, paused: gardenPaused, clock: gardenClock)
+            GardenSceneView(flightStart: trip?.flight.flightStart, paused: gardenPaused, clock: gardenClock,
+                            board: GardenBoard.Look(profile: store.profile, viewer: trip?.setup.humanColor ?? .white))
                 .ignoresSafeArea()
         }
         .overlay { skipArea }
@@ -133,6 +134,12 @@ struct PlayHomeView: View {
         .onDisappear {
             visible = false
             saveMode()
+        }
+        .task(id: GardenBoard.Look(profile: store.profile)) {
+            // The table at the end of the flight stands ready before anyone taps Play.
+            guard MatchArrival.choose(arguments: ProcessInfo.processInfo.arguments,
+                                      reduceMotion: reduceMotion) != .instant else { return }
+            await GardenBoard.shared.prepare(GardenBoard.Look(profile: store.profile))
         }
         .onChange(of: scenePhase) { _, phase in if phase != .active { saveMode() } }
         .task(id: pickedMode) {
