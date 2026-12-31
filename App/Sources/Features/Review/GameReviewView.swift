@@ -722,9 +722,6 @@ struct GameReviewView: View {
                             review.go(to: step.id)
                         } label: {
                             HStack(spacing: 6) {
-                                if let rating = analysis?.marks[step.id]?.rating, rating.showsInList {
-                                    RatingBadge(rating: rating, size: 15)
-                                }
                                 Text(stripLabel(for: step))
                                     .font(.system(size: 16, weight: step.kind == .end ? .semibold : .medium))
                                     .lineLimit(1)
@@ -749,6 +746,13 @@ struct GameReviewView: View {
                                 RoundedRectangle(cornerRadius: 12, style: .continuous)
                                     .strokeBorder(selected ? Color(hex: 0x59755E) : .clear, lineWidth: 2)
                             )
+                            // On the corner: a rating that arrives late must not push the list along.
+                            .overlay(alignment: .topTrailing) {
+                                if let rating = analysis?.marks[step.id]?.rating, rating.showsInList {
+                                    RatingBadge(rating: rating, size: 15)
+                                        .offset(x: 2, y: -1)
+                                }
+                            }
                         }
                         .buttonStyle(.plain)
                         .id(step.id)
@@ -963,7 +967,8 @@ private struct ReviewMetrics {
         let headerAndPlayers: CGFloat = 148
         let panel: CGFloat = gap + stepLine + moves + keys + panelBottomPadding
         let free: CGFloat = size.height - headerAndPlayers - bar - panel
-        boardSide = max(180, min(size.width - 14, free))
+        // A little air above and below its frame.
+        boardSide = max(180, min(size.width - 14, free - 6))
     }
 }
 
