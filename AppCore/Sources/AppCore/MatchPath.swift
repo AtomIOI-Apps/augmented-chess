@@ -75,6 +75,10 @@ extension MatchController {
 
 /// What the path says at a draft.
 public enum PathCopy {
+    /// On the sign at the draft: only its kind.
+    public static func sign(_ tier: AugmentTier?) -> String { tier?.description.capitalized ?? "Augment" }
+
+    /// In full, for VoiceOver.
     public static func title(_ tier: AugmentTier?) -> String {
         [tier?.description.capitalized, "Augment"].compactMap { $0 }.joined(separator: " ")
     }

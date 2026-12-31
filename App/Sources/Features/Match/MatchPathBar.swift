@@ -6,7 +6,8 @@ import ChessCore
 /// on the way, Pawnie on the running turn, and ahead bare ground up to the arch of the next augment. It moves along by itself; a tap opens the full list of moves.
 struct MatchPathBar: View {
     let controller: MatchController
-    /// Beside the menu button of a short phone. The blank turns are narrower there, so that the running
+    let theme: PieceTheme
+    /// Beside the menu button of a short phone. Everything is a little smaller there, so that the running
     /// turn and the next augment are both in view.
     let isNarrow: Bool
     let onOpen: () -> Void
@@ -48,7 +49,7 @@ struct MatchPathBar: View {
             }
             .buttonStyle(.plain)
             .accessibilityLabel("All moves")
-            .accessibilityValue(controller.moves.last.map { "Last move: \($0.text.spoken)" } ?? "No moves yet")
+            .accessibilityValue(controller.moves.last.map { "Last move: \($0.text.plain)" } ?? "No moves yet")
             .accessibilityIdentifier("matchPathOpen")
             .accessibilityShowsLargeContentViewer { Label("All moves", systemImage: "list.bullet") }
         }
@@ -85,7 +86,7 @@ struct MatchPathBar: View {
         case .turn(let number, let white, let black):
             // VoiceOver has the button beside it, which names the last move and opens the list.
             PathTurn(number: number, white: white, black: black, progress: stop.progress, lastMove: lastMove,
-                     isNarrow: isNarrow, walk: walk)
+                     theme: theme, isNarrow: isNarrow, walk: walk)
                 .accessibilityHidden(true)
         case .draft(let tier, let picks, let turnsLeft):
             PathDraft(tier: tier, picks: picks, turnsLeft: turnsLeft, progress: stop.progress, isNarrow: isNarrow)
@@ -131,6 +132,7 @@ private struct PathTurn: View {
     let black: [LiveMove]
     let progress: PathProgress
     let lastMove: Int?
+    let theme: PieceTheme
     let isNarrow: Bool
     let walk: Namespace.ID
 
@@ -200,17 +202,12 @@ private struct PathTurn: View {
         HStack(spacing: 2) {
             if moves.isEmpty { Text(" ") }
             ForEach(moves) { move in
-                HStack(spacing: 2) {
-                    Text(move.text.text)
-                        .fontWeight(move.id == lastMove ? .bold : .medium)
-                    ForEach(move.text.cards, id: \.self) { id in
-                        if let info = AugmentLibrary.info(id) { AugmentArt(info: info).frame(width: 13, height: 13) }
+                MovePicture(move: move, theme: theme, size: 11.5, isLast: move.id == lastMove)
+                    .padding(.leading, 1)
+                    .padding(.trailing, 3)
+                    .background {
+                        if move.id == lastMove { RoundedRectangle(cornerRadius: 4, style: .continuous).fill(Color(hex: 0xCFE0CF)) }
                     }
-                }
-                .padding(.horizontal, 3)
-                .background {
-                    if move.id == lastMove { RoundedRectangle(cornerRadius: 4, style: .continuous).fill(Color(hex: 0xCFE0CF)) }
-                }
             }
         }
         .font(.system(size: 12).monospacedDigit())
@@ -248,15 +245,13 @@ private struct PathDraft: View {
             .padding(.horizontal, 2)
         } else {
             HStack(spacing: -5) {
-                if !isNarrow {
-                    Image("path-arch")
-                        .resizable()
-                        .scaledToFit()
-                        .frame(height: 42)
-                        .background { TierGem(tier: tier ?? .silver, size: 17).offset(y: 5) }
-                        .shadow(color: .black.opacity(0.35), radius: 1, y: 1)
-                        .zIndex(1)
-                }
+                Image("path-arch")
+                    .resizable()
+                    .scaledToFit()
+                    .frame(height: isNarrow ? 36 : 42)
+                    .background { TierGem(tier: tier ?? .silver, size: isNarrow ? 15 : 17).offset(y: 5) }
+                    .shadow(color: .black.opacity(0.35), radius: 1, y: 1)
+                    .zIndex(1)
                 sign
             }
             .padding(.leading, isNarrow ? 0 : 2)
@@ -267,7 +262,7 @@ private struct PathDraft: View {
     private var sign: some View {
         let shape = RoundedRectangle(cornerRadius: 9, style: .continuous)
         return VStack(spacing: 0) {
-            Text(PathCopy.title(tier)).font(.system(size: isNarrow ? 11 : 11.5, weight: .bold))
+            Text(PathCopy.sign(tier)).font(.system(size: 13, weight: .bold))
             Text(PathCopy.countdown(turnsLeft))
                 .font(.system(size: 10.5, weight: .semibold).monospacedDigit())
                 .opacity(0.88)

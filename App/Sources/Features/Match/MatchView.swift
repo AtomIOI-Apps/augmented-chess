@@ -635,7 +635,7 @@ struct MatchView: View {
             showMenu = false
             showMoves = false
         }
-        .sheet(isPresented: $showMoves) { MoveListSheet(controller: controller) }
+        .sheet(isPresented: $showMoves) { MoveListSheet(controller: controller, theme: pieceTheme) }
         .sheet(isPresented: $showBoardSettings) {
             MatchBoardSettingsSheet(controller: controller)
                 .presentationDetents([.medium, .large])
@@ -780,7 +780,7 @@ struct MatchView: View {
 
         let actions = MatchActions(controller: controller)
         if layout.foeCards != nil || actions.isIdle {
-            MatchPathBar(controller: controller, isNarrow: layout.foeCards == nil) { showMoves = true }
+            MatchPathBar(controller: controller, theme: pieceTheme, isNarrow: layout.foeCards == nil) { showMoves = true }
                 .placed(in: layout.path)
                 .transition(.opacity)
         }

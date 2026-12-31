@@ -33,6 +33,26 @@ final class LiveMovesTests: XCTestCase {
         XCTAssertEqual(rows.map { [$0.white?.text.text, $0.black?.text.text] }, [["f3", "e5"], ["g4", "Qh4#"]])
     }
 
+    /// For someone who cannot read notation: the piece, the square, and what happened, in words.
+    func testMovesInPlainWords() {
+        let match = duel(augments: false)
+        play(match, "e2e4", "d7d5", "e4d5", "d8d5", "b1c3", "d5e5")
+        XCTAssertEqual(match.moves.map(\.text.plain), ["Pawn to e4", "Pawn to d5", "Pawn takes Pawn on d5", "Queen takes Pawn on d5",
+                                                       "Knight to c3", "Queen to e5, check"])
+        XCTAssertEqual(match.moves[3].text.steps, [MoveStep(piece: .queen, square: "d5", taken: .pawn, isBlocked: false,
+                                                            isCastling: false, promotion: nil)])
+        XCTAssertEqual(match.moves.last?.text.call, .check)
+
+        let castles = duel(augments: false)
+        play(castles, "g1f3", "a7a6", "g2g3", "a6a5", "f1g2", "a5a4", "e1g1")
+        XCTAssertEqual(castles.moves.last?.text.plain, "King castles")
+        XCTAssertEqual(MoveStep(piece: .pawn, square: "b8", taken: .knight, isBlocked: false, isCastling: false, promotion: .queen).plain,
+                       "Pawn takes Knight on b8, becomes a Queen")
+        XCTAssertEqual(MoveStep(piece: .rook, square: "e5", taken: nil, isBlocked: true, isCastling: false, promotion: nil).plain,
+                       "Rook blocked by a shield on e5")
+        XCTAssertEqual(MoveText(text: "Swap a1–b1+", spoken: "", call: .check).plain, "Swap a1–b1, check")
+    }
+
     func testDraftsAndTheTurnsUntilTheNext() throws {
         let match = duel(augments: true)
         XCTAssertNil(match.turnsUntilDraft, "the first draft is open")
@@ -136,6 +156,7 @@ final class LiveMovesTests: XCTestCase {
 
     func testWords() {
         XCTAssertEqual([1, 3].map(AugmentCountdown.inBar), ["Draft next", "Draft in 3"])
+        XCTAssertEqual([AugmentTier.silver, .gold, .prismatic, nil].map(PathCopy.sign), ["Silver", "Gold", "Prismatic", "Augment"])
         XCTAssertEqual(PathCopy.spoken(.gold, 3), "Gold Augment in 3 turns")
         XCTAssertEqual(PathCopy.spoken(.prismatic, 1), "Prismatic Augment after this turn")
         XCTAssertEqual(PathCopy.spoken(nil, 0), "Augment now")
