@@ -54,12 +54,11 @@ struct StartCard: View {
         // What comes and goes stays inside the card while it grows and shrinks.
         .clipShape(RoundedRectangle(cornerRadius: 26, style: .continuous))
         .cardSurface(radius: 26)
-        .animation(reduceMotion ? Motion.fade : Motion.settle, value: givesRoom)
-        .onChange(of: typing.wrappedValue) { _, typing in if typing { givesRoom = true } }
+        .onChange(of: typing.wrappedValue) { _, typing in if typing { giveRoom(true) } }
         .task(id: typing.wrappedValue) {
             guard !typing.wrappedValue, givesRoom else { return }
             try? await Task.sleep(for: .milliseconds(300))
-            if !Task.isCancelled { givesRoom = false }
+            if !Task.isCancelled { giveRoom(false) }
         }
         .simultaneousGesture(DragGesture(minimumDistance: 20).onEnded { value in
             let way = value.translation
@@ -73,6 +72,11 @@ struct StartCard: View {
         let comes: AnyTransition = reduceMotion ? .opacity : .scale(scale: scale).combined(with: .opacity)
         return .asymmetric(insertion: comes.animation(.easeOut(duration: 0.2).delay(0.06)),
                            removal: .opacity.animation(.easeOut(duration: 0.08)))
+    }
+
+    /// Animated here and not on the card alone: the screen around it has to move along.
+    private func giveRoom(_ gives: Bool) {
+        withAnimation(reduceMotion ? Motion.fade : Motion.settle) { givesRoom = gives }
     }
 
     private func open(_ open: Bool) {
