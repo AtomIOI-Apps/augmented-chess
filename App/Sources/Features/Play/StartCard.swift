@@ -16,20 +16,17 @@ struct StartCard: View {
     @Environment(AppStore.self) private var store
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    /// On a short phone the card is a little lower, so that a waiting match above it leaves the garden free.
-    static let isShort = UIScreen.main.bounds.height < 700
-    private static let stageHeight: CGFloat = isShort ? 91 : 94
-
     private static let duelTimes: [TimeControl] = [.blitz3, .blitz5, .rapid10, .untimed]
 
     private var prefs: QuickStartPrefs { store.profile.prefs }
 
     var body: some View {
         VStack(spacing: 0) {
-            RivalStatues(choices: rivals, pick: $rival)
+            RivalRow(choices: rivals, pick: $rival)
                 .padding(.horizontal, 8)
+                .padding(.top, 4)
             stage
-                .padding(.top, 8)
+                .padding(.top, 10)
                 .id(rival)
                 .transition(reduceMotion ? .opacity : .scale(scale: 0.94).combined(with: .opacity))
             if rival != .ranked {
@@ -40,9 +37,8 @@ struct StartCard: View {
                     .padding(.top, 8)
             }
         }
-        .padding(.bottom, Self.isShort ? 9 : 11)
+        .padding(.bottom, 11)
         .cardSurface(radius: 26)
-        .padding(.top, RivalStatues.overhang)
     }
 
     // MARK: - Opponent
@@ -55,9 +51,9 @@ struct StartCard: View {
                 store.update { $0.lastSeenStreak = seen }
             }
             .padding(.horizontal, 10)
-        case .bot: botStage.frame(height: Self.stageHeight, alignment: .top)
-        case .samePhone: DuelPlates().frame(height: Self.stageHeight)
-        case .online: onlineStage.frame(height: Self.stageHeight)
+        case .bot: botStage.frame(height: 94, alignment: .top)
+        case .samePhone: DuelPlates().frame(height: 94)
+        case .online: onlineStage.frame(height: 94)
         }
     }
 

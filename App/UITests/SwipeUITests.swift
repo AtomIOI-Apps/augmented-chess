@@ -1,6 +1,6 @@
 import XCTest
 
-/// Swipes to the left and right: the statues on the start screen, the tiers of the library and its open cards.
+/// Swipes to the left and right: the opponents on the start screen, the tiers of the library and its open cards.
 final class SwipeUITests: XCTestCase {
     private var app: XCUIApplication!
 
@@ -38,23 +38,23 @@ final class SwipeUITests: XCTestCase {
                    thenHoldForDuration: slowly ? 0.3 : 0)
     }
 
-    /// A finger that slides along the statues takes the choice with it.
-    func testSlidingAlongTheStatues() {
+    /// A finger that slides along the opponents takes the choice with it.
+    func testSlidingAlongTheOpponents() {
         launch(["-uiTestOnline"])
-        func statue(_ name: String) -> XCUIElement { app.buttons["seg-\(name)"].firstMatch }
-        XCTAssertTrue(statue("Bot").waitForExistence(timeout: 15))
+        func opponent(_ name: String) -> XCUIElement { app.buttons["seg-\(name)"].firstMatch }
+        XCTAssertTrue(opponent("Bot").waitForExistence(timeout: 15))
         Thread.sleep(forTimeInterval: 1)
-        statue("Bot").tap()
-        XCTAssertTrue(wait { statue("Bot").isSelected })
+        opponent("Bot").tap()
+        XCTAssertTrue(wait { opponent("Bot").isSelected })
         func slide(_ from: String, _ to: String) {
             let middle = CGVector(dx: 0.5, dy: 0.5)
-            statue(from).coordinate(withNormalizedOffset: middle)
-                .press(forDuration: 0.05, thenDragTo: statue(to).coordinate(withNormalizedOffset: middle))
+            opponent(from).coordinate(withNormalizedOffset: middle)
+                .press(forDuration: 0.05, thenDragTo: opponent(to).coordinate(withNormalizedOffset: middle))
         }
         slide("Bot", "Online")
-        XCTAssertTrue(wait { statue("Online").isSelected }, "a slide to the right takes the choice along")
+        XCTAssertTrue(wait { opponent("Online").isSelected }, "a slide to the right takes the choice along")
         slide("Online", "Same phone")
-        XCTAssertTrue(wait { statue("Same phone").isSelected }, "and back")
+        XCTAssertTrue(wait { opponent("Same phone").isSelected }, "and back")
         XCTAssertTrue(app.buttons["playButton"].label.contains("Start Duel"))
     }
 

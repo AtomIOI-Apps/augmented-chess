@@ -42,14 +42,4 @@ enum Rival: Hashable {
         case .online: "Online"
         }
     }
-
-    /// The hedge figures of the garden that stand for it.
-    var statues: [String] {
-        switch self {
-        case .ranked: ["garden-king2"]
-        case .bot: ["garden-knight2"]
-        case .samePhone: ["garden-pawn2", "garden-pawn2"]
-        case .online: ["garden-rook2"]
-        }
-    }
 }

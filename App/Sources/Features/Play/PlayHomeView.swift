@@ -208,7 +208,7 @@ struct PlayHomeView: View {
             .disabled(locked)
             .opacity(locked ? 0.55 : 1)
             .padding(.horizontal, 14)
-            .padding(.bottom, StartCard.isShort ? 8 : 10)
+            .padding(.bottom, 10)
             .entrance(1)
     }
 
@@ -219,7 +219,7 @@ struct PlayHomeView: View {
 
     private func playButton(_ profile: PlayerProfile) -> some View {
         Button { play() } label: { playLabel(profile) }
-            .buttonStyle(.primary(height: StartCard.isShort ? 58 : 66))
+            .buttonStyle(.primary(height: 66))
             .accessibilityHint(QuickStart.summary(for: rival.mode, prefs: profile.prefs, profile: profile))
             .accessibilityIdentifier("playButton")
             .padding(.horizontal, 14)
@@ -228,7 +228,7 @@ struct PlayHomeView: View {
 
     private var createButton: some View {
         Button { open(.create) } label: { Label("Create Game", image: "icon-duel") }
-            .buttonStyle(.primary(height: StartCard.isShort ? 58 : 66))
+            .buttonStyle(.primary(height: 66))
             .accessibilityIdentifier("createGame")
             .padding(.horizontal, 14)
             .padding(.bottom, 11)
