@@ -83,9 +83,7 @@ final class EffectMatchUITests: XCTestCase {
     }
 
     private func tapPlay() {
-        let play = app.buttons["playButton"]
-        XCTAssertTrue(play.waitForExistence(timeout: 15), "Play hub")
-        app.buttons["seg-Bot"].tap()
+        let play = openLocal(app)
         Thread.sleep(forTimeInterval: 3)   // the piece models load at launch
         play.tap()
         startNewIfAsked()
@@ -93,8 +91,7 @@ final class EffectMatchUITests: XCTestCase {
 
     /// With options from the start card.
     private func tapPlay(style: String, side: String) {
-        XCTAssertTrue(app.buttons["playButton"].waitForExistence(timeout: 15), "Play hub")
-        app.buttons["seg-Bot"].tap()
+        openLocal(app)
         Thread.sleep(forTimeInterval: 3)
         turnOption("draft", to: style, app)
         turnOption("side", to: "\(side) side", app)

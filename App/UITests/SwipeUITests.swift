@@ -42,19 +42,22 @@ final class SwipeUITests: XCTestCase {
     func testSlidingAlongTheOpponents() {
         launch(["-uiTestOnline"])
         func opponent(_ name: String) -> XCUIElement { app.buttons["seg-\(name)"].firstMatch }
-        XCTAssertTrue(opponent("Bot").waitForExistence(timeout: 15))
+        XCTAssertTrue(opponent("Local").waitForExistence(timeout: 15))
         Thread.sleep(forTimeInterval: 1)
-        opponent("Bot").tap()
-        XCTAssertTrue(wait { opponent("Bot").isSelected })
+        openLocal(app)
+        XCTAssertTrue(opponent("Local").isSelected && opponent(Self.bot).isSelected)
         func slide(_ from: String, _ to: String) {
             let middle = CGVector(dx: 0.5, dy: 0.5)
             opponent(from).coordinate(withNormalizedOffset: middle)
                 .press(forDuration: 0.05, thenDragTo: opponent(to).coordinate(withNormalizedOffset: middle))
         }
-        slide("Bot", "Online")
+        slide("Local", "Online")
         XCTAssertTrue(wait { opponent("Online").isSelected }, "a slide to the right takes the choice along")
-        slide("Online", "Same phone")
-        XCTAssertTrue(wait { opponent("Same phone").isSelected }, "and back")
+        slide("Online", "Local")
+        XCTAssertTrue(wait { opponent("Local").isSelected }, "and back")
+        Thread.sleep(forTimeInterval: 0.8)
+        slide(Self.bot, Self.player)
+        XCTAssertTrue(wait { opponent(Self.player).isSelected }, "the switch goes along too")
         XCTAssertTrue(app.buttons["playButton"].label.contains("Start Duel"))
     }
 

@@ -32,7 +32,7 @@ struct PlayHomeView: View {
     @State private var asksToReplace = false
     /// The launch has looked for a match that was on the screen.
     @State private var launched = false
-    /// The start card shows its options. It starts small, and is small again after a match.
+    /// The start card shows its options and the Play button. It starts small, and is small again after a match.
     @State private var cardOpen = false
     /// A player's name is being typed on the start card.
     @FocusState private var naming: Bool
@@ -74,47 +74,10 @@ struct PlayHomeView: View {
     private var locked: Bool { online?.savedMatch != nil }
 
     var body: some View {
-        let profile = store.profile
-        HubLayout {
-            header
-                .entrance(0)
-                .offset(y: departed ? -150 : 0)
-            VStack(spacing: 8) {
-                if let online, let seat = online.savedMatch {
-                    RejoinCard(seat: seat,
-                               isOnTop: visible && onlineEntry == nil && scenePhase == .active,
-                               onRejoin: { rejoin(seat) },
-                               onLeave: {
-                                   // The referee's answer comes later, with the result.
-                                   let store = store
-                                   online.leave { $0.recordIfFinished(into: store) }?.recordIfFinished(into: store)
-                               },
-                               onMinuteOver: { if resultAskedFor != seat.backBy { rejoin(seat) } })
-                        .padding(.horizontal, 14)
-                }
-                if savedMatches.status != .none, !naming {
-                    SavedMatchCard(status: savedMatches.status, onContinue: { continueMatch() },
-                                   onDrop: { savedMatches.dropUnreadable() })
-                        .padding(.horizontal, 14)
-                        // From the middle to above the edge of the tallest iPhone.
-                        .offset(y: departed ? -700 : 0)
-                }
-            }
-            VStack(spacing: 0) {
-                dock
-                mainButton(profile)
-                    .disabled(locked)
-                    .saturation(locked ? 0 : 1)
-                    .opacity(locked ? 0.55 : 1)
-                    .entrance(3)
-                    .layoutPriority(1)
-            }
-            .offset(y: departed ? 560 : 0)
-            .fullScreenCover(item: $onlineEntry) { entry in
-                if let online {
-                    OnlineFlowView(entry: entry, session: online, onClose: { onlineEntry = nil })
-                }
-            }
+        GeometryReader { screen in
+            // At rest in the middle of the lowest third of the whole screen, right under the gate.
+            let height: CGFloat = screen.size.height + screen.safeAreaInsets.top + screen.safeAreaInsets.bottom
+            hub(store.profile, middle: naming ? nil : height * 5 / 6 - screen.safeAreaInsets.top)
         }
         .allowsHitTesting(trip == nil)
         .accessibilityHidden(starting != nil)
@@ -169,6 +132,57 @@ struct PlayHomeView: View {
         }
     }
 
+    private func hub(_ profile: PlayerProfile, middle: CGFloat?) -> some View {
+        HubLayout(middle: middle) {
+            header
+                .entrance(0)
+                .offset(y: departed ? -150 : 0)
+            VStack(spacing: 8) {
+                if let online, let seat = online.savedMatch {
+                    RejoinCard(seat: seat,
+                               isOnTop: visible && onlineEntry == nil && scenePhase == .active,
+                               onRejoin: { rejoin(seat) },
+                               onLeave: {
+                                   // The referee's answer comes later, with the result.
+                                   let store = store
+                                   online.leave { $0.recordIfFinished(into: store) }?.recordIfFinished(into: store)
+                               },
+                               onMinuteOver: { if resultAskedFor != seat.backBy { rejoin(seat) } })
+                        .padding(.horizontal, 14)
+                }
+                if savedMatches.status != .none, !naming {
+                    SavedMatchCard(status: savedMatches.status, onContinue: { continueMatch() },
+                                   onDrop: { savedMatches.dropUnreadable() })
+                        .padding(.horizontal, 14)
+                        // From the middle to above the edge of the tallest iPhone.
+                        .offset(y: departed ? -700 : 0)
+                }
+            }
+            VStack(spacing: 0) {
+                dock
+                if cardOpen {
+                    mainButton(profile)
+                        .disabled(locked)
+                        .layoutPriority(1)
+                        .transition(mainButtonMoves)
+                }
+            }
+            .offset(y: departed ? 560 : 0)
+            .fullScreenCover(item: $onlineEntry) { entry in
+                if let online {
+                    OnlineFlowView(entry: entry, session: online, onClose: { onlineEntry = nil })
+                }
+            }
+        }
+    }
+
+    /// It belongs to an open card: there is nothing to start before a choice.
+    private var mainButtonMoves: AnyTransition {
+        let comes: AnyTransition = reduceMotion ? .opacity : .scale(scale: 0.9).combined(with: .opacity)
+        return .asymmetric(insertion: comes.animation(.easeOut(duration: 0.22).delay(0.06)),
+                           removal: .opacity.animation(.easeOut(duration: 0.1)))
+    }
+
     private var waitingMatch: SavedMatchSummary? {
         guard case .waiting(let match) = savedMatches.status else { return nil }
         return match
@@ -195,9 +209,9 @@ struct PlayHomeView: View {
         }
     }
 
-    /// The start card, on top of the Play button.
+    /// The start card, alone at rest and on top of the Play button once it is open.
     private var dock: some View {
-        StartCard(rivals: Rival.choices(offersOnline: online != nil),
+        StartCard(venues: Venue.choices(offersOnline: online != nil),
                   rival: Binding(get: { rival }, set: { pickedRival = $0 }),
                   bot: Binding(get: { bot.id }, set: { passingBot = $0 }),
                   isOpen: $cardOpen,
@@ -206,8 +220,9 @@ struct PlayHomeView: View {
                   onJoin: { open(.join) })
             .disabled(locked)
             .opacity(locked ? 0.55 : 1)
-            .padding(.horizontal, 14)
-            .padding(.bottom, 10)
+            // Small at rest, the full width with the options.
+            .padding(.horizontal, cardOpen ? 14 : 52)
+            .padding(.bottom, cardOpen ? 10 : 0)
             .entrance(1)
     }
 
@@ -381,9 +396,12 @@ struct PlayHomeView: View {
     }
 }
 
-/// Three views: the header at the top, the start panel at the foot, and the waiting match right above the
-/// panel. The panel grows upwards and moves the match up with it.
+/// Three views: the header at the top, the start panel, and the waiting match right above the panel. The
+/// panel and the match stand around `middle`; what is too high for that stands at the foot and grows upwards.
 private struct HubLayout: Layout {
+    /// From the top edge of the layout. Nil: at the foot.
+    let middle: CGFloat?
+
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
         proposal.replacingUnspecifiedDimensions()
     }
@@ -397,7 +415,10 @@ private struct HubLayout: Layout {
         let room = max(0, bounds.height - header - match - gap)
         let panel = subviews[2].sizeThatFits(ProposedViewSize(width: bounds.width, height: room)).height
 
-        let panelY = bounds.maxY - panel
+        let group = match + gap + panel
+        let foot = bounds.maxY - group
+        let top = middle.map { min(bounds.minY + $0 - group / 2, foot) } ?? foot
+        let panelY = top + match + gap
         let matchY = max(panelY - gap - match, bounds.minY + header)
         for (view, y, height) in [(subviews[0], bounds.minY, header), (subviews[1], matchY, match),
                                   (subviews[2], panelY, panel)] {

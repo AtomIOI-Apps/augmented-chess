@@ -61,7 +61,7 @@ final class SignUpUITests: XCTestCase {
         Thread.sleep(forTimeInterval: 1)
         shot("143-sign-up-returning")
         button("signUpContinue").tap()
-        _ = button("playButton")
+        _ = button("seg-Local")
         goTo("settings", app)
         XCTAssertTrue(app.staticTexts["Everything is in your account."].waitForExistence(timeout: 15))
     }
@@ -72,7 +72,7 @@ final class SignUpUITests: XCTestCase {
         welcome("Welcome")
         shot("144-sign-up-guest")
         button("signUpLookAround").tap()
-        _ = button("playButton")
+        _ = button("seg-Local")
         shot("145-sign-up-home")
         goTo("settings", app)
         XCTAssertTrue(app.buttons["signInWithApple"].waitForExistence(timeout: 15), "signing in is still possible")
@@ -105,7 +105,7 @@ final class SignUpUITests: XCTestCase {
     func testNotForAPlayerWithAHistory() {
         app.launchArguments = ["-demo", "-uiTestAccount"]
         app.launch()
-        XCTAssertTrue(app.buttons["playButton"].firstMatch.waitForExistence(timeout: 30))
+        XCTAssertTrue(app.buttons["seg-Local"].firstMatch.waitForExistence(timeout: 30))
         XCTAssertFalse(app.staticTexts["signUpTitle"].exists)
     }
 }

@@ -21,8 +21,7 @@ final class AugmentedChessUITests: XCTestCase {
     private func settle(_ seconds: TimeInterval = 1.2) { Thread.sleep(forTimeInterval: seconds) }
 
     func testScreenshotTour() {
-        let play = app.buttons["playButton"]
-        XCTAssertTrue(play.waitForExistence(timeout: 15), "Play hub should show")
+        XCTAssertTrue(app.buttons["seg-Local"].waitForExistence(timeout: 15), "Play hub should show")
         settle(1.5)
         shot("01-play")
 
@@ -68,7 +67,7 @@ final class AugmentedChessUITests: XCTestCase {
         shot("08-settings")
 
         goTo("play", app)
-        XCTAssertTrue(play.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["seg-Local"].waitForExistence(timeout: 5))
         hubModes(settle: settle)
     }
 }
@@ -92,8 +91,7 @@ final class LobbySmokeUITests: XCTestCase {
     }
 
     func testLobbySmoke() {
-        let play = app.buttons["playButton"]
-        XCTAssertTrue(play.waitForExistence(timeout: 15), "Play hub should show")
+        XCTAssertTrue(app.buttons["seg-Local"].waitForExistence(timeout: 15), "Play hub should show")
         Thread.sleep(forTimeInterval: 0.8)
         shot("01-play")
 
@@ -269,8 +267,7 @@ final class FlowUITests: XCTestCase {
     }
 
     func testOneTapToBoard() {
-        let play = app.buttons["playButton"]
-        XCTAssertTrue(play.waitForExistence(timeout: 15), "app opens on the Play hub")
+        let play = openLocal(app)
         Thread.sleep(forTimeInterval: 1.5)   // warm: piece templates preload at launch
         shot("30-hub")
         let start = Date()
@@ -289,10 +286,8 @@ final class FlowUITests: XCTestCase {
     }
 
     func testResultToNextGameIsOneTap() {
-        let play = app.buttons["playButton"]
-        XCTAssertTrue(play.waitForExistence(timeout: 15), "hub")
+        let play = openLocal(app)
         XCTAssertFalse(app.buttons["seg-Ranked"].exists, "Ranked is switched off")
-        app.buttons["seg-Bot"].tap()
         Thread.sleep(forTimeInterval: 0.6)
         play.tap()
         XCTAssertTrue(waitForPlayable(timeout: 10), "casual match reaches draft/board")
@@ -609,8 +604,7 @@ extension XCTestCase {
         }
         XCTAssertFalse(app.buttons["seg-Ranked"].exists, "Ranked is switched off")
 
-        app.buttons["seg-Bot"].tap()
-        settle(0.8)
+        openLocal(app)
         XCTAssertTrue(app.buttons["playButton"].label.contains("Pip"), "A new player starts against the lowest bot")
         shot("11-hub-casual")
         // The bot in the middle is the opponent, by tap or by swipe, and the first one gets there too.
@@ -635,7 +629,7 @@ extension XCTestCase {
         left.press(forDuration: 0.05, thenDragTo: right, withVelocity: .slow, thenHoldForDuration: 0.4)
         settle(1.0)
         XCTAssertTrue(start.label.contains("Pip"), "and back: \(start.label)")
-        app.buttons["seg-Same phone"].tap()
+        app.buttons["seg-\(Self.player)"].tap()
         settle(0.8)
         shot("12-hub-duel")
     }

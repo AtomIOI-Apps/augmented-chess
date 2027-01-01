@@ -43,11 +43,7 @@ struct PillSegmented<Option: Hashable>: View {
             }
         }
         .padding(4)
-        .background {
-            Capsule()
-                .fill(Palette.track.shadow(.inner(color: Palette.shadow.opacity(0.14), radius: 2, y: 1)))
-                .overlay(Capsule().strokeBorder(Color.white.opacity(0.8), lineWidth: 1).blendMode(.plusLighter).opacity(0.5))
-        }
+        .background { SegmentTrack() }
         .sensoryFeedback(.selection, trigger: selection) { _, _ in hapticsOn }
     }
 
@@ -77,6 +73,15 @@ extension PillSegmented {
     /// The switch of a screen whose pages can be swiped.
     init(pages model: SwipeModel<Option>, title: @escaping (Option) -> String) {
         self.init(options: model.options, selection: model.binding, position: { model.position }, title: title)
+    }
+}
+
+/// The recessed track under a switch.
+struct SegmentTrack: View {
+    var body: some View {
+        Capsule()
+            .fill(Palette.track.shadow(.inner(color: Palette.shadow.opacity(0.14), radius: 2, y: 1)))
+            .overlay(Capsule().strokeBorder(Color.white.opacity(0.8), lineWidth: 1).blendMode(.plusLighter).opacity(0.5))
     }
 }
 

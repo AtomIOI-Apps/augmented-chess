@@ -12,7 +12,7 @@ final class StartCardUITests: XCTestCase {
     private func launch(_ arguments: [String] = []) {
         app.launchArguments = ["-demo", "-uiTestOnline"] + arguments
         app.launch()
-        XCTAssertTrue(seat("Bot").waitForExistence(timeout: 30))
+        XCTAssertTrue(seat("Local").waitForExistence(timeout: 30))
         Thread.sleep(forTimeInterval: 1)
     }
 
@@ -28,23 +28,24 @@ final class StartCardUITests: XCTestCase {
     /// At rest the arch and the gate are in view; the card grows only when it is touched.
     func testTheCardStartsSmall() {
         launch()
-        let small = seat("Bot").frame.minY
+        let small = seat("Local").frame
+        XCTAssertTrue(seat("Online").exists)
         XCTAssertFalse(option("game", app).exists, "no options at rest")
-        XCTAssertGreaterThan(small, app.frame.height * 0.7, "the gate stands free")
-        XCTAssertEqual(app.buttons["startSummary"].firstMatch.label, "5+3 Blitz · Silver Rush · Random side")
+        XCTAssertFalse(app.buttons["playButton"].exists, "and nothing to start")
+        XCTAssertEqual(small.midY, app.frame.height * 5 / 6, accuracy: 4, "in the middle of the lowest third")
         shot("start-00-small")
 
-        seat("Bot").tap()
+        seat("Local").tap()
         XCTAssertTrue(option("game", app).waitForExistence(timeout: 5), "a touch opens the card")
         Thread.sleep(forTimeInterval: 0.8)
         shot("start-00-open")
         app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.3)).tap()
         XCTAssertTrue(option("game", app).waitForNonExistence(timeout: 5), "a tap on the garden closes it")
         Thread.sleep(forTimeInterval: 0.8)
-        XCTAssertEqual(seat("Bot").frame.minY, small, accuracy: 1)
+        XCTAssertEqual(seat("Local").frame.minY, small.minY, accuracy: 1)
 
-        app.buttons["startSummary"].firstMatch.tap()
-        XCTAssertTrue(option("game", app).waitForExistence(timeout: 5))
+        seat("Online").tap()
+        XCTAssertTrue(app.buttons["createGame"].waitForExistence(timeout: 5), "straight to an online game")
         Thread.sleep(forTimeInterval: 0.8)
         app.buttons["startLess"].firstMatch.tap()
         XCTAssertTrue(option("game", app).waitForNonExistence(timeout: 5), "the handle closes it")
@@ -52,9 +53,8 @@ final class StartCardUITests: XCTestCase {
 
     func testEveryOptionIsOnTheCard() {
         launch()
-        seat("Bot").tap()
-        Thread.sleep(forTimeInterval: 1)
-        let top = seat("Bot").frame.minY
+        openLocal(app)
+        let top = seat("Local").frame.minY
         for (id, values) in [("game", ["Classic Chess", "Augmented"]), ("draft", ["Classic Ladder", "Silver Rush"]),
                              ("time", ["1+0 Bullet", "Untimed", "15+10 Rapid"]),
                              ("side", ["White side", "Random side", "Black side"])] {
@@ -77,20 +77,24 @@ final class StartCardUITests: XCTestCase {
         turnOption("game", to: "Classic Chess", app)
         XCTAssertTrue(option("draft", app).waitForNonExistence(timeout: 3), "there is nothing to draft")
 
-        seat("Same phone").tap()
+        seat(Self.player).tap()
         Thread.sleep(forTimeInterval: 1)
         XCTAssertEqual(optionValue("game", app), "Classic Chess", "one choice for bots and friends")
         XCTAssertFalse(option("side", app).exists)
         turnOption("turnBoard", to: "Board stays", app)
         shot("start-02-same-phone")
-        XCTAssertEqual(seat("Bot").frame.minY, top, accuracy: 1, "the card stays where it is")
+        XCTAssertEqual(seat("Local").frame.minY, top, accuracy: 1, "the card stays where it is")
 
         seat("Online").tap()
         Thread.sleep(forTimeInterval: 1)
         XCTAssertTrue(app.buttons["createGame"].exists && app.buttons["joinWithCode"].isHittable)
         turnOption("time", to: "10+0 Rapid", app)
         shot("start-03-online")
-        XCTAssertEqual(seat("Bot").frame.minY, top, accuracy: 1, "the card stays where it is")
+        seat("Local").tap()
+        XCTAssertTrue(seat(Self.player).waitForExistence(timeout: 5))
+        XCTAssertTrue(seat(Self.player).isSelected, "the last opponent is remembered")
+        seat("Online").tap()
+        Thread.sleep(forTimeInterval: 1)
         app.buttons["createGame"].tap()
         XCTAssertTrue(app.staticTexts["onlineGame"].waitForExistence(timeout: 10))
         XCTAssertEqual(app.staticTexts["onlineGame"].label, "Classic Chess · 10+0 Rapid")
@@ -99,7 +103,7 @@ final class StartCardUITests: XCTestCase {
 
     func testNamesOnOnePhone() {
         launch()
-        seat("Same phone").tap()
+        openLocal(app, Self.player)
         let black = app.textFields["blackName"].firstMatch
         XCTAssertTrue(black.waitForExistence(timeout: 5))
         Thread.sleep(forTimeInterval: 0.6)

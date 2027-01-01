@@ -1,7 +1,24 @@
 import SwiftUI
 import AppCore
 
-/// Whom the player plays: the first choice on the start card. A friend is on this phone or online.
+/// Where the player plays: the first choice on the start card, and the only one in sight at rest.
+enum Venue: Hashable {
+    case ranked, local, online
+
+    static func choices(offersOnline: Bool) -> [Venue] {
+        (GameMode.playable.contains(.ranked) ? [.ranked] : []) + [.local] + (offersOnline ? [.online] : [])
+    }
+
+    var title: String {
+        switch self {
+        case .ranked: "Ranked"
+        case .local: "Local"
+        case .online: "Online"
+        }
+    }
+}
+
+/// Whom the player plays. A friend is on this phone or online.
 enum Rival: Hashable {
     case ranked, bot, samePhone, online
 
@@ -13,8 +30,15 @@ enum Rival: Hashable {
         }
     }
 
-    static func choices(offersOnline: Bool) -> [Rival] {
-        (GameMode.playable.contains(.ranked) ? [.ranked] : []) + [.bot, .samePhone] + (offersOnline ? [.online] : [])
+    /// The two a local game can be against.
+    static let local: [Rival] = [.bot, .samePhone]
+
+    var venue: Venue {
+        switch self {
+        case .ranked: .ranked
+        case .bot, .samePhone: .local
+        case .online: .online
+        }
     }
 
     var mode: GameMode {
@@ -37,8 +61,8 @@ enum Rival: Hashable {
     var title: String {
         switch self {
         case .ranked: "Ranked"
-        case .bot: "Bot"
-        case .samePhone: "Same phone"
+        case .bot: "Against a bot"
+        case .samePhone: "Against a player"
         case .online: "Online"
         }
     }

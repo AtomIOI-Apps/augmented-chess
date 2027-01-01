@@ -2,11 +2,11 @@ import SwiftUI
 import AppCore
 import ChessCore
 
-/// Everything about the next game in one card. At rest it is small and says in one line what Play starts,
-/// so that the garden stays in view. Touched, it grows to show the opponent and the options as objects
-/// to turn. Each choice is remembered.
+/// Everything about the next game in one card. At rest it only asks where to play, so that the garden stays
+/// in view. Touched, it grows to show the opponent and the options as objects to turn. Each choice is
+/// remembered.
 struct StartCard: View {
-    let rivals: [Rival]
+    let venues: [Venue]
     @Binding var rival: Rival
     /// The bot in the middle of the wheel.
     @Binding var bot: String
@@ -20,6 +20,8 @@ struct StartCard: View {
     /// The options are away for the keyboard. They come back only once it has left: the card first comes
     /// down with the keyboard and then grows.
     @State private var givesRoom = false
+    /// The opponent of the last local game, for the way back from Online.
+    @State private var localRival = Rival.bot
     @Environment(AppStore.self) private var store
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -30,15 +32,19 @@ struct StartCard: View {
     var body: some View {
         VStack(spacing: 0) {
             if isOpen { handle }
-            RivalRow(choices: rivals, pick: $rival, onTouch: { open(true) })
+            VenueRow(choices: venues, pick: venue, isOpen: isOpen, onTouch: { open(true) })
                 .padding(.horizontal, 8)
+            if isOpen, rival.venue == .local {
+                RivalSwitch(choices: Rival.local, pick: $rival)
+                    .padding(.horizontal, 14)
+                    .padding(.top, 10)
+                    .transition(swap(from: 1))
+            }
             if isOpen {
                 stage
                     .padding(.top, 10)
                     .id(rival)
                     .transition(swap(from: 0.94))
-            } else {
-                summary
             }
             if isOpen, rival != .ranked, !givesRoom {
                 VStack(spacing: 8) {
@@ -54,6 +60,7 @@ struct StartCard: View {
         // What comes and goes stays inside the card while it grows and shrinks.
         .clipShape(RoundedRectangle(cornerRadius: 26, style: .continuous))
         .cardSurface(radius: 26)
+        .onChange(of: rival, initial: true) { _, rival in if rival.venue == .local { localRival = rival } }
         .onChange(of: typing.wrappedValue) { _, typing in if typing { giveRoom(true) } }
         .task(id: typing.wrappedValue) {
             guard !typing.wrappedValue, givesRoom else { return }
@@ -64,6 +71,16 @@ struct StartCard: View {
             let way = value.translation
             guard abs(way.height) > 36, abs(way.height) > 1.5 * abs(way.width) else { return }
             open(way.height < 0)
+        })
+    }
+
+    private var venue: Binding<Venue> {
+        Binding(get: { rival.venue }, set: { venue in
+            switch venue {
+            case .ranked: rival = .ranked
+            case .local: rival = localRival
+            case .online: rival = .online
+            }
         })
     }
 
@@ -97,37 +114,6 @@ struct StartCard: View {
         .accessibilityLabel("Show less")
         .accessibilityIdentifier("startLess")
         .transition(.opacity)
-    }
-
-    /// What the button under the card starts, in one line.
-    private var summary: some View {
-        Button { open(true) } label: {
-            HStack(spacing: 6) {
-                Text(summaryText)
-                    .monospacedDigit()
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.8)
-                Image(systemName: "chevron.up").font(.system(size: 10, weight: .bold))
-                    .accessibilityHidden(true)
-            }
-            .font(.footnote)
-            .foregroundStyle(Palette.ink2)
-            .padding(.horizontal, 14)
-            .frame(maxWidth: .infinity)
-            .frame(height: 38)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.pressable)
-        .accessibilityHint("Shows the options")
-        .accessibilityIdentifier("startSummary")
-        .transition(swap(from: 1))
-    }
-
-    private var summaryText: String {
-        switch rival {
-        case .ranked, .bot: QuickStart.summary(for: rival.mode, prefs: prefs, profile: store.profile)
-        case .samePhone, .online: "\(prefs.kind.title) · \(time.wrappedValue.longLabel)"
-        }
     }
 
     // MARK: - Opponent

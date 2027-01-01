@@ -44,16 +44,13 @@ final class DrawerUITests: XCTestCase {
         let app = XCUIApplication()
         app.launchArguments = ["-demo"]
         app.launch()
-        let play = app.buttons["playButton"].firstMatch
-        XCTAssertTrue(play.waitForExistence(timeout: 15))
+        let local = app.buttons["seg-Local"].firstMatch
+        XCTAssertTrue(local.waitForExistence(timeout: 15))
         Thread.sleep(forTimeInterval: 1)
         shot(app, "130-start")
 
-        // The start panel rests at the bottom and leaves the gate free, and nothing is left of the old bar
-        // or the gear.
-        let picker = app.buttons["seg-Bot"].firstMatch.frame
-        XCTAssertGreaterThan(picker.minY, app.frame.height * 0.7, "the start panel leaves the gate free")
-        XCTAssertGreaterThan(play.frame.maxY, app.frame.height * 0.9, "and rests at the bottom")
+        // The start panel leaves the gate free, and nothing is left of the old bar or the gear.
+        XCTAssertGreaterThan(local.frame.minY, app.frame.height * 0.7, "the start panel leaves the gate free")
         XCTAssertFalse(app.tabBars.firstMatch.exists, "no bottom bar")
         XCTAssertFalse(app.buttons["settingsButton"].exists, "no gear")
 
@@ -67,12 +64,12 @@ final class DrawerUITests: XCTestCase {
         XCTAssertTrue(app.buttons["menu-play"].isSelected)
         app.coordinate(withNormalizedOffset: CGVector(dx: 0.05, dy: 0.5)).tap()
         waitForDrawerToClose(app)
-        XCTAssertTrue(play.isHittable, "a tap beside the drawer closes it")
+        XCTAssertTrue(local.isHittable, "a tap beside the drawer closes it")
 
         openDrawer(app)
         app.buttons["menu-history"].firstMatch.swipeRight()
         waitForDrawerToClose(app)
-        XCTAssertTrue(play.isHittable, "a swipe closes the drawer and picks nothing")
+        XCTAssertTrue(local.isHittable, "a swipe closes the drawer and picks nothing")
 
         for (screen, element) in [
             ("augments", app.descendants(matching: .any)["augmentsTitle"].firstMatch),
@@ -87,11 +84,11 @@ final class DrawerUITests: XCTestCase {
             shot(app, "132-\(screen)")
         }
         goTo("play", app)
-        XCTAssertTrue(play.waitForExistence(timeout: 5) && play.isHittable)
+        XCTAssertTrue(local.waitForExistence(timeout: 5) && local.isHittable)
         openDrawer(app)
         app.buttons["menuPlayer"].firstMatch.tap()
         waitForDrawerToClose(app)
         XCTAssertTrue(app.buttons["menuButton"].firstMatch.waitForExistence(timeout: 5))
-        XCTAssertTrue(play.waitForNonExistence(timeout: 5) || !play.isHittable, "the player in the drawer opens the profile")
+        XCTAssertTrue(local.waitForNonExistence(timeout: 5) || !local.isHittable, "the player in the drawer opens the profile")
     }
 }
