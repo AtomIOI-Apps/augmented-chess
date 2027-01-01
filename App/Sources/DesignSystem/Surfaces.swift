@@ -73,9 +73,20 @@ extension View {
         modifier(CardSurface(tone: tone, radius: radius, highlighted: highlighted))
     }
 
-    /// Fades content into the parchment under the status bar on screens without a nav bar.
-    func statusBarFade() -> some View {
-        overlay(alignment: .top) {
+    /// Fades content into the parchment under the status bar on screens without a nav bar. Not while the
+    /// screen stands at its top: there it would cut into the title and the buttons of the header.
+    func statusBarFade() -> some View { modifier(StatusBarFade()) }
+}
+
+private struct StatusBarFade: ViewModifier {
+    @State private var scrolled = false
+
+    func body(content: Content) -> some View {
+        content
+        .onScrollGeometryChange(for: Bool.self) { $0.contentOffset.y + $0.contentInsets.top > 2 } action: { _, now in
+            scrolled = now
+        }
+        .overlay(alignment: .top) {
             Color.clear
                 .frame(height: 24)
                 .background(
@@ -86,24 +97,8 @@ extension View {
                     ], startPoint: .top, endPoint: .bottom),
                     ignoresSafeAreaEdges: .top
                 )
-                .allowsHitTesting(false)
-        }
-    }
-
-    /// Fades scrolled content into the parchment behind and below the floating tab bar.
-    func bottomBarFade(visible: Bool = true) -> some View {
-        overlay(alignment: .bottom) {
-            Color.clear
-                .frame(height: 26)
-                .background(
-                    LinearGradient(stops: [
-                        .init(color: Palette.parchmentDeep.opacity(0), location: 0),
-                        .init(color: Palette.parchmentDeep.opacity(0.94), location: 0.30),
-                        .init(color: Palette.parchmentDeep, location: 1),
-                    ], startPoint: .top, endPoint: .bottom),
-                    ignoresSafeAreaEdges: .bottom
-                )
-                .opacity(visible ? 1 : 0)
+                .opacity(scrolled ? 1 : 0)
+                .animation(.easeOut(duration: 0.15), value: scrolled)
                 .allowsHitTesting(false)
         }
     }

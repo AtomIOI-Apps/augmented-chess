@@ -23,7 +23,7 @@ final class EffectLayer {
     private var shaft: TextureResource?
     private var covering = UnlitMaterial(applyPostProcessToneMap: false)
     private var adding: UnlitMaterial?
-    private let sorting = ModelSortGroup(depthPass: nil)
+    let sorting = ModelSortGroup(depthPass: nil)
 
     /// Loads the same things for every card, so nothing can be told from the loading.
     func prepare() async {

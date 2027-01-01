@@ -3,7 +3,11 @@
 
 import ChessCore
 
-public let protocolVersion = 1
+/// 2: a minute away loses (`ManualReason.abandoned`, and the time left with `presence` and in the
+/// snapshot).
+public let protocolVersion = 2
+/// The oldest protocol a server still talks. Its rooms get only what those phones can read.
+public let oldestProtocolServed = 1
 
 /// The two numbers both ends must agree on, sent with the first message of a connection.
 public struct Versions: Codable, Hashable, Sendable {
@@ -37,6 +41,15 @@ public func displayName(_ raw: String) -> String {
     return name.isEmpty ? defaultName : String(name)
 }
 
+public let maxPictureLength = 24
+
+/// The id of one of the app's own pictures, never a picture itself. Anything else is dropped.
+public func pictureID(_ raw: String?) -> String? {
+    guard let raw, (1...maxPictureLength).contains(raw.utf8.count),
+          raw.utf8.allSatisfy({ (97...122).contains($0) || (48...57).contains($0) || $0 == 45 }) else { return nil }
+    return raw
+}
+
 public enum RefusalReason: String, Error, Codable, Hashable, Sendable {
     case wrongVersion
     /// Online matches are always timed.
@@ -68,6 +81,8 @@ public enum RefusalReason: String, Error, Codable, Hashable, Sendable {
 public enum ManualReason: String, Codable, Hashable, Sendable {
     case resignation
     case agreedDraw
+    /// Away for `Room.awayGraceMs`. No winner if both ran out at the same moment. From protocol 2.
+    case abandoned
 }
 
 /// A result the engine log knows nothing about.
@@ -102,6 +117,10 @@ public struct Snapshot: Codable, Hashable, Sendable {
     /// The last action counter the referee accepted from this phone in this game.
     public var lastCounter: Int
     public var opponentLeft: Bool
+    /// How long each player still has to come back; nil for a player who is here. From protocol 2.
+    public var awayMsLeft: [Int?]?
+    /// Which of the app's pictures each player has, if known. Servers and phones without it leave it out.
+    public var pictures: [String?]?
 }
 
 private enum TypeKey: String, CodingKey { case type }
@@ -120,8 +139,10 @@ private func decodeType<T: RawRepresentable>(
 // MARK: - Phone to referee
 
 public enum ClientMessage: Codable, Hashable, Sendable {
-    case create(versions: Versions, name: String, clock: ClockConfig?)
-    case join(versions: Versions, code: String, name: String)
+    /// `picture` is a `pictureID`. Servers that do not know it ignore it.
+    /// `augments` false asks for classic chess: no drafts in any match of the room. Left out when true.
+    case create(versions: Versions, name: String, clock: ClockConfig?, picture: String? = nil, augments: Bool = true)
+    case join(versions: Versions, code: String, name: String, picture: String? = nil)
     case resume(versions: Versions, roomID: String, token: String)
     case ready(game: Int)
     case act(game: Int, counter: Int, action: Action)
@@ -136,7 +157,7 @@ public enum ClientMessage: Codable, Hashable, Sendable {
     }
 
     private enum Key: String, CodingKey {
-        case name, clock, code, roomID, token, game, counter, action, accept
+        case name, clock, code, roomID, token, game, counter, action, accept, picture, augments
     }
 
     public init(from decoder: any Decoder) throws {
@@ -148,9 +169,13 @@ public enum ClientMessage: Codable, Hashable, Sendable {
         case .create:
             self = .create(
                 versions: try Versions(from: decoder), name: try string(.name),
-                clock: try c.decodeIfPresent(ClockConfig.self, forKey: .clock))
+                clock: try c.decodeIfPresent(ClockConfig.self, forKey: .clock),
+                picture: try? c.decodeIfPresent(String.self, forKey: .picture),
+                augments: try c.decodeIfPresent(Bool.self, forKey: .augments) ?? true)
         case .join:
-            self = .join(versions: try Versions(from: decoder), code: try string(.code), name: try string(.name))
+            self = .join(
+                versions: try Versions(from: decoder), code: try string(.code), name: try string(.name),
+                picture: try? c.decodeIfPresent(String.self, forKey: .picture))
         case .resume:
             self = .resume(versions: try Versions(from: decoder), roomID: try string(.roomID), token: try string(.token))
         case .ready: self = .ready(game: try game())
@@ -175,16 +200,19 @@ public enum ClientMessage: Codable, Hashable, Sendable {
             try c.encode(game, forKey: .game)
         }
         switch self {
-        case .create(let versions, let name, let clock):
+        case .create(let versions, let name, let clock, let picture, let augments):
             try tag(.create)
             try versions.encode(to: encoder)
             try c.encode(name, forKey: .name)
             try c.encodeIfPresent(clock, forKey: .clock)
-        case .join(let versions, let code, let name):
+            try c.encodeIfPresent(picture, forKey: .picture)
+            if !augments { try c.encode(false, forKey: .augments) }
+        case .join(let versions, let code, let name, let picture):
             try tag(.join)
             try versions.encode(to: encoder)
             try c.encode(code, forKey: .code)
             try c.encode(name, forKey: .name)
+            try c.encodeIfPresent(picture, forKey: .picture)
         case .resume(let versions, let roomID, let token):
             try tag(.resume)
             try versions.encode(to: encoder)
@@ -215,12 +243,14 @@ public enum ServerMessage: Codable, Hashable, Sendable {
     /// `index` is the entry's position in the log; `clocks` are the time left after it.
     case entry(game: Int, index: Int, entry: LogEntry, clocks: [Int], fingerprint: UInt64)
     case started(game: Int)
-    /// Resignation or agreed draw. Engine results arrive as entries.
+    /// Resignation, agreed draw or a minute away. Engine results arrive as entries.
     case ended(game: Int, winner: PlayerColor?, reason: ManualReason)
     case drawOffered(game: Int, by: PlayerColor)
     case drawDeclined(game: Int)
     case rematchOffered(game: Int, by: PlayerColor)
-    case presence(color: PlayerColor, connected: Bool)
+    /// `awayMsLeft`: the player loses unless back within this time. Only in a running match, and from
+    /// protocol 2.
+    case presence(color: PlayerColor, connected: Bool, awayMsLeft: Int? = nil)
     case opponentLeft
     case refused(RefusalReason)
 
@@ -230,7 +260,8 @@ public enum ServerMessage: Codable, Hashable, Sendable {
     }
 
     private enum Key: String, CodingKey {
-        case roomID, token, code, color, game, index, entry, clocks, fingerprint, winner, reason, by, connected
+        case roomID, token, code, color, game, index, entry, clocks, fingerprint, winner, reason, by, connected,
+            awayMsLeft
     }
 
     public init(from decoder: any Decoder) throws {
@@ -259,7 +290,9 @@ public enum ServerMessage: Codable, Hashable, Sendable {
         case .drawDeclined: self = .drawDeclined(game: try game())
         case .rematchOffered: self = .rematchOffered(game: try game(), by: try color(.by))
         case .presence:
-            self = .presence(color: try color(.color), connected: try c.decode(Bool.self, forKey: .connected))
+            self = .presence(
+                color: try color(.color), connected: try c.decode(Bool.self, forKey: .connected),
+                awayMsLeft: try c.decodeIfPresent(Int.self, forKey: .awayMsLeft))
         case .opponentLeft: self = .opponentLeft
         case .refused: self = .refused(try c.decode(RefusalReason.self, forKey: .reason))
         }
@@ -301,10 +334,11 @@ public enum ServerMessage: Codable, Hashable, Sendable {
         case .rematchOffered(let game, let by):
             try tag(.rematchOffered, game: game)
             try c.encode(by, forKey: .by)
-        case .presence(let color, let connected):
+        case .presence(let color, let connected, let awayMsLeft):
             try tag(.presence)
             try c.encode(color, forKey: .color)
             try c.encode(connected, forKey: .connected)
+            try c.encodeIfPresent(awayMsLeft, forKey: .awayMsLeft)
         case .opponentLeft: try tag(.opponentLeft)
         case .refused(let reason):
             try tag(.refused)

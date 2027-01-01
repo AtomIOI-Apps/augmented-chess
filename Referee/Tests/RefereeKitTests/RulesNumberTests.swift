@@ -23,8 +23,8 @@ final class RulesNumberTests: XCTestCase {
         let guest = Phone(test.url)
         (host.roomID, host.token) = ("room", "host-token")
         (guest.roomID, guest.token) = ("room", "guest-token")
-        // A room saved without a number is number 1, so these phones are too.
-        host.resumeVersions = Versions(protocolNumber: protocolVersion, rulesNumber: 1)
+        // A room saved without either number is protocol 1 and rules 1, so these phones are too.
+        host.resumeVersions = Versions(protocolNumber: 1, rulesNumber: 1)
         guest.resumeVersions = host.resumeVersions
         await host.resume()
         await guest.resume()

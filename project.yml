@@ -59,6 +59,7 @@ targets:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.juanbenavides.augmentedchess
         TARGETED_DEVICE_FAMILY: "1"
+        CODE_SIGN_ENTITLEMENTS: App/AugmentedChess.entitlements
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         ENABLE_PREVIEWS: YES
 
@@ -71,6 +72,8 @@ targets:
       - path: AppCore/Sources/AppCore/GardenSeat.swift
         group: App/UITests
       - path: AppCore/Sources/AppCore/GardenScene.swift
+        group: App/UITests
+      - path: AppCore/Sources/AppCore/BoardLook.swift
         group: App/UITests
     dependencies:
       - target: AugmentedChess

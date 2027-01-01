@@ -5,7 +5,7 @@ final class GardenSceneTests: XCTestCase {
     private let phones = [CGSize(width: 393, height: 852), CGSize(width: 440, height: 956)]
 
     private var flightTimes: [TimeInterval] {
-        (0...135).map { Double($0) / 100 }
+        (0...135).map { GardenFlight.duration * Double($0) / 135 }
     }
 
     func testRestCameraStandsBeforeTheClosedGate() {
@@ -18,7 +18,45 @@ final class GardenSceneTests: XCTestCase {
             XCTAssertEqual(camera.y, 1.75, accuracy: 0.031)
         }
         let still = GardenFlight.camera(at: nil, idle: 0, size: phones[0])
-        XCTAssertEqual(still, GardenCamera(x: 0, y: 1.75, z: -1.6, centre: 0.335, roll: 0, gate: 0))
+        XCTAssertEqual(still, GardenCamera(x: 0, y: 1.75, z: -1.6, centre: 0.5, roll: 0, gate: 0))
+    }
+
+    /// The sign-up screen puts the arch between its title and its buttons.
+    func testTheArchStandsWhereItIsAskedFor() throws {
+        for size in phones + [CGSize(width: 375, height: 667)] {
+            let height = Double(size.height)
+            for (top, foot) in [(height * 0.29, height * 0.78), (height * 0.27, height * 0.64)] {
+                let camera = GardenCamera.framingArch(top: top, foot: foot, gate: 0.6, idle: 0, size: size)
+                XCTAssertEqual(camera.gate, 0.6)
+                let arch = try XCTUnwrap(GardenScene.visibleProps(camera: camera, size: size)
+                    .first { $0.prop.sprite == "garden-arch" }).rect
+                XCTAssertEqual(GardenScene.rolled(x: 0, y: Double(arch.minY), roll: 0, size: size).y, top, accuracy: 0.01)
+                XCTAssertEqual(GardenScene.rolled(x: 0, y: Double(arch.maxY), roll: 0, size: size).y, foot, accuracy: 0.01)
+            }
+            // Asked for its place at rest, the camera has not moved.
+            let still = GardenCamera.framingArch(top: GardenCamera.archAtRest.top * height,
+                                                 foot: GardenCamera.archAtRest.foot * height, gate: 0, idle: 0, size: size)
+            let rest = GardenFlight.camera(at: nil, idle: 0, size: size)
+            XCTAssertEqual(still.z, rest.z, accuracy: 0.001)
+            XCTAssertEqual(still.centre, rest.centre, accuracy: 0.001)
+        }
+    }
+
+    /// Nothing of the arch is cut off, and it clears the status bar and the start panel.
+    func testTheWholeArchIsInViewAtRest() throws {
+        for size in phones + [CGSize(width: 375, height: 667)] {
+            for idle in [0.0, 3, 9] {
+                let camera = GardenFlight.camera(at: nil, idle: idle, size: size)
+                let arch = try XCTUnwrap(GardenScene.visibleProps(camera: camera, size: size)
+                    .first { $0.prop.sprite == "garden-arch" }).rect
+                let top = GardenScene.rolled(x: Double(arch.minX), y: Double(arch.minY), roll: 0, size: size)
+                let foot = GardenScene.rolled(x: Double(arch.maxX), y: Double(arch.maxY), roll: 0, size: size)
+                XCTAssertGreaterThan(top.y, 65)
+                XCTAssertLessThan(foot.y, Double(size.height) * 2 / 3)
+                XCTAssertGreaterThan(top.x, 0)
+                XCTAssertLessThan(foot.x, Double(size.width))
+            }
+        }
     }
 
     func testFlightEndsThroughTheOpenGate() {
@@ -110,7 +148,7 @@ final class GardenSceneTests: XCTestCase {
         XCTAssertEqual(Double(arch.rect.midX), 196.5, accuracy: 1e-9)
         XCTAssertEqual(Double(arch.rect.width), 5.5 * 560 / 8.6, accuracy: 1e-9)
         // It stands on the ground: 1.75 below the eye.
-        XCTAssertEqual(Double(arch.rect.maxY), 0.335 * 852 + 1.75 * 560 / 8.6, accuracy: 1e-9)
+        XCTAssertEqual(Double(arch.rect.maxY), 0.5 * 852 + 1.75 * 560 / 8.6, accuracy: 1e-9)
     }
 
     func testTableIsSkippedBehindTheClosedGate() {
@@ -124,15 +162,40 @@ final class GardenSceneTests: XCTestCase {
         }
     }
 
-    func testTableIsSetUpForAGame() {
-        let pieces = GardenScene.tablePieces
-        XCTAssertEqual(pieces.count, 32)
-        XCTAssertEqual(pieces.map(\.z), pieces.map(\.z).sorted(by: >))
-        XCTAssertEqual(Set(pieces.map(\.sprite)).count, 12)
-        XCTAssertEqual(pieces.filter { $0.sprite == "garden-board-pawn-light" }.count, 8)
-        XCTAssertEqual(pieces.last?.sprite, "garden-board-rook-light")
-        XCTAssertTrue(pieces.allSatisfy { abs($0.x) < GardenScene.tableHalfWidth })
-        XCTAssertTrue(pieces.allSatisfy { $0.z > GardenScene.tableFront && $0.z < GardenScene.tableBack })
+    func testTheFlightEndsAtTheMatchCamera() {
+        for size in phones {
+            let camera = GardenFlight.camera(at: GardenFlight.duration, idle: 0, size: size)
+            let seat = GardenSeat(size: size)
+            XCTAssertEqual(camera.onBoard.x, 0, accuracy: 1e-9)
+            XCTAssertEqual(camera.onBoard.y, seat.boardCamera.y, accuracy: 1e-9)
+            XCTAssertEqual(camera.onBoard.z, seat.boardCamera.z, accuracy: 1e-9)
+            XCTAssertEqual(camera.pitch, seat.pitch, accuracy: 1e-9)
+            // The garden is drawn enlarged; the 3D board's camera is not.
+            XCTAssertEqual(camera.fieldOfViewDegrees(heights: 1 / GardenScene.overscan),
+                           GardenSeat.Framing.match.fieldOfViewDegrees, accuracy: 1e-9)
+        }
+    }
+
+    func testBoardAreaHoldsTheBoardAndItsPieces() throws {
+        for size in phones {
+            let view = CGRect(origin: .zero, size: size)
+            for t in flightTimes {
+                let camera = GardenFlight.camera(at: t, idle: 0, size: size)
+                let area = try XCTUnwrap(GardenScene.boardArea(camera: camera, size: size), "at \(t)")
+                XCTAssertTrue(view.contains(area))
+                for x in [-0.42, 0.42] {
+                    for z in [-0.42, 0.42] {
+                        for y in [0, 0.238] {
+                            let p = try XCTUnwrap(GardenScene.project(
+                                x: x * GardenSeat.boardScale, y: GardenScene.boardSurface + y * GardenSeat.boardScale,
+                                z: GardenScene.tableZ + z * GardenSeat.boardScale, camera: camera, size: size))
+                            let at = CGPoint(x: p.x, y: p.y)
+                            XCTAssertTrue(area.contains(at) || !view.contains(at), "\(at) at \(t)")
+                        }
+                    }
+                }
+            }
+        }
     }
 
     func testUnrollingUndoesTheCameraRoll() {
@@ -150,7 +213,7 @@ final class GardenSceneTests: XCTestCase {
     }
 
     func testSurfacePointInvertsTheProjection() throws {
-        for t in [0, 1.0, GardenFlight.duration] {
+        for t in [0, 0.7, GardenFlight.duration] {
             let camera = GardenFlight.camera(at: t, idle: 0, size: phones[0])
             for y in [0, GardenScene.tableTop] {
                 let z = camera.z + 4

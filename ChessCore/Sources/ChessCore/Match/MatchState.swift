@@ -108,6 +108,18 @@ public enum OutcomeReason: Hashable, Sendable, Codable {
     case timeout
     case maxPlies
     case augmentWin(AugmentID)
+    // Automatic draws with standard endings (rules 3).
+    /// The same position for the third time.
+    case threefoldRepetition
+    /// 100 player turns without a capture, a Pawn move or a change of pieces.
+    case fiftyMoveRule
+    /// Neither side can mate any more.
+    case insufficientMaterial
+    /// Time ran out, but the opponent could not have mated.
+    case timeoutInsufficientMaterial
+
+    /// A clock ended the match. If a move was sent with it, that move was not played.
+    public var isFlagFall: Bool { self == .timeout || self == .timeoutInsufficientMaterial }
 }
 
 public struct MatchOutcome: Hashable, Sendable, Codable {
@@ -153,6 +165,9 @@ public struct MatchState: Hashable, Sendable, Codable {
     /// Storage of `lastEffects`. Optional, and nil rather than empty, so that saved rooms without
     /// the field still decode and equal states stay equal.
     var effects: [GameEffect]? = nil
+    /// Keys of the positions since the last change that cannot be undone, the present one last; for
+    /// the draw by repetition. nil under rules 1 and 2, and until the next position is added.
+    var positionHistory: [UInt64]? = nil
     /// Ordered log; `ChessEngine.replay(config:log:)` rebuilds the identical state from it.
     public var log: [LogEntry]
 

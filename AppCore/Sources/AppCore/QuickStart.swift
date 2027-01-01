@@ -8,7 +8,7 @@ public enum SidePreference: String, Codable, CaseIterable, Sendable {
 
 /// Remembered casual setup: the last bot, clock, draft style and side.
 public struct CasualPrefs: Codable, Equatable, Sendable {
-    public var botID: String = "elena"
+    public var botID: String = BotRoster.lowest.id
     public var timeControl: TimeControl = .blitz5
     public var draftStyle: DraftStyle = .silverRush
     public var side: SidePreference = .random
@@ -33,8 +33,8 @@ public struct CasualPrefs: Codable, Equatable, Sendable {
 
     private static let blank = CasualPrefs()
 
-    /// The remembered bot, or the default roster bot if the id no longer exists.
-    public var bot: BotProfile { BotRoster.bot(id: botID) ?? BotRoster.bot(id: "elena") ?? BotRoster.all[0] }
+    /// The remembered bot, or the lowest roster bot if the id no longer exists.
+    public var bot: BotProfile { BotRoster.bot(id: botID) ?? BotRoster.lowest }
 }
 
 /// Remembered pass-and-play setup. Blank names fall back at match start.
@@ -52,8 +52,6 @@ public struct DuelPrefs: Codable, Equatable, Sendable {
     public var place: DuelPlace = .samePhone
     /// Online is always timed, so it remembers its own.
     public var onlineTimeControl: TimeControl = .blitz5
-    /// Blank uses the profile name.
-    public var onlineName: String = ""
 
     public init() {}
 
@@ -65,12 +63,6 @@ public struct DuelPrefs: Codable, Equatable, Sendable {
         place = (try? c.decodeIfPresent(DuelPlace.self, forKey: .place)) ?? .samePhone
         let online = (try? c.decodeIfPresent(TimeControl.self, forKey: .onlineTimeControl)) ?? .blitz5
         onlineTimeControl = OnlineSession.timeControls.contains(online) ? online : .blitz5
-        onlineName = (try? c.decodeIfPresent(String.self, forKey: .onlineName)) ?? ""
-    }
-
-    public func onlineName(profileName: String) -> String {
-        let typed = onlineName.trimmingCharacters(in: .whitespaces)
-        return typed.isEmpty ? profileName.trimmingCharacters(in: .whitespaces) : typed
     }
 
     /// Names shown and used for the match. Blank white uses the profile name (then "Player 1").
@@ -89,6 +81,8 @@ public struct QuickStartPrefs: Codable, Equatable, Sendable {
     public static let defaultMode: GameMode = .casual
 
     public var lastMode: GameMode = QuickStartPrefs.defaultMode
+    /// One choice for bots and friends, online included.
+    public var kind: GameKind = .augmented
     public var casual = CasualPrefs()
     public var duel = DuelPrefs()
 
@@ -100,6 +94,7 @@ public struct QuickStartPrefs: Codable, Equatable, Sendable {
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         lastMode = (try? c.decodeIfPresent(GameMode.self, forKey: .lastMode)) ?? Self.defaultMode
+        kind = (try? c.decodeIfPresent(GameKind.self, forKey: .kind)) ?? .augmented
         casual = (try? c.decodeIfPresent(CasualPrefs.self, forKey: .casual)) ?? CasualPrefs()
         duel = (try? c.decodeIfPresent(DuelPrefs.self, forKey: .duel)) ?? DuelPrefs()
     }
@@ -135,12 +130,12 @@ public enum QuickStart {
             let style = p.draftStyle.isAvailable ? p.draftStyle : .classic
             return MatchSetup(mode: .casual, opponent: bot, opponentName: bot.name, playerName: profile.name,
                               timeControl: p.timeControl, draftStyle: style, playedWhite: white,
-                              augmentsEnabled: augments)
+                              augmentsEnabled: augments && prefs.kind == .augmented)
         case .duel:
             let names = prefs.duel.names(profileName: profile.name)
             return MatchSetup(mode: .duel, opponent: nil, opponentName: names.black, playerName: names.white,
                               timeControl: prefs.duel.timeControl, draftStyle: .classic,
-                              augmentsEnabled: augments)
+                              augmentsEnabled: augments && prefs.kind == .augmented)
         }
     }
 
@@ -172,10 +167,12 @@ public enum QuickStart {
         case .casual:
             let p = prefs.casual
             let style = p.draftStyle.isAvailable ? p.draftStyle : .classic
-            return "\(p.timeControl.longLabel) · \(style.title) · \(p.side.title) side"
+            let game = prefs.kind == .classic ? prefs.kind.title : style.title
+            return "\(p.timeControl.longLabel) · \(game) · \(p.side.title) side"
         case .duel:
-            let n = prefs.duel.names(profileName: profile.name)
-            return "\(n.white) vs \(n.black) · \(prefs.duel.timeControl.longLabel)"
+            // The card has the names in its title.
+            let time = prefs.duel.timeControl.longLabel
+            return prefs.kind == .classic ? "\(time) · \(prefs.kind.title)" : time
         }
     }
 
@@ -185,6 +182,7 @@ public enum QuickStart {
         guard !setup.isRemote else { return prefs }
         var p = prefs
         p.lastMode = setup.mode
+        if setup.mode != .ranked { p.kind = setup.kind }
         switch setup.mode {
         case .ranked: break
         case .casual:

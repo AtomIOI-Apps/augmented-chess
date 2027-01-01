@@ -178,7 +178,7 @@ public struct ShatteredBoard: AugmentBehavior {
             }
         }
         if crack != 0, ticks >= fallTick {
-            collapse(Self.squares(inGroup: crack), owner: owner, state: &state)
+            collapse(Self.squares(inGroup: crack), mover: mover, owner: owner, state: &state, engine: engine)
             fallen |= 1 << (crack - 1)
             crack = 0
             ticks = 0
@@ -194,7 +194,9 @@ public struct ShatteredBoard: AugmentBehavior {
         }
     }
 
-    private func collapse(_ squares: [Square], owner: PlayerColor, state: inout MatchState) {
+    private func collapse(
+        _ squares: [Square], mover: PlayerColor, owner: PlayerColor, state: inout MatchState, engine: ChessEngine
+    ) {
         // Shields don't help, and nothing counts as a capture.
         for square in squares {
             guard let piece = state.position[square], piece.kind != .king else { continue }
@@ -206,19 +208,24 @@ public struct ShatteredBoard: AugmentBehavior {
         var pushed = false
         for color in PlayerColor.allCases {
             guard let from = state.position.kingSquare(of: color), squares.contains(from),
-                let to = Self.refuge(from: from, state: state)
+                let to = state.rules.isStandard
+                    ? Self.safeRefuge(from: from, color: color, falling: squares, mover: mover, state: state, engine: engine)
+                    : Self.refuge(from: from, state: state)
             else { continue }
             state.displaceKing(from: from, to: to, owner: owner, source: Self.id)
             pushed = true
         }
         if let target = state.position.enPassant, squares.contains(target) { state.position.enPassant = nil }
-        // This turn end already lowers the ban by one; 2 covers the next player's turn.
-        if pushed { state.kingCaptureBanTurns = max(state.kingCaptureBanTurns, 2) }
+        // This turn end already lowers the ban by one; 2 covers the next player's turn. With standard
+        // endings no King can be taken, so there is nothing to ban.
+        if pushed, !state.rules.isStandard { state.kingCaptureBanTurns = max(state.kingCaptureBanTurns, 2) }
     }
 
-    /// The nearest free square: distance, then inner before edge, then straight before any other
-    /// direction, then square number.
-    private static func refuge(from: Square, state: MatchState) -> Square? {
+    /// The nearest free square that is `allowed`: distance, then inner before edge, then straight
+    /// before any other direction, then square number.
+    private static func refuge(
+        from: Square, state: MatchState, where allowed: (Square) -> Bool = { _ in true }
+    ) -> Square? {
         func rank(_ to: Square) -> (Int, Int, Int, Int) {
             let files = abs(to.file - from.file)
             let ranks = abs(to.rank - from.rank)
@@ -226,7 +233,29 @@ public struct ShatteredBoard: AugmentBehavior {
         }
         return Square.all
             .filter { state.position[$0] == nil && !state.tiles[$0.index].blocksMovement }
-            .min { rank($0) < rank($1) }
+            .sorted { rank($0) < rank($1) }
+            .first(where: allowed)
+    }
+
+    /// Standard endings: the nearest free square where this King is not attacked once the turn is
+    /// over; if there is none, the nearest free square. An enemy King that is still on a falling
+    /// square is left out, because it finds its own square afterwards.
+    private static func safeRefuge(
+        from: Square, color: PlayerColor, falling: [Square], mover: PlayerColor, state: MatchState, engine: ChessEngine
+    ) -> Square? {
+        var probe = state
+        engine.passTurn(from: mover, state: &probe)
+        let king = probe.position[from]
+        probe.position[from] = nil
+        if let other = probe.position.kingSquare(of: color.opponent), falling.contains(other) {
+            probe.position[other] = nil
+        }
+        let safe = refuge(from: from, state: state) { square in
+            var placed = probe
+            placed.position[square] = king
+            return !engine.isInCheck(placed, color)
+        }
+        return safe ?? refuge(from: from, state: state)
     }
 
     public func crackedSquares(owner: PlayerColor, state: MatchState) -> [Square] {

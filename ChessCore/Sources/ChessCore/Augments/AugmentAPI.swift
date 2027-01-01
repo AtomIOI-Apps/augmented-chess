@@ -199,6 +199,10 @@ public protocol AugmentBehavior: Sendable {
     /// Tier 4c neutral environment events (e.g. Shattered Board collapse), after all player hooks.
     func environmentPhase(mover: PlayerColor, owner: PlayerColor, state: inout MatchState, engine: ChessEngine)
 
+    /// Standard endings only: the turn is complete, the other player is to move and is neither mated
+    /// nor stalemated. For counting finished turns; the board must stay as it is.
+    func turnSettled(mover: PlayerColor, owner: PlayerColor, state: inout MatchState, engine: ChessEngine)
+
     /// UI: squares that show a crack, because they are about to fall.
     func crackedSquares(owner: PlayerColor, state: MatchState) -> [Square]
 
@@ -226,6 +230,7 @@ extension AugmentBehavior {
     public func afterAction(_ action: Action, mover: PlayerColor, owner: PlayerColor, state: inout MatchState) {}
     public func endOfTurn(mover: PlayerColor, owner: PlayerColor, state: inout MatchState, engine: ChessEngine) {}
     public func environmentPhase(mover: PlayerColor, owner: PlayerColor, state: inout MatchState, engine: ChessEngine) {}
+    public func turnSettled(mover: PlayerColor, owner: PlayerColor, state: inout MatchState, engine: ChessEngine) {}
     public func crackedSquares(owner: PlayerColor, state: MatchState) -> [Square] { [] }
     public func pieceBadges(owner: PlayerColor, state: MatchState) -> [PieceBadge] { [] }
     public func hudCounter(owner: PlayerColor, state: MatchState) -> String? { nil }
@@ -287,6 +292,16 @@ public struct AugmentCatalog: Sendable {
                 SixfoldCheck(), AscendedMonarch(),
             ])
         case 2:
+            AugmentCatalog([
+                ForwardMarch(), FlankGuard(), Sidestep(), Crossover(),
+                BountyHunter(), SanctuaryTiles(), QuickCastling(), Reinforcements(),
+                TwinStep(),
+                KnightlyMajesty(), RicochetBishops(),
+                SixfoldCheck(), AscendedMonarch(),
+                PhantomCavalry(), HeirApparent(), NecromancersToll(), VanguardSwap(),
+                Recombobulator(), GlassCannon(), ShatteredBoard(), DoubleTime(),
+            ])
+        case 3:
             AugmentCatalog([
                 ForwardMarch(), FlankGuard(), Sidestep(), Crossover(),
                 BountyHunter(), SanctuaryTiles(), QuickCastling(), Reinforcements(),

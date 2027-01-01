@@ -29,9 +29,10 @@ final class NewCardScreenTests: XCTestCase {
             let all = [a.cardText, a.rules, a.howItPlays].joined(separator: " ").lowercased()
             XCTAssertFalse(all.contains("cash it in"), a.name)
             XCTAssertFalse(all.contains("second move can"), a.name)
+            XCTAssertFalse(all.contains("capture the king"), a.name)
         }
         let double = try XCTUnwrap(AugmentLibrary.info(DoubleTime.id))
-        XCTAssertTrue(double.rules.contains("Neither of the two moves can capture the King."))
+        XCTAssertTrue(double.rules.contains("the first move must end it."))
         let shattered = try XCTUnwrap(AugmentLibrary.info(ShatteredBoard.id))
         XCTAssertTrue(shattered.cardText.contains("three times"))
         XCTAssertTrue(shattered.rules.contains("three times in total"))

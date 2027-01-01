@@ -1,10 +1,11 @@
 import SwiftUI
 import AppCore
 
-/// Circular portrait in a gold ring, optional level pill.
+/// Circular portrait in a gold ring. Bots can show their level under it.
 struct Avatar: View {
     enum Content: Hashable {
         case image(String)
+        case photo(Data)
         case monogram(String, hue: Double)
     }
 
@@ -31,6 +32,12 @@ struct Avatar: View {
         switch content {
         case .image(let name):
             Image(name).resizable().scaledToFill()
+        case .photo(let data):
+            if let photo = ProfilePhoto.image(data) {
+                Image(uiImage: photo).resizable().scaledToFill()
+            } else {
+                Image(ProfilePicture.standard.asset).resizable().scaledToFill()
+            }
         case .monogram(let letter, let hue):
             ZStack {
                 LinearGradient(colors: [Color(hue: hue, saturation: 0.22, brightness: 0.86),
@@ -51,8 +58,16 @@ extension Avatar {
                   size: size, ring: ring, level: showLevel ? bot.level : nil)
     }
 
-    init(profile: PlayerProfile, size: CGFloat = 52, ring: CGFloat = 3, showLevel: Bool = false) {
-        self.init(content: .image(profile.crest), size: size, ring: ring, level: showLevel ? profile.level : nil)
+    init(profile: PlayerProfile, size: CGFloat = 52, ring: CGFloat = 3) {
+        self.init(content: profile.photo.map { .photo($0) } ?? .image(profile.picture.asset), size: size, ring: ring)
+    }
+
+    /// Another person: the picture they chose, or their initial if it is not known.
+    init(person name: String, picture: ProfilePicture?, hue: Double, fallback: String = "P",
+         size: CGFloat = 52, ring: CGFloat = 3) {
+        let initial = String(name.prefix(1)).uppercased()
+        self.init(content: picture.map { .image($0.asset) } ?? .monogram(initial.isEmpty ? fallback : initial, hue: hue),
+                  size: size, ring: ring)
     }
 }
 

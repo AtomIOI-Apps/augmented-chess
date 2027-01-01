@@ -28,10 +28,14 @@ private func owned(_ state: MatchState) -> Set<AugmentID> {
 
 final class RecordingTests: XCTestCase {
     func testEveryRecordingReplaysStateForState() throws {
-        let data = try Data(contentsOf: recordedFolder.appendingPathComponent("rules1.json"))
+        for number in 1...2 { try replayRecording(number) }
+    }
+
+    private func replayRecording(_ number: Int) throws {
+        let data = try Data(contentsOf: recordedFolder.appendingPathComponent("rules\(number).json"))
         let matches = try JSONDecoder().decode([RecordedMatch].self, from: data)
         XCTAssertGreaterThanOrEqual(matches.count, 24)
-        let engine = ChessEngine(catalog: try XCTUnwrap(AugmentCatalog.forRules(1)))
+        let engine = ChessEngine(catalog: try XCTUnwrap(AugmentCatalog.forRules(number)))
         var owners: [AugmentID: Int] = [:]
         for match in matches {
             var state = try engine.newMatch(match.config)
@@ -44,13 +48,13 @@ final class RecordingTests: XCTestCase {
                     XCTAssertTrue(engine.timeout(color, state: &state))
                 }
                 guard state.fingerprint == fingerprint else {
-                    return XCTFail("seed \(match.seed) differs after entry \(index)")
+                    return XCTFail("rules \(number) seed \(match.seed) differs after entry \(index)")
                 }
             }
             for card in owned(state) { owners[card, default: 0] += 1 }
         }
         for card in engine.catalog.ids {
-            XCTAssertGreaterThanOrEqual(owners[card, default: 0], 2, card.rawValue)
+            XCTAssertGreaterThanOrEqual(owners[card, default: 0], 2, "rules \(number) \(card.rawValue)")
         }
     }
 }

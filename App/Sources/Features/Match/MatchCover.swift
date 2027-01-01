@@ -5,8 +5,22 @@ import AppCore
 struct MatchEntry: Identifiable {
     let setup: MatchSetup
     var flight: GardenFlightPlan
+    /// The match goes on from here, without flight and "You vs" card.
+    var saved: SavedMatch? = nil
+    /// The hub is on the screen: the match fades in over it.
+    var fadesIn = false
 
     var id: UUID { setup.id }
+}
+
+/// What the system may do to an app in the background: throw its screens away while it goes on running.
+enum UITestRebuild {
+    private static let arguments = ProcessInfo.processInfo.arguments
+    private static let what = arguments.firstIndex(of: "-uiTestRebuild").flatMap { i in
+        arguments.indices.contains(i + 1) ? arguments[i + 1] : nil
+    }
+    static let match = what == "match"
+    static let everything = what == "everything"
 }
 
 /// The match as a full-screen cover without the system's slide: the hub shows through until the match
@@ -24,6 +38,9 @@ struct MatchCover: View {
 
     @State private var opacity: Double
     @State private var leaving = false
+    /// UI tests only: `-uiTestRebuild match` builds the match screen anew after the home screen.
+    @State private var rebuilds = 0
+    @Environment(\.scenePhase) private var scenePhase
 
     init(entry: MatchEntry, onCovered: @escaping () -> Void, onLeaving: @escaping () -> Void,
          onLeft: @escaping () -> Void) {
@@ -31,11 +48,15 @@ struct MatchCover: View {
         self.onCovered = onCovered
         self.onLeaving = onLeaving
         self.onLeft = onLeft
-        _opacity = State(initialValue: entry.flight.arrival == .crossFade ? 0 : 1)
+        _opacity = State(initialValue: entry.fadesIn || entry.flight.arrival == .crossFade ? 0 : 1)
     }
 
     var body: some View {
-        MatchView(setup: entry.setup, flight: entry.flight, onExit: { leave() })
+        MatchView(setup: entry.setup, flight: entry.flight, saved: entry.saved, onExit: { leave() })
+            .id(rebuilds)
+            .onChange(of: scenePhase) { _, phase in
+                if phase == .background, UITestRebuild.match { rebuilds += 1 }
+            }
             .opacity(opacity)
             .allowsHitTesting(!leaving)
             .onAppear {

@@ -10,7 +10,6 @@ final class OnlineMatchUITests: XCTestCase {
         app.launchArguments = ["-demo", "-uiTestOnline", "-uiTestOnlineMatch"]
             + friend.map { "-uiTestOnlineFriend-\($0)" } + extra
         app.launch()
-        tap(app.buttons["seg-Friend Duel"])
         tap(app.buttons["seg-Online"])
         tap(app.buttons["createGame"])
         tap(app.buttons["createOnline"])
@@ -33,18 +32,26 @@ final class OnlineMatchUITests: XCTestCase {
         element.tap()
     }
 
-    private func wait(for element: XCUIElement, _ format: String, file: StaticString = #filePath, line: UInt = #line) {
+    private func wait(for element: XCUIElement, _ format: String, timeout: TimeInterval = 30,
+                      file: StaticString = #filePath, line: UInt = #line) {
         let met = XCTNSPredicateExpectation(predicate: NSPredicate(format: format), object: element)
-        XCTAssertEqual(XCTWaiter().wait(for: [met], timeout: 30), .completed, "\(element) \(format)",
+        XCTAssertEqual(XCTWaiter().wait(for: [met], timeout: timeout), .completed, "\(element) \(format)",
                        file: file, line: line)
     }
 
-    private var status: XCUIElement { app.staticTexts["ownStatus"] }
+    private var status: XCUIElement { app.staticTexts["turnStatus"] }
+
+    /// Cards that have just come up ignore taps for a moment.
+    private func pickFirstCard() {
+        appears(app.buttons["draftCard-0"])
+        Thread.sleep(forTimeInterval: 0.8)
+        pickCard(0, app)
+    }
 
     /// Locks the first card and waits for Alex to do the same.
     private func draft() {
-        tap(app.buttons["draftCard-0"])
-        wait(for: status, "label == 'Your Turn'")
+        pickFirstCard()
+        wait(for: status, "label == 'Your turn'")
         draftGone()
     }
 
@@ -68,28 +75,51 @@ final class OnlineMatchUITests: XCTestCase {
     private func firstMove() { move((4, 1), (4, 3)) }
 
     private func resign() {
-        tap(app.buttons["matchMenu"].firstMatch)
-        tap(app.buttons["Resign"].firstMatch)
+        matchMenu(app, "menuResign")
         appears(app.staticTexts["Alex wins the game."])
         app.buttons["Resign"].firstMatch.tap()
     }
 
-    private func result(_ title: String) {
-        wait(for: app.staticTexts["resultTitle"], "exists == true AND label == '\(title)'")
+    private func result(_ title: String, timeout: TimeInterval = 30) {
+        wait(for: app.staticTexts["resultTitle"], "exists == true AND label == '\(title)'", timeout: timeout)
+    }
+
+    /// Straight into the match of an app that was closed, without a tap.
+    private func launchClosed(_ argument: String, _ extra: String...) {
+        app = XCUIApplication()
+        app.launchArguments = ["-demo", "-uiTestOnline", argument] + extra
+        app.launch()
+    }
+
+    private func leave() {
+        matchMenu(app, "matchClose")
+        tap(app.alerts.buttons["Leave"])
+        appears(app.staticTexts["rejoinNote"])
+    }
+
+    /// Home from the result, and the match is in History once.
+    private func homeAndOneInHistory() {
+        tap(app.buttons["resultHome"])
+        wait(for: app.staticTexts["resultTitle"], "exists == false")
+        appears(app.buttons["menuButton"])
+        XCTAssertFalse(app.buttons["rejoinMatch"].exists, "nothing to come back to")
+        goTo("history", app)
+        appears(app.staticTexts["vs Alex"].firstMatch)
+        XCTAssertEqual(app.staticTexts.matching(identifier: "vs Alex").count, 1)
     }
 
     func testStartDraftAndFirstMoveWithAnAnswer() {
         startMatch()
         shot("110-online-joined")
-        tap(app.buttons["draftCard-0"])
+        pickFirstCard()
         appears(app.descendants(matching: .any)["draftWaiting"].firstMatch)
         shot("111-online-draft-locked")
-        wait(for: status, "label == 'Your Turn'")
+        wait(for: status, "label == 'Your turn'")
         draftGone()
         shot("112-online-your-turn")
         firstMove()
-        wait(for: status, "label BEGINSWITH 'White'")
-        wait(for: status, "label == 'Your Turn'")
+        wait(for: status, "label == \"Alex's turn\"")
+        wait(for: status, "label == 'Your turn'")
         shot("113-online-answered")
     }
 
@@ -107,31 +137,31 @@ final class OnlineMatchUITests: XCTestCase {
         XCTAssertTrue(report.contains("other."), "Alex's card is on the board: \(report)")
         XCTAssertFalse(played.contains("other."), report)
         firstMove()
-        wait(for: status, "label BEGINSWITH 'White'")
-        wait(for: status, "label == 'Your Turn'")
+        wait(for: status, "label == \"Alex's turn\"")
+        wait(for: status, "label == 'Your turn'")
     }
 
-    /// The cover is still fading over the first draft: a tap must reach the card, not the cover.
+    /// The cover is still fading over the first draft: a tap must reach the draft, not the cover.
     func testPickWhileTheCoverFades() {
         startMatch(extra: ["-uiTestSlowCover"])
         let fade = app.staticTexts["coverFade"]
-        let card = app.buttons["draftCard-0"]
-        appears(card)
+        let choose = app.buttons["draftChoose"]
+        appears(choose)
         // The card's own entrance is over by now; the slowed fade is not.
         Thread.sleep(forTimeInterval: 1)
         shot("122-online-cover-fading")
         XCTAssertEqual(fade.label, "fading", "proves nothing unless the cover still fades at the tap")
-        card.tap()
+        choose.tap()
         XCTAssertEqual(fade.label, "fading", "the tap was held back until the fade was over")
 
         let waiting = app.descendants(matching: .any)["draftWaiting"].firstMatch
         let deadline = Date().addingTimeInterval(10)
         var locked = false
         while !locked && Date() < deadline {
-            locked = waiting.exists || (status.exists && status.label == "Your Turn")
+            locked = waiting.exists || (status.exists && status.label == "Your turn")
             if !locked { Thread.sleep(forTimeInterval: 0.1) }
         }
-        XCTAssertTrue(locked, "the tap during the fade never reached the card")
+        XCTAssertTrue(locked, "the tap during the fade never reached the draft")
     }
 
     func testDrawDeclinedThenAccepted() {
@@ -141,7 +171,7 @@ final class OnlineMatchUITests: XCTestCase {
         appears(app.buttons["declineDraw"])
         shot("114-online-draw-offered")
         app.buttons["declineDraw"].tap()
-        wait(for: status, "label == 'Your Turn'")
+        wait(for: status, "label == 'Your turn'")
         move((3, 1), (3, 2))
         tap(app.buttons["acceptDraw"])
         result("Draw")
@@ -155,19 +185,91 @@ final class OnlineMatchUITests: XCTestCase {
         appears(app.staticTexts["Reconnecting…"])
         shot("116-online-reconnecting")
         wait(for: app.staticTexts["Reconnecting…"], "exists == false")
-        wait(for: status, "label == 'Your Turn'")
+        wait(for: status, "label == 'Your turn'")
     }
 
-    func testLeavingIsAResignationInHistory() {
+    func testLeaveAndComeBackWithinTheMinute() {
         startMatch()
         draft()
-        tap(app.buttons["matchClose"])
-        appears(app.buttons["Leave and resign"])
+        matchMenu(app, "matchClose")
+        appears(app.staticTexts["You have 1 minute to come back. After that you lose. Your clock keeps running."])
+        Thread.sleep(forTimeInterval: 0.6)
+        XCTAssertTrue(app.alerts.buttons["Leave"].isHittable)
+        XCTAssertTrue(app.alerts.buttons["Stay"].isHittable)
         shot("117-online-leave")
-        app.buttons["Leave and resign"].tap()
-        tap(app.tabBars.buttons["History"])
+        tap(app.alerts.buttons["Stay"])
+        wait(for: app.alerts.firstMatch, "exists == false")
+        XCTAssertTrue(status.exists, "still in the match")
+        wait(for: app.buttons["matchMenu"], "hittable == true")
+        // The Play tab is still there under the match. Its card counts down only for a player who is away.
+        let card = app.staticTexts["rejoinNote"]
+        XCTAssertFalse(card.exists && card.label.hasPrefix("Come back within"), "Stay must not leave")
+        matchMenu(app, "matchClose")
+        tap(app.alerts.buttons["Leave"])
+
+        let note = app.staticTexts["rejoinNote"]
+        appears(note)
+        wait(for: note, "label BEGINSWITH 'Come back within 0:'")
+        let first = note.label
+        wait(for: note, "label BEGINSWITH 'Come back within 0:4'")
+        XCTAssertNotEqual(note.label, first)
+        shot("118-online-rejoin-countdown")
+        tap(app.buttons["rejoinMatch"])
+        wait(for: status, "exists == true AND label == 'Your turn'")
+        firstMove()
+        wait(for: status, "label == \"Alex's turn\"")
+        wait(for: status, "label == 'Your turn'")
+    }
+
+    /// The card asks for the result by itself once the minute is over.
+    func testAMinuteAwayIsALoss() {
+        startMatch(extra: ["-uiTestOnlineClock"])
+        draft()
+        leave()
+        result("You lost", timeout: 90)
+        appears(app.staticTexts["You were away for more than a minute"])
+        Thread.sleep(forTimeInterval: 1)
+        shot("123-online-you-were-away")
+        homeAndOneInHistory()
+        shot("124-online-away-history")
+    }
+
+    func testAlexIsAwayForAMinute() {
+        startMatch(["goAway"], extra: ["-uiTestOnlineClock"])
+        draft()
+        firstMove()
+        let friend = app.descendants(matching: .any)["friendStatus"].firstMatch
+        wait(for: friend, "label BEGINSWITH 'Reconnecting… 0:'")
+        wait(for: friend, "label BEGINSWITH 'Reconnecting… 0:4'")
+        shot("125-online-alex-reconnecting")
+        result("You won", timeout: 90)
+        appears(app.staticTexts["Alex was away for a minute"])
+        Thread.sleep(forTimeInterval: 1)
+        shot("126-online-alex-was-away")
+        homeAndOneInHistory()
+    }
+
+    func testAClosedAppOpensInTheMatch() {
+        launchClosed("-uiTestOnlineClosed")
+        appears(app.buttons["draftCard-0"])
+        shot("127-online-reopened")
+        // The colours are drawn at random here, so it may be Alex's turn after the draft.
+        pickFirstCard()
+        draftGone()
+        leave()
+        tap(app.buttons["leaveMatch"])
+        tap(app.alerts.buttons["Leave and lose"])
+        wait(for: app.buttons["seg-Local"], "exists == true AND enabled == true")
+        goTo("history", app)
         appears(app.staticTexts["vs Alex"].firstMatch)
-        shot("118-online-history")
+        XCTAssertEqual(app.staticTexts.matching(identifier: "vs Alex").count, 1)
+    }
+
+    func testAnAppClosedForAMinuteOpensOnTheLoss() {
+        launchClosed("-uiTestOnlineClosedLate")
+        result("You lost")
+        appears(app.staticTexts["You were away for more than a minute"])
+        homeAndOneInHistory()
     }
 
     func testWinAndYourRematch() {
@@ -199,6 +301,6 @@ final class OnlineMatchUITests: XCTestCase {
         XCTAssertFalse(app.buttons["playAgain"].isEnabled)
         shot("121-online-friend-left")
         app.buttons["resultHome"].tap()
-        appears(app.buttons["createGame"])
+        appears(app.buttons["seg-Online"])
     }
 }

@@ -8,9 +8,7 @@ final class OnlineEntryUITests: XCTestCase {
         app = XCUIApplication()
         app.launchArguments = ["-demo", "-uiTestOnline"] + extra
         app.launch()
-        let friendDuel = app.buttons["seg-Friend Duel"]
-        XCTAssertTrue(friendDuel.waitForExistence(timeout: 30))
-        friendDuel.tap()
+        XCTAssertTrue(app.buttons["seg-Online"].waitForExistence(timeout: 30))
     }
 
     private func shot(_ name: String) {
@@ -90,11 +88,29 @@ final class OnlineEntryUITests: XCTestCase {
         shot("94-online-used-code")
     }
 
+    func testAMatchThatIsGoneDoesNotLockPlay() {
+        app = XCUIApplication()
+        app.launchArguments = ["-demo", "-uiTestOnline", "-uiTestOnlineRejoin"]
+        app.launch()
+        let back = app.alerts["That game is gone"].buttons["Back to Play"]
+        appears(back)
+        back.tap()
+        let local = app.buttons["seg-Local"]
+        appears(local)
+        XCTAssertTrue(local.isEnabled)
+        XCTAssertFalse(app.buttons["leaveMatch"].exists)
+    }
+
+    /// The launch goes back into the match by itself. With no server, the way out is still there.
     func testRejoinCardAndLeave() {
-        launch(["-uiTestOnlineRejoin"])
+        app = XCUIApplication()
+        app.launchArguments = ["-demo", "-uiTestOnline", "-uiTestOnlineRejoin", "-uiTestOnlineOffline"]
+        app.launch()
+        appears(app.descendants(matching: .any)["rejoining"].firstMatch)
+        app.buttons["onlineBack"].tap()
         let leave = app.buttons["leaveMatch"]
         appears(leave)
-        XCTAssertFalse(app.buttons["playButton"].isEnabled)
+        XCTAssertFalse(app.buttons["seg-Local"].isEnabled)
         shot("88-online-rejoin")
         leave.tap()
         let confirm = app.alerts.buttons["Leave and lose"]
@@ -102,7 +118,7 @@ final class OnlineEntryUITests: XCTestCase {
         shot("89-online-leave")
         confirm.tap()
         XCTAssertTrue(leave.waitForNonExistence(timeout: 10))
-        XCTAssertTrue(app.buttons["playButton"].isEnabled)
+        XCTAssertTrue(app.buttons["seg-Local"].isEnabled)
         shot("90-online-left")
     }
 
@@ -127,9 +143,7 @@ final class OnlineEntryUITests: XCTestCase {
     func testSamePhoneStillStarts() {
         launch()
         chooseOnline()
-        app.buttons["seg-Same phone"].tap()
-        let start = app.buttons["playButton"]
-        appears(start)
+        let start = openLocal(app, Self.player)
         XCTAssertTrue(start.label.contains("Start Duel"), start.label)
         shot("93-online-same-phone")
         start.tap()
@@ -144,20 +158,18 @@ final class OnlineEntryUITests: XCTestCase {
     func testSamePhoneDraftAndFirstMovesHaveNoHandOff() {
         launch()
         chooseOnline()
-        app.buttons["seg-Same phone"].tap()
-        let start = app.buttons["playButton"]
-        appears(start)
+        let start = openLocal(app, Self.player)
         start.tap()
         let title = app.staticTexts["draftTitle"].firstMatch
-        let card = app.buttons["draftCard-0"].firstMatch
+        let choose = app.buttons["draftChoose"].firstMatch
         let curtain = app.descendants(matching: .any)["curtain"].firstMatch
-        appears(card)
+        appears(choose)
         wait(for: app.descendants(matching: .any)["matchIntro"].firstMatch, "exists == false")
         Thread.sleep(forTimeInterval: 1)
         let first = title.label
 
         // The second tap of a double tap must not pick for the other player.
-        card.doubleTap()
+        choose.doubleTap()
         wait(for: title, "label == 'Player 2\\'s Pick'")
         XCTAssertNotEqual(first, title.label)
         Thread.sleep(forTimeInterval: 1.5)
@@ -165,7 +177,7 @@ final class OnlineEntryUITests: XCTestCase {
         XCTAssertFalse(curtain.exists)
         shot("122-same-phone-second-draft")
 
-        card.tap()
+        choose.tap()
         wait(for: app.descendants(matching: .any)["draftOverlay"].firstMatch, "exists == false")
         Thread.sleep(forTimeInterval: 1.5)
         move((4, 1), (4, 3), flipped: false)

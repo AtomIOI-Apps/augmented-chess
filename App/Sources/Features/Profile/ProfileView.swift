@@ -1,247 +1,206 @@
+import PhotosUI
 import SwiftUI
 import AppCore
-import ChessCore
 
-/// Profile tab (mockup 05).
+/// Who the player is to others: the username and the picture. Nothing else is on this screen.
 struct ProfileView: View {
     @Environment(AppStore.self) private var store
-    @State private var themePage: BoardTheme? = .courtyard
     @Environment(\.hapticsOn) private var hapticsOn
-    @State private var equipPulse = 0
+    @State private var name = ""
+    @State private var picked: PhotosPickerItem?
+    @State private var loadingPhoto = false
+    @State private var photoFailed = false
+    @FocusState private var editingName: Bool
 
     var body: some View {
-        let profile = store.profile
-        let stats = store.stats
         ScrollView {
-            VStack(spacing: 0) {
-                ZStack(alignment: .trailing) {
-                    Wordmark(size: 20)
-                        .frame(maxWidth: .infinity)
-                    NavigationLink(value: Route.settings) { GlassIcon(systemImage: "gearshape") }
-                        .buttonStyle(.pressable)
-                        .accessibilityLabel("Settings")
-                        .accessibilityIdentifier("profileSettings")
-                }
-                .padding(.top, 12)
-                .padding(.horizontal, 18)
+            VStack(spacing: 22) {
+                ScreenTitle(title: "Profile")
 
-                ZStack {
-                    LaurelWreath().frame(width: 152, height: 138)
-                    Avatar(profile: profile, size: 82, ring: 4)
-                        .offset(y: -3)
-                }
-                .overlay(alignment: .bottom) { LevelPill(level: profile.level, size: 12).offset(y: -8) }
-                .padding(.top, 6)
+                Avatar(profile: store.profile, size: 128, ring: 5)
+                    .animation(Motion.settle, value: store.profile.picture)
+                    .accessibilityElement()
+                    .accessibilityLabel("Your picture: \(store.profile.photo == nil ? store.profile.picture.title : "your photo")")
+                    .accessibilityIdentifier("profilePicture")
 
-                Text(profile.name)
-                    .font(Typo.title(26))
-                    .foregroundStyle(Palette.sage900)
-                    .padding(.top, 2)
-                if GameMode.rankedEnabled {
-                    HStack(spacing: 7) {
-                        RankBadge(rank: profile.rank, size: 22)
-                        Text("\(profile.rank.title) · \(Format.grouped(profile.rating)) Elo").monospacedDigit()
-                    }
-                    .font(.system(size: 15, weight: .medium))
-                    .foregroundStyle(Palette.ink)
-                    .padding(.horizontal, 14)
-                    .frame(height: 34)
-                    .background(Capsule().fill(Palette.goldTint))
-                    .overlay(Capsule().strokeBorder(Gradients.goldRim, lineWidth: 1.4))
-                    .padding(.top, 6)
-                }
-
-                StatsStrip(stats: stats)
-                    .padding(.horizontal, 18)
-                    .padding(.top, 16)
-
-                SectionHeader(title: "Board & Piece Themes") {
-                    NavigationLink("View All", value: Route.themes)
-                        .font(.system(size: 16, weight: .medium))
-                        .foregroundStyle(Palette.sage600)
-                        .frame(minHeight: 44)
-                        .contentShape(Rectangle())
-                }
-                .padding(.horizontal, 18)
-                .padding(.top, 14)
-                .padding(.bottom, 6)
-
-                ScrollView(.horizontal) {
-                    HStack(spacing: 14) {
-                        ForEach(BoardTheme.allCases, id: \.self) { theme in
-                            Button {
-                                withAnimation(.spring(response: 0.4, dampingFraction: 0.75)) {
-                                    store.update { $0.boardTheme = theme.rawValue }
-                                }
-                                equipPulse += 1
-                            } label: {
-                                ThemeCard(theme: theme, equipped: profile.boardTheme == theme.rawValue)
-                            }
-                            .buttonStyle(.pressable)
-                            .id(theme)
-                        }
-                    }
-                    .padding(.vertical, 10)
-                    .scrollTargetLayout()
-                }
-                .scrollIndicators(.hidden)
-                .scrollTargetBehavior(.viewAligned)
-                .contentMargins(.horizontal, 18, for: .scrollContent)
-                .scrollPosition(id: $themePage, anchor: .leading)
-                .sensoryFeedback(.success, trigger: equipPulse) { _, _ in hapticsOn }
-
-                HStack(spacing: 8) {
-                    ForEach(BoardTheme.allCases) { t in
-                        Circle().fill(t == (themePage ?? .courtyard) ? Palette.sage600 : Color(hex: 0xC6CEC1))
-                            .frame(width: 8, height: 8)
-                    }
-                }
-                .animation(.snappy, value: themePage)
-                .padding(.top, 4)
-
-                if !store.matches.isEmpty {
-                    SectionHeader("Recent Matches")
-                        .padding(.horizontal, 18)
-                        .padding(.top, 16)
-                        .padding(.bottom, 8)
-                    VStack(spacing: 12) {
-                        ForEach(store.matches.prefix(4)) { m in MatchRow(match: m, now: store.now()) }
-                    }
-                    .padding(.horizontal, 18)
-                }
+                usernameCard
+                pictureCard
             }
+            .padding(.horizontal, 18)
             .padding(.bottom, 32)
         }
         .scrollIndicators(.hidden)
+        .scrollDismissesKeyboard(.interactively)
         .entrance(0)
         .rootScreen()
-    }
-}
-
-struct StatsStrip: View {
-    let stats: CareerStats
-
-    var body: some View {
-        HStack(spacing: 0) {
-            cell("Win Rate") {
-                HStack(spacing: 6) {
-                    Text(Format.percent(stats.winRate))
-                    Image(systemName: "chart.line.uptrend.xyaxis").font(.system(size: 14, weight: .semibold)).foregroundStyle(Palette.sage500)
-                }
-            }
-            divider
-            cell("Matches") {
-                HStack(spacing: 6) {
-                    Image(systemName: "flag.2.crossed").font(.system(size: 14)).foregroundStyle(Palette.ink2)
-                    Text("\(stats.total)")
-                }
-            }
-            divider
-            cell("Top Augment") {
-                if let id = stats.topAugment, let info = AugmentLibrary.info(id) {
-                    HStack(spacing: 4) {
-                        AugmentArt(info: info).frame(width: 20, height: 20)
-                        Text(info.name)
-                            .font(.system(size: 16, weight: .semibold))
-                            .lineLimit(1)
-                            .minimumScaleFactor(0.6)
-                    }
-                } else {
-                    Text("\u{2014}")
-                }
-            }
+        .onAppear { name = store.profile.name }
+        // Signing in or out can bring another name.
+        .onChange(of: store.profile.name) { _, new in name = new }
+        .onChange(of: editingName) { _, editing in if !editing { saveName() } }
+        .onDisappear(perform: saveName)
+        .task(id: picked) { await usePicked() }
+        .sensoryFeedback(.selection, trigger: store.profile.pictureID) { _, _ in hapticsOn }
+        .sensoryFeedback(.success, trigger: store.profile.photo) { _, new in hapticsOn && new != nil }
+        .alert("Couldn\u{2019}t use that photo", isPresented: $photoFailed) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text("Try another one.")
         }
-        .padding(.vertical, 14)
-        .padding(.horizontal, 6)
+    }
+
+    // MARK: Username
+
+    private var usernameCard: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("Username").font(Typo.section).foregroundStyle(Palette.sage900)
+            HStack(spacing: 8) {
+                TextField("", text: $name, prompt: Text("Username").foregroundStyle(Palette.ink2.opacity(0.75)))
+                    .font(.system(size: 18, weight: .medium))
+                    .foregroundStyle(Palette.ink)
+                    .textInputAutocapitalization(.words)
+                    .autocorrectionDisabled()
+                    .submitLabel(.done)
+                    .focused($editingName)
+                    .onSubmit(saveName)
+                    .onChange(of: name) { _, typed in
+                        if typed.count > PlayerProfile.nameLimit { name = String(typed.prefix(PlayerProfile.nameLimit)) }
+                    }
+                    .accessibilityLabel("Username")
+                    .accessibilityIdentifier("username")
+                if editingName {
+                    Text("\(name.count)/\(PlayerProfile.nameLimit)")
+                        .font(.footnote).monospacedDigit().foregroundStyle(Palette.ink2)
+                        .accessibilityHidden(true)
+                } else {
+                    Image(systemName: "pencil").foregroundStyle(Palette.ink2).accessibilityHidden(true)
+                }
+            }
+            .padding(.horizontal, 14)
+            .frame(minHeight: 50)
+            .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(Palette.field))
+            .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous)
+                .strokeBorder(editingName ? Palette.sage400 : Palette.hairline, lineWidth: editingName ? 1.5 : 1))
+            .contentShape(Rectangle())
+            .onTapGesture { editingName = true }
+            Text("Other players see this name.").font(.footnote).foregroundStyle(Palette.ink2)
+        }
+        .padding(16)
+        .frame(maxWidth: .infinity, alignment: .leading)
         .cardSurface()
     }
 
-    private var divider: some View { Rectangle().fill(Palette.divider).frame(width: 1, height: 40) }
-
-    private func cell<V: View>(_ title: String, @ViewBuilder value: () -> V) -> some View {
-        VStack(spacing: 5) {
-            Text(title)
-                .font(.system(size: 13.5))
-                .foregroundStyle(Palette.ink2)
-                .lineLimit(1)
-                .minimumScaleFactor(0.75)
-            value()
-                .font(.system(size: 19, weight: .semibold))
-                .monospacedDigit()
-                .foregroundStyle(Palette.ink)
-                .lineLimit(1)
-                .minimumScaleFactor(0.75)
-        }
-        .padding(.horizontal, 4)
-        .frame(maxWidth: .infinity)
+    /// An empty field goes back to the name there was.
+    private func saveName() {
+        if name != store.profile.name { store.rename(name) }
+        name = store.profile.name
     }
-}
 
-struct ThemeCard: View {
-    let theme: BoardTheme
-    let equipped: Bool
-    var width: CGFloat = 160
+    // MARK: Picture
 
-    var body: some View {
-        VStack(spacing: 0) {
-            Image(theme.asset)
-                .resizable()
-                .scaledToFill()
-                .frame(width: width - 16, height: (width - 16) * 0.8)
-                .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
-                .overlay(alignment: .bottom) {
-                    if equipped {
-                        Label("Equipped", systemImage: "checkmark")
-                            .labelStyle(ButtonLabelStyle())
-                            .font(.system(size: 13.5, weight: .semibold))
-                            .foregroundStyle(.white)
-                            .padding(.horizontal, 12)
-                            .frame(height: 28)
-                            .background(Capsule().fill(Palette.sage700))
-                            .overlay(Capsule().strokeBorder(Gradients.goldRim, lineWidth: 1))
-                            .offset(y: 12)
-                            .transition(.scale.combined(with: .opacity))
-                    }
-                }
-                .padding(8)
-            Text(theme.title)
-                .font(.system(size: 16, weight: .semibold))
-                .foregroundStyle(Palette.ink)
-                .lineLimit(1)
-                .minimumScaleFactor(0.8)
-                .padding(.top, 12)
-                .padding(.bottom, 14)
-        }
-        .frame(width: width)
-        .cardSurface(equipped ? .gold : .ivory, radius: 20, highlighted: equipped)
-    }
-}
-
-/// S13: board themes (pieces come with the 3D board).
-struct ThemesView: View {
-    @Environment(AppStore.self) private var store
-
-    var body: some View {
-        ScrollView {
-            LazyVGrid(columns: [GridItem(.flexible(), spacing: 14), GridItem(.flexible(), spacing: 14)], spacing: 16) {
-                ForEach(BoardTheme.allCases) { theme in
+    private var pictureCard: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Text("Picture").font(Typo.section).foregroundStyle(Palette.sage900)
+            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 12), count: 4), spacing: 14) {
+                photoTile
+                ForEach(ProfilePicture.allCases) { picture in
+                    let on = store.profile.photo == nil && store.profile.picture == picture
                     Button {
-                        withAnimation(.spring(response: 0.4, dampingFraction: 0.75)) {
-                            store.update { $0.boardTheme = theme.rawValue }
-                        }
+                        editingName = false
+                        store.choose(picture)
                     } label: {
-                        VStack(alignment: .leading, spacing: 6) {
-                            ThemeCard(theme: theme, equipped: store.profile.boardTheme == theme.rawValue, width: 168)
-                            Text(theme.blurb).font(.footnote).foregroundStyle(Palette.ink2)
-                                .fixedSize(horizontal: false, vertical: true)
-                                .padding(.horizontal, 6)
-                        }
+                        PictureTile(selected: on) { Image(picture.asset).resizable().scaledToFill() }
                     }
                     .buttonStyle(.pressable)
+                    .accessibilityLabel(picture.title)
+                    .accessibilityAddTraits(on ? .isSelected : [])
+                    .accessibilityIdentifier("picture-\(picture.rawValue)")
                 }
             }
-            .padding(18)
+            Text("Your own photo is shown only to you.").font(.footnote).foregroundStyle(Palette.ink2)
         }
-        .pushedScreen("Themes")
+        .padding(16)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .cardSurface()
+    }
+
+    /// With `-uiTestPhoto` a plain button with a photo of its own: tests cannot use the system's picker.
+    @ViewBuilder private var photoTile: some View {
+        let own = store.profile.photo
+        Group {
+            if ProcessInfo.processInfo.arguments.contains("-uiTestPhoto") {
+                Button { Task { await use(ProfilePhoto.sample) } } label: { photoLabel(own) }
+            } else {
+                PhotosPicker(selection: $picked, matching: .images) { photoLabel(own) }
+            }
+        }
+        .buttonStyle(.pressable)
+        .disabled(loadingPhoto)
+        .accessibilityLabel(own == nil ? "Choose a photo" : "Your photo. Choose another one")
+        .accessibilityAddTraits(own == nil ? [] : .isSelected)
+        .accessibilityIdentifier("picture-photo")
+    }
+
+    private func photoLabel(_ own: Data?) -> some View {
+        PictureTile(selected: own != nil) {
+            if let own, let image = ProfilePhoto.image(own) {
+                Image(uiImage: image).resizable().scaledToFill()
+            } else {
+                ZStack {
+                    Palette.sageTint
+                    if loadingPhoto {
+                        ProgressView()
+                    } else {
+                        Image(systemName: "photo.badge.plus")
+                            .font(.system(size: 24, weight: .medium))
+                            .foregroundStyle(Palette.sage700)
+                    }
+                }
+            }
+        }
+    }
+
+    private func usePicked() async {
+        guard let item = picked else { return }
+        loadingPhoto = true
+        let data = try? await item.loadTransferable(type: Data.self)
+        // Another photo was picked, or the screen is gone.
+        guard !Task.isCancelled else { return loadingPhoto = false }
+        await use(data)
+        loadingPhoto = false
+        picked = nil
+    }
+
+    private func use(_ data: Data?) async {
+        let small = await Task.detached { data.flatMap(ProfilePhoto.shrink) }.value
+        if let small, store.usePhoto(small) { return }
+        photoFailed = true
+    }
+}
+
+/// A round picture to choose, with a check mark when it is the one.
+private struct PictureTile<Picture: View>: View {
+    let selected: Bool
+    @ViewBuilder let picture: Picture
+
+    var body: some View {
+        Color.clear
+            .aspectRatio(1, contentMode: .fit)
+            .overlay { picture }
+            .clipShape(Circle())
+            .padding(3)
+            .overlay {
+                Circle().strokeBorder(selected ? Palette.sage600 : Palette.hairline, lineWidth: selected ? 3 : 1)
+            }
+            .overlay(alignment: .bottomTrailing) {
+                if selected {
+                    Image(systemName: "checkmark")
+                        .font(.system(size: 11, weight: .bold))
+                        .foregroundStyle(.white)
+                        .frame(width: 22, height: 22)
+                        .background(Circle().fill(Palette.sage600))
+                        .overlay(Circle().strokeBorder(.white, lineWidth: 1.5))
+                }
+            }
+            .contentShape(Circle())
     }
 }

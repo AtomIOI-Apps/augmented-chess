@@ -11,7 +11,8 @@ final class ResumeTests: XCTestCase {
         table.pickBoth()
         let began = table.now
         table.disconnect(.host)
-        XCTAssertEqual(table.phones[.guest]!.inbox.last, .presence(color: .white, connected: false))
+        XCTAssertEqual(table.phones[.guest]!.inbox.last,
+                       .presence(color: .white, connected: false, awayMsLeft: Room.awayGraceMs))
         XCTAssertEqual(table.replica(.guest).connected, [false, true])
         table.now = began + 20_000
         table.resume(.host)

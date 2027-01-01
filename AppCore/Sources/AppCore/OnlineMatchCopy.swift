@@ -2,6 +2,7 @@
 
 import Foundation
 import ChessCore
+import MatchLink
 
 public enum OnlineBanner: Hashable, Sendable {
     case friendReconnecting(String)
@@ -82,21 +83,36 @@ public enum OnlineMatchCopy {
     public static let sendingDelayMs = 500
 
     public static func waiting(for name: String) -> String { "Waiting for \(name)" }
-    public static func leaveMessage(_ friend: String) -> String {
-        "Leaving counts as a resignation. \(friend) wins the game."
-    }
+    public static let leaveMessage =
+        "You have 1 minute to come back. After that you lose. Your clock keeps running."
     public static func resignMessage(_ friend: String) -> String { "\(friend) wins the game." }
     public static func drawMessage(_ friend: String) -> String { "\(friend) can accept or decline." }
 
-    public static func friendStatus(_ color: PlayerColor, theirTurn: Bool, away: Bool = false) -> String {
-        if away { return "Reconnecting…" }
-        return theirTurn ? "\(name(color)) · Their turn" : name(color)
+    /// Whole seconds until `end`, never below zero or above the minute (the phone's clock may be moved).
+    public static func secondsLeft(until end: Date, now: Date) -> Int {
+        let left = min(max(end.timeIntervalSince(now), 0), Double(Room.awayGraceMs) / 1000)
+        return Int(left.rounded(.up))
     }
 
-    public static func ownStatus(_ color: PlayerColor, yourTurn: Bool, offline: Bool, sending: Bool) -> String {
-        if offline { return "Offline" }
-        if sending { return "\(name(color)) · Sending move" }
-        return yourTurn ? "Your Turn" : name(color)
+    /// "0:42"
+    public static func countdown(_ seconds: Int) -> String {
+        "\(seconds / 60):" + (seconds % 60 < 10 ? "0" : "") + "\(seconds % 60)"
+    }
+
+    /// On the card of a match that was left; `secondsLeft` nil when no minute is known to run.
+    public static func rejoinNote(hasFriend: Bool, secondsLeft: Int?) -> String {
+        guard hasFriend else { return "Your game is still open." }
+        guard let secondsLeft else { return "Your clock keeps running while you are away." }
+        return secondsLeft > 0 ? "Come back within \(countdown(secondsLeft)) or you lose. Your clock keeps running."
+            : "Your minute is over."
+    }
+
+    public static func awayEnding(_ result: MatchResult, friend: String) -> String {
+        switch result {
+        case .win: "\(friend) was away for a minute"
+        case .loss: "You were away for more than a minute"
+        case .draw: "You were both away for a minute"
+        }
     }
 
     public static func headline(_ result: MatchResult) -> String {
@@ -116,9 +132,13 @@ public enum OnlineMatchCopy {
         case .drawAgreed: "by agreement"
         case .stalemate: "stalemate"
         case .moveLimit: "move limit"
+        case .checkmate: "checkmate"
+        case .repetition: "repetition"
+        case .fiftyMoves: "50-move rule"
+        case .insufficientMaterial: "not enough pieces to mate"
+        case .abandoned: "a minute away"
+        case .timeoutDraw: "time out, not enough pieces to mate"
         }
         return "\(why) · Friend Duel \(timeControl.label)"
     }
-
-    private static func name(_ color: PlayerColor) -> String { color == .white ? "White" : "Black" }
 }

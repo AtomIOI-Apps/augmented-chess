@@ -1,19 +1,37 @@
 import Foundation
 import ChessCore
 
-/// Strength-scaled tactical bot built directly on ChessCore's `legalActions`.
-/// Runs synchronously in milliseconds; callers add a natural UI delay before applying.
+/// A bot opponent. Under standard endings (rules 3) it looks ahead with `BotSearch`. Older matches, and
+/// the bots that play without a plan, use the simpler search in this file.
+/// Runs synchronously, mostly in milliseconds; callers add a natural UI delay before applying.
 public struct BotPlayer: Sendable {
     public let strength: Int
+    public let skill: BotSkill
     public let engine: ChessEngine
+    /// How far it looks under standard endings; nil for bots without a plan.
+    let limit: BotSearch.Limit?
+    /// Centipawns of misjudgement either way under standard endings.
+    let blur: Int
 
-    public init(strength: Int, engine: ChessEngine = ChessEngine()) {
+    public init(strength: Int, skill: BotSkill = BotSkill(), engine: ChessEngine = ChessEngine()) {
         self.strength = min(5, max(1, strength))
+        self.skill = skill
         self.engine = engine
+        let (depth, nodes, blur): (Int?, Int, Int) = switch self.strength {
+        case 1: (nil, 0, 0)
+        case 2: (2, 100_000, 120)
+        case 3: (2, 100_000, 15)
+        case 4: (3, 100_000, 5)
+        default: (40, 30_000, 0)
+        }
+        limit = (skill.depth ?? depth).map {
+            BotSearch.Limit(depth: $0, nodes: skill.nodes ?? (nodes > 0 ? nodes : 100_000), seconds: 3)
+        }
+        self.blur = skill.noise ?? blur
     }
 
     public init(profile: BotProfile, engine: ChessEngine = ChessEngine()) {
-        self.init(strength: profile.strength, engine: engine)
+        self.init(strength: profile.strength, skill: profile.skill, engine: engine)
     }
 
     /// Picks a legal action for `color` in either `.draft` or `.play`, or nil if none exist.
@@ -33,6 +51,9 @@ public struct BotPlayer: Sendable {
         case .draft(let draft):
             return chooseDraftAction(actions: actions, draft: draft, state: state, color: color, rng: &rng)
         case .play:
+            if let limit, state.rules.isStandard {
+                return lookAhead(actions: actions, extras: extras, limit: limit, state: state, color: color, rng: &rng)
+            }
             return choosePlayAction(
                 actions: actions, extras: extras, state: Self.searchState(for: state), color: color, rng: &rng)
         case .over:
@@ -48,6 +69,51 @@ public struct BotPlayer: Sendable {
         var mix = SplitMix64(seed: state.config.seed.value ^ 0x5EA2_C4B1_1D5E_ED00)
         blind.config.seed = MatchSeed(mix.next())
         return blind
+    }
+
+    // MARK: - Standard endings
+
+    /// In the opening even the best bots vary their play a little.
+    private static let openingTurns = 16
+    private static let openingBlur = 12
+
+    /// The best turn `BotSearch` finds, as well as this bot can tell.
+    private func lookAhead(
+        actions: [Action], extras: [MultiMove], limit: BotSearch.Limit, state: MatchState, color: PlayerColor,
+        rng: inout SplitMix64
+    ) -> Action {
+        var all = actions + extras.map { .multiMove($0) }
+        // What a beginner does not see is taken out first, unless there is nothing else to play.
+        let overlooked = overlookedSquares(in: state, color: color, rng: &rng)
+        if !overlooked.isEmpty {
+            let seen = all.filter { !Self.captures($0, on: overlooked) }
+            if !seen.isEmpty { all = seen }
+        }
+        if skill.overlooksWin > 0, rng.nextInt(bound: 100) < skill.overlooksWin {
+            let others = all.filter { result(of: $0, by: color, in: state)?.outcome?.winner != color }
+            if !others.isEmpty { all = others }
+        }
+        if skill.aimlessMove > 0, rng.nextInt(bound: 100) < skill.aimlessMove {
+            let single = Self.withoutSwaps(all.filter { if case .multiMove = $0 { false } else { true } })
+            if !single.isEmpty { return single[rng.nextInt(bound: single.count)] }
+        }
+
+        let blur = max(blur, state.turnsTaken < Self.openingTurns ? Self.openingBlur : 0)
+        guard let choices = BotSearch(engine: engine)
+            .answer(in: state, actions: all, limit: limit, margin: 2 * blur)?.choices, let best = choices.first
+        else { return all[0] }
+        // A mate, for or against, is not a matter of taste.
+        if blur == 0 || abs(best.score) > BotSearch.surelyWon { return best.action }
+        var picked = best
+        var pickedScore = Int.min
+        for choice in choices where choice.score >= best.score - 2 * blur {
+            let score = choice.score + rng.nextInt(bound: 2 * blur + 1)
+            if score > pickedScore {
+                pickedScore = score
+                picked = choice
+            }
+        }
+        return picked.action
     }
 
     // MARK: - Draft heuristics
@@ -72,12 +138,11 @@ public struct BotPlayer: Sendable {
             return (item.0, item.1, base + jitter)
         }
 
-        // Stronger bots occasionally reroll a low-scoring slot if rerolls are open.
-        if strength >= 3, let worst = scored.min(by: { $0.2 < $1.2 }), worst.2 < 45 {
-            let reroll = Action.draftReroll(slot: worst.1)
-            if actions.contains(reroll), rng.nextInt(bound: 100) < 40 {
-                return reroll
-            }
+        // A reroll costs nothing as long as the best offer stays. The best bots use every one.
+        let ascending = scored.sorted { ($0.2, $0.1) < ($1.2, $1.1) }.dropLast()
+        for offer in strength >= 4 ? Array(ascending) : strength == 3 ? Array(ascending.prefix(1)) : [] {
+            let reroll = Action.draftReroll(slot: offer.1)
+            if actions.contains(reroll), strength >= 4 || rng.nextInt(bound: 100) < 40 { return reroll }
         }
 
         if strength == 1, rng.nextInt(bound: 100) < 45 {
@@ -86,38 +151,43 @@ public struct BotPlayer: Sendable {
         return scored.max(by: { $0.2 < $1.2 })?.0 ?? picks[0].0
     }
 
+    /// What a card is worth, 0 to 100, about 7 rating points each. Measured in thousands of matches
+    /// between two equal bots of which one had the card, from the start and after 7 and 14 turns.
     private func augmentWeight(_ id: AugmentID, state: MatchState, color: PlayerColor) -> Int {
-        func owns(_ kind: PieceKind) -> Bool {
-            Square.all.contains { state.position[$0].map { $0.color == color && $0.kind == kind } == true }
+        func count(_ kinds: PieceKind...) -> Int {
+            state.position.pieces(of: color).count { kinds.contains($0.piece.kind) }
         }
-        switch id.rawValue {
-        case "phantomCavalry": return owns(.knight) ? 62 : 20
-        case "heirApparent": return owns(.pawn) ? 78 : 20
-        case "knightlyMajesty": return 88
-        case "sixfoldCheck": return 84
-        case "forwardMarch": return 72
-        case "reinforcements": return 80
-        case "sanctuaryTiles": return 74
-        case "crossover": return 72
-        case "flankGuard": return 70
-        case "sidestep": return 66
-        case "quickCastling": return 60
-        case "bountyHunter": return 55
-        case "doubleTime", "ascendedMonarch": return 90
-        case "twinStep": return 74
-        case "ricochetBishops": return 80
-        case "necromancersToll": return 72
-        case "recombobulator":
-            let minors = state.position.pieces(of: color).filter { $0.piece.kind == .knight || $0.piece.kind == .bishop }
-            return [30, 55, 72, 84, 92][min(minors.count, 4)]
-        case "glassCannon": return owns(.rook) || owns(.bishop) ? 82 : 20
-        case "vanguardSwap": return 68
-        case "shatteredBoard": return 64
-        default: return 65
+        /// Less with fewer than the usual number of pieces to use it.
+        func worth(_ value: Int, with pieces: Int, of usual: Int) -> Int { value * min(pieces, usual) / usual }
+        switch id {
+        case DoubleTime.id: return 100
+        case GlassCannon.id: return max(0, worth(95, with: count(.rook, .bishop), of: 4) - (4 - min(4, count(.rook, .bishop))) * 8)
+        case AscendedMonarch.id: return 62
+        case Recombobulator.id: return worth(40, with: count(.knight, .bishop), of: 4)
+        case SixfoldCheck.id: return 15
+        case ShatteredBoard.id: return 2
+
+        case NecromancersToll.id: return 48
+        case KnightlyMajesty.id: return worth(32, with: count(.queen), of: 1)
+        case RicochetBishops.id: return worth(15, with: count(.bishop), of: 2)
+        case VanguardSwap.id: return 12
+        case HeirApparent.id: return worth(6, with: count(.pawn), of: 2)
+        case PhantomCavalry.id: return worth(2, with: count(.knight), of: 2)
+
+        case ForwardMarch.id: return worth(35, with: count(.pawn), of: 6)
+        case FlankGuard.id: return worth(32, with: count(.rook), of: 2)
+        case SanctuaryTiles.id: return 31
+        case Sidestep.id: return worth(18, with: count(.pawn), of: 6)
+        case Crossover.id: return worth(16, with: count(.bishop), of: 2)
+        case Reinforcements.id: return 11
+        case TwinStep.id: return worth(5, with: count(.pawn), of: 2)
+        case QuickCastling.id: return 2
+        case BountyHunter.id: return 0
+        default: return 15
         }
     }
 
-    // MARK: - Play search
+    // MARK: - The simple search
 
     /// Optional multi-step turns searched at the root.
     private static let multiMoveCandidates = 6
@@ -138,31 +208,85 @@ public struct BotPlayer: Sendable {
         return others.isEmpty ? actions : others
     }
 
+    /// The squares of the enemy pieces the bot fails to see it can take this turn. In check it looks at
+    /// everything, so a check is never missed this way.
+    private func overlookedSquares(in state: MatchState, color: PlayerColor, rng: inout SplitMix64) -> Set<Square> {
+        guard skill.overlooksCapture > 0, !engine.isInCheck(state, color) else { return [] }
+        return Set(Square.all.filter { square in
+            guard let piece = state.position[square], piece.color != color, piece.kind != .king else { return false }
+            return rng.nextInt(bound: 100) < skill.overlooksCapture
+        })
+    }
+
+    private static func captures(_ action: Action, on squares: Set<Square>) -> Bool {
+        let steps: [Move] = switch action {
+        case .move(let move): [move]
+        case .multiMove(let turn): turn.steps
+        case .ability, .draftPick, .draftReroll: []
+        }
+        return steps.contains { step in
+            // En passant takes the pawn beside the start square.
+            guard step.flag == .enPassant else { return squares.contains(step.to) }
+            return squares.contains { $0.file == step.to.file && $0.rank == step.from.rank }
+        }
+    }
+
     private func choosePlayAction(
-        actions: [Action],
-        extras: [MultiMove],
+        actions allActions: [Action],
+        extras allExtras: [MultiMove],
         state: MatchState,
         color: PlayerColor,
         rng: inout SplitMix64
     ) -> Action {
+        var actions = allActions
+        var extras = allExtras
+        // What a beginner does not see is taken out first, unless there is nothing else to play.
+        let overlooked = overlookedSquares(in: state, color: color, rng: &rng)
+        if !overlooked.isEmpty {
+            let seen = actions.filter { !Self.captures($0, on: overlooked) }
+            if !seen.isEmpty { actions = seen }
+            extras.removeAll { Self.captures(.multiMove($0), on: overlooked) }
+        }
+        let overlooksWin = skill.overlooksWin > 0 && rng.nextInt(bound: 100) < skill.overlooksWin
+
         // A few optional multi-step turns join the search on top of the ordinary candidates.
         // There can be hundreds, so each is rated once rather than inside a sort's comparisons.
-        let multiCandidates = extras.enumerated()
+        var multiCandidates = extras.enumerated()
             .map { (index: $0.offset, priority: quickPriority(.multiMove($0.element), in: state)) }
             .sorted { ($0.priority, $1.index) > ($1.priority, $0.index) }
             .prefix(Self.multiMoveCandidates)
             .map { Action.multiMove(extras[$0.index]) }
-        // Only Sixfold Check lets a turn that cannot capture the King win outright.
-        let winners = state.owned(SixfoldCheck.id, by: color) == nil ? [] : extras.map { Action.multiMove($0) }
+        // Without standard endings only Sixfold Check lets a turn that cannot capture the King win
+        // outright. With them any turn can be mate.
+        let multiMovesCanWin = state.rules.isStandard || state.owned(SixfoldCheck.id, by: color) != nil
+        let winners = multiMovesCanWin ? extras.map { Action.multiMove($0) } : []
 
-        // Immediate winning action (King capture or Sixfold Check win).
+        // Immediate winning action (King capture, checkmate or Sixfold Check win).
+        var missedWins = Set<Action>()
         for action in actions + winners {
-            if let next = try? engine.applying(action, by: color, elapsedMs: 0, to: state),
+            if let next = result(of: action, by: color, in: state),
                let outcome = next.outcome, outcome.winner == color {
-                if strength > 1 || rng.nextInt(bound: 100) < 88 {
+                if overlooksWin {
+                    missedWins.insert(action)
+                } else if strength > 1 || rng.nextInt(bound: 100) < 88 {
                     return action
                 }
             }
+        }
+        if !missedWins.isEmpty {
+            // The search below would find the win again.
+            let others = actions.filter { !missedWins.contains($0) }
+            if !others.isEmpty { actions = others }
+            multiCandidates.removeAll { missedWins.contains($0) }
+        }
+
+        if skill.aimlessMove > 0, rng.nextInt(bound: 100) < skill.aimlessMove {
+            let safe = Self.withoutSwaps(actions).filter { action in
+                // Every legal action keeps the King safe with standard endings.
+                state.rules.isStandard || (try? engine.applying(action, by: color, elapsedMs: 0, to: state))
+                    .map { !engine.isInCheck($0, color) } ?? false
+            }
+            if !safe.isEmpty { return safe[rng.nextInt(bound: safe.count)] }
         }
 
         let ordinary = Self.withoutSwaps(actions)
@@ -181,7 +305,7 @@ public struct BotPlayer: Sendable {
             let swaps = actions.filter(Self.isSwap)
             candidates += swaps.enumerated()
                 .map { item -> (index: Int, value: Int) in
-                    let next = try? engine.applying(item.element, by: color, elapsedMs: 0, to: state)
+                    let next = result(of: item.element, by: color, in: state)
                     return (item.offset, next.map { evaluate($0, perspective: color) } ?? Int.min)
                 }
                 .sorted { ($0.value, $1.index) > ($1.value, $0.index) }
@@ -189,24 +313,25 @@ public struct BotPlayer: Sendable {
                 .map { swaps[$0.index] }
         }
 
-        let noiseRadius: Int = switch strength {
+        let strengthNoise: Int = switch strength {
         case 1: 240
         case 2: 95
         case 3: 32
         case 4: 10
         default: 0
         }
+        let noiseRadius = skill.noise ?? strengthNoise
 
         /// Search value of `action`, before noise.
         func search(_ action: Action) -> Int? {
-            guard let next = try? engine.applying(action, by: color, elapsedMs: 0, to: state) else { return nil }
+            guard let next = result(of: action, by: color, in: state) else { return nil }
             guard searchDepth == 1 else {
                 return -minimax(next, perspective: color.opponent, depth: searchDepth - 1,
                                 alpha: -900_000, beta: 900_000, replyLimit: strength >= 5 ? 28 : 20)
             }
             var score = evaluate(next, perspective: color)
             // Strength 2 checks if our king is left immediately capturable.
-            if strength == 2, next.kingCaptureBanTurns == 0, engine.isInCheck(next, color) {
+            if strength == 2, !next.rules.isStandard, next.kingCaptureBanTurns == 0, engine.isInCheck(next, color) {
                 score -= 14_000
             }
             return score
@@ -244,6 +369,26 @@ public struct BotPlayer: Sendable {
         return bestMulti ?? bestAction
     }
 
+    /// The match after `action`, or nil if the action turns out to be illegal.
+    /// - testingRepetition: false may leave out the draw by repetition, for the ends of the search.
+    private func result(
+        of action: Action, by color: PlayerColor, in state: MatchState, testingRepetition: Bool = true
+    ) -> MatchState? {
+        guard state.rules.isStandard else {
+            return try? engine.applying(action, by: color, elapsedMs: 0, to: state)
+        }
+        return engine.resultOfCandidate(action, by: color, in: state, testingRepetition: testingRepetition)
+    }
+
+    /// What `color` can play, without optional multi-step turns. With standard endings some of it may
+    /// turn out to be illegal: `result` tells.
+    private func searchActions(_ state: MatchState, for color: PlayerColor) -> [Action] {
+        guard state.rules.isStandard else {
+            return engine.legalActions(state, for: color, includingOptionalMultiMoves: false)
+        }
+        return engine.candidateActions(state, for: color)
+    }
+
     private func minimax(
         _ state: MatchState,
         perspective: PlayerColor,
@@ -265,36 +410,36 @@ public struct BotPlayer: Sendable {
             return quiescence(state, perspective: perspective)
         }
 
-        // Swaps are only weighed at the root.
-        let actions = orderActions(
-            Self.withoutSwaps(engine.legalActions(state, for: perspective, includingOptionalMultiMoves: false)),
-            in: state, for: perspective)
-        guard !actions.isEmpty else { return evaluate(state, perspective: perspective) }
-
+        let actions = searchActions(state, for: perspective)
         var alpha = initialAlpha
-        for action in actions.prefix(replyLimit) {
-            guard let next = try? engine.applying(action, by: perspective, elapsedMs: 0, to: state) else { continue }
-            let score = -minimax(next, perspective: perspective.opponent, depth: depth - 1,
-                                 alpha: -beta, beta: -alpha, replyLimit: replyLimit)
-            if score > alpha { alpha = score }
-            if alpha >= beta { break }
+        var searched = 0
+        // Swaps are only weighed at the root, unless there is nothing else to do. With standard endings
+        // that shows only after the other actions have been judged.
+        for group in [actions.filter { !Self.isSwap($0) }, actions.filter(Self.isSwap)] where searched == 0 {
+            for action in orderActions(group, in: state, for: perspective) {
+                guard let next = result(of: action, by: perspective, in: state) else { continue }
+                searched += 1
+                let score = -minimax(next, perspective: perspective.opponent, depth: depth - 1,
+                                     alpha: -beta, beta: -alpha, replyLimit: replyLimit)
+                if score > alpha { alpha = score }
+                if alpha >= beta || searched == replyLimit { break }
+            }
         }
-        return alpha
+        // The engine ends a match without a legal action, so this is a precaution.
+        return searched == 0 ? evaluate(state, perspective: perspective) : alpha
     }
 
-    /// One-step capture/king-capture check at leaf nodes so stronger bots don't blunder pieces.
+    /// One-step capture (or King capture, or mate) check at leaf nodes so stronger bots don't blunder pieces.
     private func quiescence(_ state: MatchState, perspective: PlayerColor) -> Int {
         let standPat = evaluate(state, perspective: perspective)
         guard strength >= 4, state.phase == .play else { return standPat }
 
-        let actions = engine.legalActions(state, for: perspective, includingOptionalMultiMoves: false)
         var best = standPat
         var checked = 0
-        for action in actions {
-            guard isTactical(action, in: state) else { continue }
+        for action in searchActions(state, for: perspective) where isTactical(action, in: state) {
+            if checked == 10 { break }
+            guard let next = result(of: action, by: perspective, in: state, testingRepetition: false) else { continue }
             checked += 1
-            if checked > 10 { break }
-            guard let next = try? engine.applying(action, by: perspective, elapsedMs: 0, to: state) else { continue }
             let score = evaluate(next, perspective: perspective)
             if score > best { best = score }
         }
@@ -408,8 +553,13 @@ public struct BotPlayer: Sendable {
             score += color == perspective ? souls : -souls
         }
 
-        // King Capture threat awareness (when anti-frustration ban is not active).
-        if state.kingCaptureBanTurns == 0 {
+        if state.rules.isStandard {
+            // A small value for giving check. Mates and draws are decided matches, scored above.
+            if engine.isInCheck(state, state.sideToMove) {
+                score += (state.sideToMove == perspective ? -75 : 75)
+            }
+        } else if state.kingCaptureBanTurns == 0 {
+            // King Capture threat awareness (when anti-frustration ban is not active).
             let side = state.sideToMove
             let other = side.opponent
             if engine.isInCheck(state, other) {

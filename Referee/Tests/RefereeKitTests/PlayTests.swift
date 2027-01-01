@@ -134,6 +134,26 @@ final class PlayTests: XCTestCase {
         XCTAssertTrue(host.state.isOver)
         await server.stop()
     }
+
+    /// The room's own timer ends the match: no phone says anything, or is even connected.
+    func testAMinuteAwayEndsTheMatchWithoutAnyMessage() async throws {
+        let server = try await TestServer()
+        let (host, guest) = await startedMatch(server.url, initialMs: 600_000)
+        await finishDraft(host, guest)
+        host.cut()
+        await guest.wait("to see the host gone") { $0.replica!.connected[host.color.rawValue] == false }
+        server.time.advance(ms: Room.awayGraceMs - 1_500)
+        // Only so that the timer is set again after the jump in time. The guest's own minute starts here.
+        guest.cut()
+        try await Task.sleep(for: .milliseconds(500))
+        XCTAssertNil(Store.savedRooms(server.settings.dataFolder).first?.room.result, "not before the minute")
+        try await Task.sleep(for: .milliseconds(2_000))
+        let result = ManualResult(winner: guest.color, reason: .abandoned)
+        XCTAssertEqual(Store.savedRooms(server.settings.dataFolder).first?.room.result, result)
+        await host.resume()
+        XCTAssertEqual(host.replica?.result, result)
+        await server.stop()
+    }
 }
 
 extension Store {

@@ -18,11 +18,13 @@ struct ChessBoard2DView: View {
     var onReady: (() -> Void)? = nil
     /// See `ChessBoard3DView.revealed`: unrevealed at first appear → pieces deal in on reveal.
     var revealed: Bool = true
+    /// A restored match shows its pieces where they stand.
+    var dealsIn: Bool = true
     var onSettled: (() -> Void)? = nil
     /// Step `i` of `batch` just landed (sounds and haptics fire here). 2D steps move one after the other.
     var onLanded: ((MoveAnimationBatch, Int) -> Void)? = nil
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var kingPulse = false
+    @State private var checkMarks = CheckMarks()
     /// Pieces are held above the board until the deal-in runs.
     @State private var dealHidden = false
     @State private var dealArmed = false
@@ -35,6 +37,7 @@ struct ChessBoard2DView: View {
     @State private var flyingSequence: Int?
     @State private var shownIDs: Set<PieceID> = []
     @State private var flashTasks: [Int: Task<Void, Never>] = [:]
+    @State private var landingEpoch = 0
 
     // Phase 7c motion: selected piece lifts, landing pops, a rejected tap shakes the piece.
     @State private var travelling = false
@@ -65,7 +68,6 @@ struct ChessBoard2DView: View {
         let hintsByTo = buildHintsByTo()
         let placedPieces = buildPlacedPieces()
         let placedIDs = Set(placedPieces.map(\.id))
-        let hasCapturableKing = snapshot.drawn.contains { $0.overlays.contains(.kingCapturable) }
 
         ZStack {
             RoundedRectangle(cornerRadius: 14, style: .continuous)
@@ -111,6 +113,12 @@ struct ChessBoard2DView: View {
                         }
                     }
 
+                    // Vine and coil of a King in check: above the squares, under the pieces.
+                    ForEach(standingMarks, id: \.view) { mark in
+                        CheckMark2D(view: mark.view, viewer: snapshot.viewer, hidesCoil: mark.isMate && snapshot.finish != nil && !reduceMotion, side: sqSide)
+                            .transition(.opacity)
+                    }
+
                     // The losing king lies above the squares but under the piece that took it.
                     if let finish = snapshot.finish, !reduceMotion {
                         FallenKing2D(fall: finish, viewer: snapshot.viewer, theme: snapshot.pieceTheme, side: sqSide,
@@ -145,15 +153,22 @@ struct ChessBoard2DView: View {
                             .opacity(dealHidden ? 0 : 1)
                             .animation(Motion.settle.delay(Self.dealDelay(item.piece, at: item.square)), value: dealHidden)
                             .zIndex(item.isLastMoveTo ? 1 : 0)
-                            .transition(.asymmetric(
+                            .transition(snapshot.setsPosition ? .identity : .asymmetric(
                                 insertion: .scale(scale: 0.25).combined(with: .opacity),
                                 removal: removal(of: item.piece)
                             ))
                         }
                     }
                     .frame(width: boardSide, height: boardSide)
-                    .animation(.easeInOut(duration: 0.22 * pace), value: placedPieces)
+                    .animation(snapshot.setsPosition ? nil : .easeInOut(duration: 0.22 * pace), value: placedPieces)
+                    .transaction { if snapshot.setsPosition { $0.animation = nil; $0.disablesAnimations = true } }
                     .allowsHitTesting(false)
+
+                    ForEach(standingMarks, id: \.view) { mark in
+                        CheckRoses2D(mark: mark, viewer: snapshot.viewer, side: sqSide,
+                                     fallsTo: snapshot.finish.flatMap { reduceMotion ? nil : CGFloat(snapshot.viewer == .white ? $0.sideStep : -$0.sideStep) })
+                            .transition(.opacity)
+                    }
 
                     ForEach(snapshot.swapMarks, id: \.index) { square in
                         let pos = gridPosition(for: square)
@@ -215,8 +230,9 @@ struct ChessBoard2DView: View {
             // A board mounted mid-match shows every step where it ended.
             stepSequence = snapshot.batch.sequence
             stepsReleased = snapshot.batch.events.count
-            updateKingPulse(active: hasCapturableKing)
-            if !revealed && !reduceMotion {
+            markChecks()
+            checkMarks.settled(at: now)
+            if !revealed && dealsIn && !reduceMotion {
                 dealArmed = true
                 dealHidden = true
                 onReady?()
@@ -250,9 +266,7 @@ struct ChessBoard2DView: View {
             flashTasks.removeAll()
             flashingSquares.removeAll()
         }
-        .onChange(of: hasCapturableKing) { _, active in
-            updateKingPulse(active: active)
-        }
+        .onChange(of: snapshot.projection.checks) { _, _ in markChecks() }
         .onChange(of: snapshot.preview, initial: true) { _, step in
             // Kept while a new batch is waiting for `handleBatchEvents`.
             if step != nil || snapshot.batch.sequence == lastBatchSequence { shownPreview = step }
@@ -260,7 +274,12 @@ struct ChessBoard2DView: View {
         .onChange(of: snapshot.batch.sequence) { _, seq in
             guard seq != lastBatchSequence else { return }
             lastBatchSequence = seq
-            handleBatchEvents(snapshot.batch)
+            markChecks()
+            if snapshot.setsPosition {
+                setPositionNow(seq)
+            } else {
+                handleBatchEvents(snapshot.batch)
+            }
         }
         .onChange(of: placedIDs, initial: true) { _, ids in shownIDs = ids }
         .onChange(of: snapshot.rejectSequence) { old, new in
@@ -324,7 +343,6 @@ struct ChessBoard2DView: View {
         let coordColor = Color(uiColor: isLight ? boardStyle.darkSquare : boardStyle.lightSquare)
 
         let isLastMove = sqView.overlays.contains(.lastMoveFrom) || sqView.overlays.contains(.lastMoveTo)
-        let isKingDanger = sqView.overlays.contains(.kingCapturable)
         let isFlashing = flashingSquares.contains(sq.index)
         let isSelected = snapshot.selected == sq || snapshot.stagedOrigin == sq
         let isPendingTo = snapshot.pendingTo == sq || snapshot.stagedLanding == sq
@@ -338,8 +356,6 @@ struct ChessBoard2DView: View {
 
                 if isFlashing {
                     Self.goldTint.opacity(0.75)
-                } else if isKingDanger {
-                    kingDanger(sqSide: sqSide)
                 } else if isSelected {
                     Self.goldTint.opacity(0.46)
                         .overlay(Rectangle().strokeBorder(Self.goldTint.opacity(0.85), lineWidth: 2))
@@ -382,19 +398,6 @@ struct ChessBoard2DView: View {
                 }
             }
         }
-    }
-
-    /// Red glow with a bright rim, breathing between full size and 0.9.
-    private func kingDanger(sqSide: CGFloat) -> some View {
-        RadialGradient(
-            colors: [Self.redTint.opacity(kingPulse ? 0.85 : 0.62), Self.redTint.opacity(kingPulse ? 0.40 : 0.22)],
-            center: .center,
-            startRadius: sqSide * 0.08,
-            endRadius: sqSide * 0.62
-        )
-        .overlay(Rectangle().strokeBorder(Self.redTint.opacity(kingPulse ? 1 : 0.6), lineWidth: 2.5))
-        .shadow(color: Self.redTint.opacity(kingPulse ? 0.9 : 0.4), radius: 5)
-        .scaleEffect(kingPulse ? 0.9 : 1)
     }
 
     // MARK: - Move Hints
@@ -491,15 +494,37 @@ struct ChessBoard2DView: View {
 
     // MARK: - Feedback
 
-    private func updateKingPulse(active: Bool) {
-        if active {
-            withAnimation(.easeInOut(duration: 0.55).repeatForever(autoreverses: true)) {
-                kingPulse = true
-            }
-        } else {
-            withAnimation(.easeOut(duration: 0.15)) {
-                kingPulse = false
-            }
+    private var now: Double { Date().timeIntervalSinceReferenceDate }
+
+    /// None while a first step is only drawn: the check may not be there any more.
+    private var standingMarks: [CheckMark] { snapshot.preview == nil ? checkMarks.shown.filter { $0.ends == nil } : [] }
+
+    private func markChecks() {
+        withAnimation(.easeInOut(duration: 0.25)) {
+            checkMarks.update(match: snapshot.matchID, batch: snapshot.batch, checks: snapshot.projection.checks,
+                              outcome: snapshot.projection.outcome?.reason, at: now)
+        }
+    }
+
+    private func land(_ batch: MoveAnimationBatch, _ step: Int) {
+        withAnimation(.easeInOut(duration: 0.25)) { _ = checkMarks.landed(step: step, at: now) }
+        onLanded?(batch, step)
+    }
+
+    private func setPositionNow(_ seq: Int) {
+        landingEpoch += 1
+        checkMarks.settled(at: now)
+        for task in flashTasks.values { task.cancel() }
+        flashTasks.removeAll()
+        var noAnimation = Transaction()
+        noAnimation.disablesAnimations = true
+        withTransaction(noAnimation) {
+            flashingSquares.removeAll()
+            stepSequence = seq
+            stepsReleased = snapshot.batch.events.count
+            flyingSequence = nil
+            travelling = false
+            shownPreview = nil
         }
     }
 
@@ -517,12 +542,13 @@ struct ChessBoard2DView: View {
             withAnimation(Motion.pop) { travelling = true }
         }
         let pace = self.pace
+        let epoch = landingEpoch
         Task { @MainActor in
             // Pieces glide for 0.22 s, grown and shadowed; they drop back to size as feedback fires.
             // A second step starts once the first has landed.
             for index in batch.events.indices {
                 if index == 0, firstShown {
-                    onLanded?(batch, index)
+                    if epoch == landingEpoch { land(batch, index) }
                     continue
                 }
                 if index > 0 {
@@ -532,7 +558,7 @@ struct ChessBoard2DView: View {
                 }
                 try? await Task.sleep(for: .seconds(0.2 * pace))
                 withAnimation(.spring(response: 0.16, dampingFraction: 0.5)) { travelling = false }
-                onLanded?(batch, index)
+                if epoch == landingEpoch { land(batch, index) }
             }
             if flyingSequence == batch.sequence { flyingSequence = nil }
         }

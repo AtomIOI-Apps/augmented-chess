@@ -80,7 +80,18 @@ public struct SixfoldCheck: AugmentBehavior {
 
     public var checksToWin: Int { max(1, definition.param("checksToWin", default: 6)) }
 
+    /// Rules 1 and 2 count here, before the board changes at the end of the turn.
     public func endOfTurn(mover: PlayerColor, owner: PlayerColor, state: inout MatchState, engine: ChessEngine) {
+        guard !state.rules.isStandard else { return }
+        countCheck(mover: mover, owner: owner, state: &state, engine: engine)
+    }
+
+    /// Standard endings count the finished turn, after the mate test.
+    public func turnSettled(mover: PlayerColor, owner: PlayerColor, state: inout MatchState, engine: ChessEngine) {
+        countCheck(mover: mover, owner: owner, state: &state, engine: engine)
+    }
+
+    private func countCheck(mover: PlayerColor, owner: PlayerColor, state: inout MatchState, engine: ChessEngine) {
         guard mover == owner, let king = state.position.kingSquare(of: owner.opponent) else { return }
         let checkers = engine.attackers(of: king, by: owner, in: state).count
         guard checkers > 0 else { return }

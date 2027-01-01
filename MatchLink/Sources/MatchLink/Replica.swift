@@ -17,12 +17,16 @@ public struct Replica: Sendable {
     public private(set) var color: PlayerColor
     /// Two-element arrays are indexed by `PlayerColor.rawValue`.
     public private(set) var names: [String]
+    /// `pictureID`s; nil where the server passed none on.
+    public private(set) var pictures: [String?]
     public private(set) var started: Bool
     /// As of the last snapshot; zeroed for whoever the latest entry charged. The app counts on.
     public private(set) var thinkingMs: [Int]
     public private(set) var drawOffer: PlayerColor?
     public private(set) var rematchOffers: Set<PlayerColor>
     public private(set) var connected: [Bool]
+    /// As of the message that brought it, like `thinkingMs`. nil: here, or no minute is running.
+    public private(set) var awayMsLeft: [Int?]
     public private(set) var result: ManualResult?
     public private(set) var lastCounter: Int
     public private(set) var opponentLeft: Bool
@@ -38,11 +42,13 @@ public struct Replica: Sendable {
         state = rebuilt
         color = snapshot.color
         names = snapshot.names
+        pictures = snapshot.pictures ?? [nil, nil]
         started = snapshot.started
         thinkingMs = snapshot.thinkingMs
         drawOffer = snapshot.drawOffer
         rematchOffers = Set(snapshot.rematchOffers)
         connected = snapshot.connected
+        awayMsLeft = snapshot.awayMsLeft ?? [nil, nil]
         result = snapshot.result
         lastCounter = snapshot.lastCounter
         opponentLeft = snapshot.opponentLeft
@@ -78,8 +84,9 @@ public struct Replica: Sendable {
             drawOffer = nil
         case .rematchOffered(let number, let by) where number == game:
             rematchOffers.insert(by)
-        case .presence(let who, let online):
+        case .presence(let who, let online, let left):
             connected[who.rawValue] = online
+            awayMsLeft[who.rawValue] = online ? nil : left
         case .opponentLeft:
             opponentLeft = true
             connected[color.opponent.rawValue] = false

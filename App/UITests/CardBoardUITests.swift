@@ -80,7 +80,7 @@ final class CardBoardUITests: XCTestCase {
     }
 
     private func switchBoard() {
-        press("cameraToggle")
+        switchBoard(app)
         pause(0.9)
     }
 
@@ -88,6 +88,84 @@ final class CardBoardUITests: XCTestCase {
     private func waitForReply(turn: Int = 2) {
         waitFor("turnPill", "label CONTAINS 'Turn \(turn)'")
         pause(1)
+    }
+
+    // MARK: Captured pieces
+
+    /// The widest counters on both sides, then one more capture.
+    func testCaptureCounters() {
+        let taken = "Player took 1 queen, 2 rooks, 2 bishops, 2 knights"
+        for flat in [false, true] {
+            let board = flat ? "2d" : "3d"
+            if flat { open("captured", "-uiTestFlat") } else { open("captured") }
+            waitFor("capturesBottom", "label == '\(taken), 7 pawns. 3 points ahead'")
+            waitFor("capturesTop", "label == 'Elena took 1 queen, 2 rooks, 2 bishops, 1 knight, 7 pawns. 3 points behind'")
+            let top = element("capturesTop").frame, bottom = element("capturesBottom").frame
+            XCTAssertTrue(app.frame.contains(top) && app.frame.contains(bottom), "\(top) \(bottom)")
+            XCTAssertLessThan(top.maxX, bottom.minX)
+            XCTAssertLessThan(element("hudTop").frame.maxY, top.minY)
+            shot("captures-\(board)-start")
+            tap("e4", "d5")
+            waitFor("capturesBottom", "label == '\(taken), 8 pawns. 4 points ahead'", timeout: 5)
+            pause(1)
+            shot("captures-\(board)-taken")
+            app.terminate()
+        }
+    }
+
+    /// Nothing is there before the first capture; then only the player who took something has a counter.
+    func testTheFirstCapture() {
+        open("toll")
+        // White starts a Rook down and has taken nothing.
+        waitFor("capturesBottom", "label == 'Player took nothing. 5 points behind'", timeout: 5)
+        shot("captures-first-before")
+        tap("e4", "d5")
+        waitFor("capturesBottom", "label BEGINSWITH 'Player took 1 pawn'", timeout: 5)
+        pause(1)
+        shot("captures-first-after")
+    }
+
+    // MARK: Check and Sixfold Check
+
+    /// White's third check, with both flowers on the table and beside the flat board.
+    func testCheckBriarAndSixfoldFlowers() {
+        open("sixfold")
+        shot("70-sixfold-3d-start")
+        tap("f1", "b5")
+        waitFor("checkLabel", "label == 'CHECK'", timeout: 3)
+        burst("70-sixfold-3d-check", count: 5)
+        waitForReply()
+        shot("70-sixfold-3d-after")
+        switchBoard()
+        waitFor("sixfoldFlower-other", "label CONTAINS '4 of 6'")
+        let hasRoom = app.frame.height > 700
+        XCTAssertEqual(element("sixfoldFlower-own").exists, hasRoom, "the small phone shows the count on the card")
+        if hasRoom { waitFor("sixfoldFlower-own", "label CONTAINS 'Your Sixfold flower: 3 of 6'") }
+        shot("70-sixfold-2d")
+    }
+
+    func testCheckOnTheFlatBoard() {
+        open("doublecheck")
+        switchBoard()
+        tap("e4", "f6")
+        waitFor("checkLabel", "label == 'CHECK'", timeout: 3)
+        shot("71-doublecheck-2d")
+        waitForReply()
+        // He stepped out of it.
+        shot("71-doublecheck-2d-after")
+    }
+
+    /// Two vines, one from a Knight; the word over the King comes and goes.
+    func testDoubleCheckInThreeD() {
+        open("doublecheck")
+        tap("e4", "f6")
+        waitFor("checkLabel", "label == 'CHECK'", timeout: 3)
+        // Before the pictures: the answer ends the check.
+        XCTAssertTrue(element("board3D").value.map { "\($0)" }?.contains("Check. Black king on e8, attacked from") ?? false)
+        burst("72-doublecheck-3d", count: 4)
+        waitForReply()
+        assertPlaced()
+        shot("72-doublecheck-3d-after")
     }
 
     // MARK: Double Time
@@ -153,6 +231,38 @@ final class CardBoardUITests: XCTestCase {
         waitForReply()
         assertPlaced()
         shot("62-capture-3d-after")
+    }
+
+    // MARK: Standard rules
+
+    /// A pinned Rook, then a check, on both boards.
+    func testRefusedMovesAndCheck() {
+        for flat in [false, true] {
+            let board = flat ? "2d" : "3d"
+            open("refused")
+            if flat { switchBoard() }
+            tap("e2", "d2")
+            waitFor("matchToast", "label == 'That would leave your King in check.'", timeout: 2)
+            shot("80-refused-\(board)")
+            tap("e2", "e3")
+            waitForReply()
+            shot("81-check-\(board)")
+            tap("h2")
+            waitFor("matchToast", "label == \"Your King is in check. This piece can't help.\"", timeout: 2)
+            shot("82-held-\(board)")
+            app.terminate()
+        }
+    }
+
+    func testDrawForTooFewPieces() {
+        open("draw")
+        tap("e1", "d2")
+        waitFor("resultTitle", "exists == true", timeout: 15)
+        XCTAssertEqual(element("resultTitle").label, "DRAW")
+        pause(3)
+        shot("83-draw-result")
+        XCTAssertTrue(app.descendants(matching: .any)
+            .matching(NSPredicate(format: "label CONTAINS 'NOT ENOUGH PIECES'")).firstMatch.exists)
     }
 
     func testCastlingFirst() {
@@ -247,7 +357,7 @@ final class CardBoardUITests: XCTestCase {
         let card = app.buttons["draftCard-0"]
         XCTAssertTrue(card.waitForExistence(timeout: 25), "the draft is open")
         pause(1)
-        card.tap()
+        pickCard(0, app)
         waitFor("uiTestBoardReady", "label == 'ready'")
         pause(3)
         shot("68-shatter-picked")
@@ -288,7 +398,7 @@ final class CardBoardUITests: XCTestCase {
         let card = app.buttons["draftCard-0"]
         XCTAssertTrue(card.waitForExistence(timeout: 20), "the next match opens with a draft")
         pause(0.8)
-        card.tap()
+        pickCard(0, app)
         waitFor("draftOverlay", "exists == false")
         waitFor("uiTestBoardReady", "label == 'ready'")
         pause(1)
@@ -347,15 +457,14 @@ final class CardBoardUITests: XCTestCase {
     func testCardsThatRebuildTheArmy() {
         for name in ["Recombobulator", "Glass Cannon"] {
             open("rebuild", waits: false)
-            let card = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'draftCard' AND label CONTAINS[c] %@", name))
-                .firstMatch
-            XCTAssertTrue(card.waitForExistence(timeout: 20), "\(name) is offered")
+            XCTAssertTrue(app.buttons["draftCard-0"].waitForExistence(timeout: 20), "the draft is open")
             pause(0.8)
             shot("71-\(name.prefix(5).lowercased())-offer")
-            XCTContext.runActivity(named: "Picks \(card.identifier): \(card.label)") { _ in card.tap() }
+            pickCard(named: name, app)
             shot("71-\(name.prefix(5).lowercased())-picked")
             waitFor("draftOverlay", "exists == false")
-            waitFor("augmentSlot-0", "label CONTAINS[c] '\(name.prefix(5))'", timeout: 5)
+            let owned = ownAugment(0, app)
+            XCTAssertTrue(owned.localizedCaseInsensitiveContains(name.prefix(5)), "\(name) was picked, not \(owned)")
             pause(2)
             assertPlaced()
             let label = name.prefix(5).lowercased()
@@ -369,10 +478,9 @@ final class CardBoardUITests: XCTestCase {
     func testGlassArmour() {
         open("glass", waits: false)
         func pick(_ name: String) {
-            let card = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'draftCard' AND label CONTAINS[c] %@", name)).firstMatch
-            XCTAssertTrue(card.waitForExistence(timeout: 20), "\(name) is offered")
+            XCTAssertTrue(app.buttons["draftCard-0"].waitForExistence(timeout: 20), "the draft is open")
             pause(2)
-            card.tap()
+            pickCard(named: name, app)
             waitFor("draftOverlay", "exists == false")
             pause(6)
             assertPlaced()
@@ -438,9 +546,9 @@ final class CardBoardUITests: XCTestCase {
         assertNoOverlap(["doubleTimePrompt", "justOneMove", "undoFirstMove"])
     }
 
-    /// The strip above the player's HUD stays inside the screen, below the board and above the HUD.
+    /// The buttons stay inside the screen, below the board and clear of the menu button.
     private func assertNoOverlap(_ ids: [String], line: UInt = #line) {
-        let flat = element("board2D"), hud = element("hudBottom").frame, screen = app.frame
+        let flat = element("board2D"), menu = app.buttons["matchMenu"].firstMatch.frame, screen = app.frame
         let edge: Double
         if flat.exists {
             edge = flat.frame.maxY
@@ -452,9 +560,9 @@ final class CardBoardUITests: XCTestCase {
         for id in ids where element(id).exists {
             let frame = element(id).frame
             XCTAssertGreaterThanOrEqual(frame.minY, edge - 1, "\(id) covers the board", line: line)
-            XCTAssertLessThanOrEqual(frame.maxY, hud.minY + 1, "\(id) covers the HUD", line: line)
+            XCTAssertFalse(frame.intersects(menu), "\(id) covers the menu button", line: line)
             XCTAssertTrue(screen.contains(frame), "\(id) is cut off", line: line)
         }
-        XCTAssertLessThanOrEqual(app.buttons["cameraToggle"].firstMatch.frame.maxY, screen.maxY, "controls are cut off", line: line)
+        XCTAssertTrue(screen.contains(menu), "the menu button is cut off", line: line)
     }
 }

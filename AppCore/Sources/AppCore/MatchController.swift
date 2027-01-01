@@ -52,6 +52,7 @@ public struct BotSearchRequest: Sendable {
     public let state: MatchState
     public let color: PlayerColor
     public let strength: Int
+    public let skill: BotSkill
     public let engine: ChessEngine
     /// UI tests only: replies that win over the search.
     var scenario: MatchScenario?
@@ -67,7 +68,8 @@ public final class MatchController {
 
     public let setup: MatchSetup
     public let engine: ChessEngine
-    public let startTime: Date
+    /// Moves on by the time the app spent in the background.
+    public private(set) var startTime: Date
     public private(set) var settings: GameSettings
 
     // MARK: Engine state
@@ -77,8 +79,11 @@ public final class MatchController {
         didSet {
             doubleTimeCache = nil
             swapCache = nil
+            noteMoves(from: oldValue)
         }
     }
+    /// See LiveMoves.swift.
+    var liveMoves = LiveMoves()
     public internal(set) var projection: MatchProjection
 
     // MARK: Input state
@@ -110,12 +115,17 @@ public final class MatchController {
     public internal(set) var lastGivesCheck = false
     /// Counts taps that tried to move the selected piece somewhere it can't go (drives the "nope" sound).
     public internal(set) var rejectedTaps = 0
+    /// Why the last tap was refused, if it was because of the King. The next tap replaces it.
+    public private(set) var moveNotice: MoveNotice?
+    @ObservationIgnored private var noticeCount = 0
 
     // MARK: Flow
 
     public private(set) var botThinking: Bool = false
     public internal(set) var manualOutcome: ManualOutcome?
     public private(set) var recordedMatch: MatchRecord?
+    /// The record has reached the disk, so nothing is lost when the saved match goes.
+    @ObservationIgnored private(set) var recordIsOnDisk = false
     /// Set when the human's draft timer expires and auto-picks an augment; cleared on manual draft input.
     public internal(set) var lastAutoPickedAugment: AugmentID?
     /// True while the app is in the background: clocks, draft timers and the bot all stop.
@@ -139,13 +149,26 @@ public final class MatchController {
     /// The friend's own draft timer, counted for display.
     var friendDraftElapsedMs = 0
 
+    // MARK: Saving (see MatchController+Saving.swift)
+
+    /// Called after every change of a local match, with everything settled.
+    @ObservationIgnored var onSave: (@MainActor () -> Void)?
+    /// The rules and cards this match was begun with.
+    @ObservationIgnored var rulesNumber = rulesVersion
+    /// Clock and draft time not written yet.
+    @ObservationIgnored var unsavedMs = 0
+    @ObservationIgnored var lastSavedInput: SavedInput?
+    @ObservationIgnored private var pausedAt: Date?
+    /// At most this much clock time is lost when the app is killed.
+    static let saveIntervalMs = 5000
+
     // MARK: Init
 
     public convenience init(setup: MatchSetup, settings: GameSettings,
                             engine: ChessEngine = ChessEngine(), startTime: Date = Date()) {
         let config = MatchConfig(
             seed: MatchSeed(setup.seed ?? UInt64.random(in: 1...UInt64.max)),
-            rules: RuleConfig(),
+            rules: .current,
             clock: setup.timeControl.clock,
             draft: setup.effectiveDraftConfig,
             startFEN: setup.scenario?.startFEN,
@@ -259,12 +282,12 @@ public final class MatchController {
 
     public var endReason: EndReason? {
         if let manual = manualOutcome { return manual.reason }
-        return state.outcome.map { Self.endReason(for: $0.reason) }
+        return engine.countingSixthCheck(state).outcome.map { Self.endReason(for: $0.reason) }
     }
 
-    /// The king that topples when the match ended by king capture; nil for every other ending.
+    /// The king that topples when the match ended by checkmate or king capture; nil for every other ending.
     public var kingFall: KingFall? {
-        guard endReason == .kingCaptured, let winner = winnerColor else { return nil }
+        guard endReason?.fellsKing == true, let winner = winnerColor else { return nil }
         return KingFall.find(loser: winner.opponent, events: lastStepEvents, squares: projection.squares)
     }
 
@@ -277,10 +300,15 @@ public final class MatchController {
 
     static func endReason(for reason: OutcomeReason) -> EndReason {
         switch reason {
-        case .kingCaptured, .checkmate: .kingCaptured
+        case .kingCaptured: .kingCaptured
+        case .checkmate: .checkmate
         case .stalemate, .noLegalAction: .stalemate
         case .timeout: .timeout
+        case .timeoutInsufficientMaterial: .timeoutDraw
         case .maxPlies: .moveLimit
+        case .threefoldRepetition: .repetition
+        case .fiftyMoveRule: .fiftyMoves
+        case .insufficientMaterial: .insufficientMaterial
         case .augmentWin: .sixfoldCheck
         }
     }
@@ -315,6 +343,12 @@ public final class MatchController {
 
     public func tapSquare(_ square: Square) {
         guard isHumanTurn, pendingPromotion == nil else { return }
+        handleTap(square)
+        saveInputIfChanged()
+    }
+
+    private func handleTap(_ square: Square) {
+        moveNotice = nil
 
         if let pending = pendingConfirmMove {
             if pending.to == square {
@@ -358,13 +392,29 @@ public final class MatchController {
             return
         }
 
-        if byPairs ? !hints.isEmpty : isMine {
+        // With standard endings a piece that cannot go anywhere is not selected.
+        if byPairs || state.rules.isStandard ? !hints.isEmpty : isMine {
             selectedSquare = square
             moveHints = hints
             return
         }
+        if let reason = refusalReason(square, input) {
+            noticeCount += 1
+            moveNotice = MoveNotice(reason, number: noticeCount)
+        }
         if selectedSquare != nil { rejectedTaps += 1 }
         deselect()
+    }
+
+    /// Why nothing happens on a tap on `square`; nil if it is not because of the King.
+    private func refusalReason(_ square: Square, _ input: TwoStepInput?) -> MoveNotice.Reason? {
+        let first = input.flatMap { input in input.first.map { (source: input.source, move: $0) } }
+        if let from = selectedSquare, let refusal = engine.refusal(state, after: first, from: from, to: square) {
+            return input != nil && first == nil && refusal == .staysInCheck ? .firstStep : .move(refusal)
+        }
+        guard engine.isHeldByKing(state, after: first, square) else { return nil }
+        // A previewed first step has already answered the check.
+        return .pieceHeld(inCheck: first == nil && engine.isInCheck(state, state.sideToMove))
     }
 
     public func choosePromotion(_ kind: PieceKind) {
@@ -372,6 +422,7 @@ public final class MatchController {
               let hint = Self.preferred(pending.hints.filter { $0.promotion == kind }) else { return }
         pendingPromotion = nil
         stage(hint)
+        saveInputIfChanged()
     }
 
     public func cancelPromotion() {
@@ -412,19 +463,33 @@ public final class MatchController {
         guard apply(action, by: mover, elapsedMs: draftElapsedMs) else { return }
         draftElapsedMs = 0
         refreshProjection()
+        save()
     }
 
     // MARK: - Clock
 
     /// Stops (true) or resumes (false) clocks, draft timers and bot turns, e.g. while backgrounded.
-    public func setPaused(_ paused: Bool) {
+    public func setPaused(_ paused: Bool, now: Date = Date()) {
         // The referee's clock runs on whatever this phone does.
-        guard remote == nil else { return }
+        guard remote == nil, paused != isPaused else { return }
         isPaused = paused
+        if paused {
+            pausedAt = now
+            // The app may be killed any time from here.
+            save()
+        } else if let since = pausedAt {
+            startTime += max(0, now.timeIntervalSince(since))
+            pausedAt = nil
+        }
     }
 
-    /// Advances the running clock (play) or the draft timer by `elapsedMs`.
-    public func tick(elapsedMs: Int) {
+    /// Without the time in the background.
+    func playedSeconds(at now: Date) -> Double {
+        max(0, (pausedAt ?? now).timeIntervalSince(startTime))
+    }
+
+    /// Advances the running clock (play) or the draft timer by `elapsedMs`. The app calls `runClock`.
+    func tick(elapsedMs: Int) {
         if remote != nil { return tickRemote(elapsedMs: elapsedMs) }
         guard elapsedMs > 0, !isPaused, !isFinished, !botThinking else { return }
         switch state.phase {
@@ -439,6 +504,7 @@ public final class MatchController {
                     turnElapsedMs = 0
                     clearSelection()
                     refreshProjection()
+                    return save()
                 }
             }
         case .draft(let d):
@@ -459,11 +525,14 @@ public final class MatchController {
                     turnElapsedMs = 0
                     clearSelection()
                     refreshProjection()
+                    return save()
                 }
             }
         case .over:
             return
         }
+        unsavedMs += elapsedMs
+        if unsavedMs >= Self.saveIntervalMs { save() }
     }
 
     // MARK: - Bot
@@ -485,19 +554,21 @@ public final class MatchController {
     /// A value snapshot the bot can search on any thread; nil when the bot has nothing to do.
     public func botSearchRequest() -> BotSearchRequest? {
         guard needsBotAction else { return nil }
+        let bot = setup.opponent ?? BotRoster.lowest
         return BotSearchRequest(state: state, color: setup.opponentColor,
-                                strength: (setup.opponent ?? BotRoster.all[0]).strength, engine: engine,
+                                strength: bot.strength, skill: bot.skill, engine: engine,
                                 scenario: setup.scenario)
     }
 
     /// Runs the bot search. Pure and `Sendable`, so callers can run it off the main actor.
     public nonisolated static func searchBotAction(_ request: BotSearchRequest) -> Action? {
+        if let pick = request.scenario?.pick(in: request.state, for: request.color) { return pick }
         if let scenario = request.scenario,
            let reply = scenario.reply(in: request.engine.legalActions(
                request.state, for: request.color, includingOptionalMultiMoves: false)) {
             return reply
         }
-        return BotPlayer(strength: request.strength, engine: request.engine)
+        return BotPlayer(strength: request.strength, skill: request.skill, engine: request.engine)
             .chooseAction(in: request.state, for: request.color)
     }
 
@@ -514,6 +585,7 @@ public final class MatchController {
         }
         guard apply(action, by: color, elapsedMs: elapsed) else { return false }
         refreshProjection()
+        save()
         return true
     }
 
@@ -540,9 +612,11 @@ public final class MatchController {
         clearSelection()
         botThinking = false
         refreshProjection()
+        save()
     }
 
-    /// Writes the finished match into `store` exactly once. Ranked games carry the Elo change.
+    /// Writes the finished match into `store` exactly once: its id is the match's, and the store
+    /// takes every id once. Ranked games carry the Elo change.
     @discardableResult
     public func recordIfFinished(into store: AppStore, now: Date = Date()) -> MatchRecord? {
         guard isFinished, recordedMatch == nil,
@@ -560,15 +634,20 @@ public final class MatchController {
 
         let me = setup.humanColor
         var record = MatchRecord(
-            id: remote?.recordID ?? UUID(), date: now, mode: setup.mode, opponentName: setup.opponentName,
+            id: lastingID, date: now, mode: setup.mode, opponentName: setup.opponentName,
             opponentBotID: setup.opponent?.id, playedWhite: setup.playedWhite, result: result,
             ratingBefore: before, ratingAfter: after, turns: state.fullTurnsCompleted,
-            durationSeconds: max(remoteSecondsPlayed, Int(now.timeIntervalSince(startTime))), endReason: reason,
+            durationSeconds: max(remoteSecondsPlayed, Int(playedSeconds(at: now))), endReason: reason,
             timeControl: setup.timeControl,
             playerAugments: state[player: me].augments.map(\.id.rawValue),
             opponentAugments: state[player: me.opponent].augments.map(\.id.rawValue),
-            stageTiers: state.tierPattern, online: remote == nil ? nil : true)
-        store.record(record)
+            stageTiers: setup.kind == .classic ? [] : state.tierPattern, online: remote == nil ? nil : true,
+            classic: setup.kind == .classic ? true : nil)
+        // The moves first: killed in between, the match is recorded on the next launch. Without them
+        // the result still counts. A scenario does not start where its log does.
+        if setup.scenario == nil { store.archive.save(archivedGame(), id: record.id) }
+        recordIsOnDisk = store.record(record)
+        if recordIsOnDisk { store.pruneArchive() }
         // The store is the source of truth for the final rating numbers.
         if let stored = store.matches.first(where: { $0.id == record.id }) { record = stored }
         recordedMatch = record
@@ -618,6 +697,7 @@ public final class MatchController {
             return
         }
         refreshProjection()
+        save()
     }
 
     /// Applies `action` to the engine state. On success resets per-turn timers, clears input
@@ -634,7 +714,7 @@ public final class MatchController {
         turnElapsedMs = 0
         if !action.isDraftAction {
             // A flag fall resolves before the move, so the old events would be stale.
-            if next.outcome?.reason != .timeout {
+            if next.outcome?.reason.isFlagFall != true {
                 lastStepEvents = next.lastEvents
                 lastActionMover = color
                 lastGivesCheck = next.outcome == nil && engine.isInCheck(next, color.opponent)
@@ -664,21 +744,30 @@ public final class MatchController {
     func refreshProjection() {
         // A hot-seat draft must show the offers of whoever is picking, whatever the board orientation.
         let viewer: PlayerColor = (isPassAndPlay && state.draft != nil) ? activeHumanColor : viewerColor
-        var view = engine.projection(state, viewer: viewer)
+        projection = engine.boardProjection(engine.countingSixthCheck(state), viewer: viewer)
+    }
+}
+
+extension ChessEngine {
+    /// The projection the boards draw, with the marks of a swap.
+    func boardProjection(_ state: MatchState, viewer: PlayerColor) -> MatchProjection {
+        var view = projection(state, viewer: viewer)
         // A swap has no step events to mark its squares from. `squares` is in square order.
-        if let swap = lastSwap {
+        if let swap = state.lastSwap {
             view.squares[swap[0].index].overlays.append(.lastMoveFrom)
             view.squares[swap[1].index].overlays.append(.lastMoveTo)
         }
-        projection = view
+        return view
     }
+}
 
+extension MatchState {
     /// The two squares of the last play action if it was a Vanguard Swap. Read from the log, so it
     /// holds through a draft that follows, and after a rejoin.
-    private var lastSwap: [Square]? {
+    var lastSwap: [Square]? {
         // A flag fall is logged with the action that was never played.
-        var unplayed = state.outcome?.reason == .timeout
-        for entry in state.log.reversed() {
+        var unplayed = outcome?.reason.isFlagFall == true
+        for entry in log.reversed() {
             guard case .action(_, let action, _) = entry else {
                 // A timer the host reported: no action was left unplayed.
                 unplayed = false

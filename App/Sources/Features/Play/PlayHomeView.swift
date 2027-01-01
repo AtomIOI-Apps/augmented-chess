@@ -2,18 +2,15 @@ import SwiftUI
 import AppCore
 import ChessCore
 
-/// Play tab hub: pick a mode once, then one tap on Play starts a match with the remembered setup.
-/// The chess garden fills the screen; the controls dock above the tab bar.
+/// Play tab hub: choose the game on the start card once, then one tap on Play starts a match with it.
+/// The chess garden fills the screen; the controls stand at its foot.
 struct PlayHomeView: View {
+    /// Coming from the sign-up screen, straight into the first match.
+    @Binding var playsAtOnce: Bool
     @Environment(AppStore.self) private var store
-    /// Space between the Play button and the tab bar.
-    private static let playButtonGap: CGFloat = 11
-
-    @State private var editing: GameMode?
+    @Environment(SavedMatchStore.self) private var savedMatches
     /// The match being opened or played: set at the tap on Play, cleared when the match is left.
     @State private var trip: MatchEntry?
-    /// Play was tapped in the setup sheet, which is still closing.
-    @State private var awaitingSheet = false
     /// What the full-screen cover shows.
     @State private var starting: MatchEntry?
     /// The controls have left (or are leaving) the screen for the flight.
@@ -23,105 +20,173 @@ struct PlayHomeView: View {
     @State private var gardenClock = GardenClock()
     /// False while another tab or a pushed screen hides the hub.
     @State private var visible = false
-    /// Direction of the last mode change: the new card slides in from this side.
-    @State private var slideFromTrailing = true
+    /// The opponent picked last and the bot in the middle of the wheel, until the profile has them.
+    /// Writing the profile for every bot that passes would make the wheel stutter.
+    @State private var pickedRival: Rival?
+    @State private var passingBot: String?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.sound) private var sound
 
-    private var mode: GameMode { store.profile.prefs.hubMode }
-    private var modeBinding: Binding<GameMode> {
-        Binding(get: { mode },
-                set: { m in
-                    let all = GameMode.playable
-                    slideFromTrailing = (all.firstIndex(of: m) ?? 0) >= (all.firstIndex(of: mode) ?? 0)
-                    withAnimation(reduceMotion ? Motion.fade : Motion.settle) { store.setMode(m) }
-                })
+    /// A new match was asked for while another one waits.
+    @State private var asksToReplace = false
+    /// The launch has looked for a match that was on the screen.
+    @State private var launched = false
+    /// The start card shows its options and the Play button. It starts small, and is small again after a match.
+    @State private var cardOpen = false
+    /// A player's name is being typed on the start card.
+    @FocusState private var naming: Bool
+
+    private var rival: Rival {
+        let prefs = store.profile.prefs
+        return pickedRival ?? Rival(mode: prefs.hubMode, place: prefs.duel.place, offersOnline: online != nil)
+    }
+    private var bot: BotProfile { passingBot.flatMap(BotRoster.bot(id:)) ?? store.profile.prefs.casual.bot }
+
+    private func savePicks() {
+        if let pickedRival {
+            store.setMode(pickedRival.mode)
+            if let place = pickedRival.place, place != store.profile.prefs.duel.place {
+                store.updatePrefs { $0.duel.place = place }
+            }
+            self.pickedRival = nil
+        }
+        if let passingBot {
+            store.updatePrefs { $0.casual.botID = passingBot }
+            self.passingBot = nil
+        }
     }
 
     /// The garden only animates while it can be seen: at rest, and in a flight until the match takes over.
     private var gardenPaused: Bool {
-        if !visible || editing != nil || onlineEntry != nil || scenePhase != .active { return true }
+        if !visible || onlineEntry != nil || scenePhase != .active { return true }
         guard let trip else { return starting != nil }
         return covered || trip.flight.arrival != .flight
     }
 
     @Environment(OnlineSession.self) private var online: OnlineSession?
     @State private var onlineEntry: OnlineEntry?
+    /// The end of the minute whose result was already asked for, so coming back without an answer
+    /// does not ask again by itself.
+    @State private var resultAskedFor: Date?
 
     /// A running online match blocks every new game until it is rejoined or left.
     private var locked: Bool { online?.savedMatch != nil }
 
-    private var playsOnline: Bool {
-        online != nil && mode == .duel && store.profile.prefs.duel.place == .online
-    }
-
-    private var placeBinding: Binding<DuelPlace> {
-        Binding(get: { store.profile.prefs.duel.place }, set: { v in store.updatePrefs { $0.duel.place = v } })
-    }
-
     var body: some View {
-        let profile = store.profile
-        VStack(spacing: 0) {
-            header(profile)
-                .entrance(0)
-                .offset(y: departed ? -150 : 0)
-            if let online, let seat = online.savedMatch {
-                RejoinCard(friendName: seat.friendName,
-                           onRejoin: { onlineEntry = .rejoin },
-                           onLeave: {
-                               if let record = online.leave()?.recordedMatch { store.record(record) }
-                           })
-                    .padding(.horizontal, 14)
-                    .padding(.top, 8)
-            }
-            Group {
-                dock(profile)
-                    .fullScreenCover(item: $onlineEntry) { entry in
-                        if let online {
-                            OnlineFlowView(entry: entry, session: online, onClose: { onlineEntry = nil })
-                        }
-                    }
-                Group {
-                    if playsOnline { onlineButtons } else { playButton(profile) }
-                }
-                .disabled(locked)
-                .saturation(locked ? 0 : 1)
-                .opacity(locked ? 0.55 : 1)
-                .entrance(3)
-            }
-            .offset(y: departed ? 470 : 0)
+        GeometryReader { screen in
+            // At rest in the middle of the lowest third of the whole screen, right under the gate.
+            let height: CGFloat = screen.size.height + screen.safeAreaInsets.top + screen.safeAreaInsets.bottom
+            hub(store.profile, middle: naming ? nil : height * 5 / 6 - screen.safeAreaInsets.top)
         }
-        .background(alignment: .bottom) { calmGround.opacity(departed ? 0 : 1) }
         .allowsHitTesting(trip == nil)
         .accessibilityHidden(starting != nil)
         .background {
-            GardenSceneView(flightStart: trip?.flight.flightStart, paused: gardenPaused, clock: gardenClock)
+            GardenSceneView(flightStart: trip?.flight.flightStart, paused: gardenPaused, clock: gardenClock,
+                            board: GardenBoard.Look(profile: store.profile, viewer: trip?.setup.humanColor ?? .white))
                 .ignoresSafeArea()
+            if cardOpen {
+                // A tap on the garden makes the card small again.
+                Color.clear
+                    .contentShape(Rectangle())
+                    .onTapGesture { closeCard() }
+                    .ignoresSafeArea()
+                    .accessibilityHidden(true)
+            }
         }
         .overlay { skipArea }
         .toolbar(.hidden, for: .navigationBar)
-        .toolbar(tabBarVisibility, for: .tabBar)
-        .onAppear { visible = true }
-        .onDisappear { visible = false }
-        .sheet(item: $editing, onDismiss: {
-            // Present the match only once the sheet is fully gone (SwiftUI drops overlapping presentations).
-            if awaitingSheet { awaitingSheet = false; coverWhenClear() }
-        }) { m in
-            MatchSetupSheet(mode: m) { setup in
-                guard trip == nil else { return }
-                awaitingSheet = true
-                depart(with: setup)
-                editing = nil
-            }
+        .onAppear {
+            visible = true
+            reopenAtLaunch()
+        }
+        .onDisappear {
+            visible = false
+            cardOpen = false
+            savePicks()
+        }
+        .task(id: GardenBoard.Look(profile: store.profile)) {
+            // The table at the end of the flight stands ready before anyone taps Play.
+            guard MatchArrival.choose(arguments: ProcessInfo.processInfo.arguments,
+                                      reduceMotion: reduceMotion) != .instant else { return }
+            await GardenBoard.shared.prepare(GardenBoard.Look(profile: store.profile))
+        }
+        .onChange(of: scenePhase) { _, phase in if phase != .active { savePicks() } }
+        .task(id: [pickedRival.map(\.title), passingBot]) {
+            guard pickedRival != nil || passingBot != nil else { return }
+            try? await Task.sleep(for: .milliseconds(600))
+            if !Task.isCancelled { savePicks() }
         }
         .fullScreenCover(item: $starting) { entry in
             MatchCover(entry: entry, onCovered: { covered = true }, onLeaving: { returnToRest() },
                        onLeft: { withoutAnimation { starting = nil } })
         }
+        .alert("Start a new match?", isPresented: $asksToReplace, presenting: waitingMatch) { _ in
+            Button("Continue match") { continueMatch() }
+                .accessibilityIdentifier("replaceMatchContinue")
+            Button("Start new", role: .destructive) { startInstead() }
+                .accessibilityIdentifier("replaceMatchStart")
+            Button("Cancel", role: .cancel) {}
+        } message: { match in
+            Text(match.replaceMessage)
+        }
     }
 
-    private var tabBarVisibility: Visibility { departed ? .hidden : .automatic }
+    private func hub(_ profile: PlayerProfile, middle: CGFloat?) -> some View {
+        HubLayout(middle: middle) {
+            header
+                .entrance(0)
+                .offset(y: departed ? -150 : 0)
+            VStack(spacing: 8) {
+                if let online, let seat = online.savedMatch {
+                    RejoinCard(seat: seat,
+                               isOnTop: visible && onlineEntry == nil && scenePhase == .active,
+                               onRejoin: { rejoin(seat) },
+                               onLeave: {
+                                   // The referee's answer comes later, with the result.
+                                   let store = store
+                                   online.leave { $0.recordIfFinished(into: store) }?.recordIfFinished(into: store)
+                               },
+                               onMinuteOver: { if resultAskedFor != seat.backBy { rejoin(seat) } })
+                        .padding(.horizontal, 14)
+                }
+                if savedMatches.status != .none, !naming {
+                    SavedMatchCard(status: savedMatches.status, onContinue: { continueMatch() },
+                                   onDrop: { savedMatches.dropUnreadable() })
+                        .padding(.horizontal, 14)
+                        // From the middle to above the edge of the tallest iPhone.
+                        .offset(y: departed ? -700 : 0)
+                }
+            }
+            VStack(spacing: 0) {
+                dock
+                if cardOpen {
+                    mainButton(profile)
+                        .disabled(locked)
+                        .layoutPriority(1)
+                        .transition(mainButtonMoves)
+                }
+            }
+            .offset(y: departed ? 560 : 0)
+            .fullScreenCover(item: $onlineEntry) { entry in
+                if let online {
+                    OnlineFlowView(entry: entry, session: online, onClose: { onlineEntry = nil })
+                }
+            }
+        }
+    }
+
+    /// It belongs to an open card: there is nothing to start before a choice.
+    private var mainButtonMoves: AnyTransition {
+        let comes: AnyTransition = reduceMotion ? .opacity : .scale(scale: 0.9).combined(with: .opacity)
+        return .asymmetric(insertion: comes.animation(.easeOut(duration: 0.22).delay(0.06)),
+                           removal: .opacity.animation(.easeOut(duration: 0.1)))
+    }
+
+    private var waitingMatch: SavedMatchSummary? {
+        guard case .waiting(let match) = savedMatches.status else { return nil }
+        return match
+    }
 
     /// A tap anywhere skips the flight; the match has its own once it covers the hub.
     @ViewBuilder
@@ -135,112 +200,132 @@ struct PlayHomeView: View {
         }
     }
 
-    @ViewBuilder
-    private func modeCard(_ profile: PlayerProfile) -> some View {
-        let prefs = profile.prefs
-        let summary = QuickStart.summary(for: mode, prefs: prefs, profile: profile)
-        Group {
-            switch mode {
-            case .ranked:
-                RankedHeroCard(profile: profile, streak: store.stats.currentStreak, visible: trip == nil && starting == nil) { seen in
-                    store.update { $0.lastSeenStreak = seen }
-                }
-            case .casual:
-                Button { editing = .casual } label: { CasualModeCard(bot: prefs.casual.bot, summary: summary) }
-                    .buttonStyle(.pressable)
-                    .accessibilityIdentifier("modeCard")
-            case .duel:
-                if online != nil {
-                    DuelHubCard(names: prefs.duel.names(profileName: profile.name), summary: summary,
-                                place: placeBinding, onChange: { editing = .duel })
-                } else {
-                    Button { editing = .duel } label: {
-                        DuelModeCard(names: prefs.duel.names(profileName: profile.name), summary: summary)
-                    }
-                    .buttonStyle(.pressable)
-                    .accessibilityIdentifier("modeCard")
-                }
-            }
-        }
-        .disabled(locked)
-        .id(mode)
-        .transition(reduceMotion ? .opacity : .asymmetric(
-            insertion: .move(edge: slideFromTrailing ? .trailing : .leading).combined(with: .opacity),
-            removal: .move(edge: slideFromTrailing ? .leading : .trailing).combined(with: .opacity)))
-    }
-
-    private func playLabel(_ profile: PlayerProfile) -> some View {
-        switch mode {
-        case .ranked: Label("Play Ranked", image: "icon-knight")
-        case .casual: Label("Play \(profile.prefs.casual.bot.name)", image: "icon-knight")
-        case .duel: Label("Start Duel", image: "icon-duel")
+    private var mainTitle: String {
+        switch rival {
+        case .ranked: "Play Ranked"
+        case .bot: "Play \(bot.name)"
+        case .samePhone: "Start Duel"
+        case .online: "Create Game"
         }
     }
 
-    /// Picker and mode card, resting on the Play button. They scroll when they do not fit.
-    private func dock(_ profile: PlayerProfile) -> some View {
-        ScrollView {
-            VStack(spacing: 11) {
-                PillSegmented(options: GameMode.playable, selection: modeBinding) { $0.hubTitle }
-                    .overlay(Capsule().strokeBorder(Palette.hairline, lineWidth: 1))
-                    .entrance(1)
-                modeCard(profile)
-                    .entrance(2)
-            }
-            .padding(.horizontal, 14)
-            .padding(.top, 8)
-            .padding(.bottom, 11)
-        }
-        .scrollIndicators(.hidden)
-        .scrollBounceBehavior(.basedOnSize)
-        .defaultScrollAnchor(.bottom, for: .alignment)
+    /// The start card, alone at rest and on top of the Play button once it is open.
+    private var dock: some View {
+        StartCard(venues: Venue.choices(offersOnline: online != nil),
+                  rival: Binding(get: { rival }, set: { pickedRival = $0 }),
+                  bot: Binding(get: { bot.id }, set: { passingBot = $0 }),
+                  isOpen: $cardOpen,
+                  typing: $naming,
+                  visible: trip == nil && starting == nil,
+                  onJoin: { open(.join) })
+            .disabled(locked)
+            .opacity(locked ? 0.55 : 1)
+            // Small at rest, the full width with the options.
+            .padding(.horizontal, cardOpen ? 14 : 52)
+            .padding(.bottom, cardOpen ? 10 : 0)
+            .entrance(1)
     }
 
-    private func playButton(_ profile: PlayerProfile) -> some View {
-        Button { play() } label: { playLabel(profile) }
-            .buttonStyle(.primary(height: 66))
-            .accessibilityIdentifier("playButton")
-            .padding(.horizontal, 14)
-            .padding(.bottom, Self.playButtonGap)
+    private func closeCard() {
+        naming = false
+        withAnimation(reduceMotion ? Motion.fade : Motion.settle) { cardOpen = false }
     }
 
-    private var onlineButtons: some View {
-        VStack(spacing: 8) {
-            Button { onlineEntry = .create } label: { Label("Create Game", image: "icon-duel") }
-                .buttonStyle(.primary(height: 66))
-                .accessibilityIdentifier("createGame")
-            Button("Join with a code") { onlineEntry = .join }
-                .buttonStyle(.secondary)
-                .accessibilityIdentifier("joinWithCode")
+    private func open(_ entry: OnlineEntry) {
+        savePicks()
+        onlineEntry = entry
+    }
+
+    /// One button for every opponent, so that only its words change when another one is picked.
+    private func mainButton(_ profile: PlayerProfile) -> some View {
+        Button {
+            if rival == .online { open(.create) } else { play() }
+        } label: {
+            Label(mainTitle, image: rival == .online || rival == .samePhone ? "icon-duel" : "icon-knight")
+                .animation(nil, value: mainTitle)
         }
+        .buttonStyle(.primary(height: 66))
+        .accessibilityHint(rival == .online ? "" : QuickStart.summary(for: rival.mode, prefs: profile.prefs, profile: profile))
+        .accessibilityIdentifier(rival == .online ? "createGame" : "playButton")
         .padding(.horizontal, 14)
-        .padding(.bottom, Self.playButtonGap)
-    }
-
-    /// Quiets the garden from just below the Play button to the screen edge, so the tiles do not
-    /// show through the glass tab bar. Lies over the garden, behind the controls.
-    private var calmGround: some View {
-        let tone = Color(hex: 0xECEEDF)
-        let fade = Gradient(stops: [
-            .init(color: tone.opacity(0), location: 0),
-            .init(color: tone.opacity(0.7), location: 0.12),
-            .init(color: tone.opacity(0.95), location: 0.28),
-            .init(color: tone, location: 1),
-        ])
-        return LinearGradient(gradient: fade, startPoint: .top, endPoint: .bottom)
-            .ignoresSafeArea(edges: .bottom)
-            .frame(height: Self.playButtonGap)
-            .allowsHitTesting(false)
-            .accessibilityHidden(true)
+        .padding(.bottom, 11)
     }
 
     /// The one-tap path: build the remembered setup for the selected mode and go.
     private func play() {
         guard trip == nil, !locked else { return }
-        let setup = QuickStart.setup(for: mode, prefs: store.profile.prefs, profile: store.profile,
+        if waitingMatch != nil {
+            asksToReplace = true
+        } else {
+            startNow()
+        }
+    }
+
+    private func startNow() {
+        savePicks()
+        naming = false
+        let setup = QuickStart.setup(for: rival.mode, prefs: store.profile.prefs, profile: store.profile,
                                      augments: AppFeatures.augmentDrafts)
         depart(with: setup)
         coverWhenClear()
+    }
+
+    /// The waiting match is given up for a new one.
+    private func startInstead() {
+        guard trip == nil else { return }
+        savedMatches.giveUp()
+        startNow()
+    }
+
+    /// Back into the online match, or to its result if the minute is over.
+    private func rejoin(_ seat: SavedSeat) {
+        guard onlineEntry == nil else { return }
+        if let end = seat.backBy, end <= Date() { resultAskedFor = end }
+        onlineEntry = .rejoin
+    }
+
+    /// Back to the board that was on the screen when the app was closed. An online match goes first.
+    private func reopenAtLaunch() {
+        guard !launched else { return }
+        launched = true
+        // First: the screens are new, but the app went on running with this match.
+        // Not under the match of a UI test: that one is on the screen, over this hub.
+        if !ProcessInfo.processInfo.arguments.contains("-uiTestMatch") {
+            if let match = savedMatches.matchStillOpen() { return reopen(match) }
+            savedMatches.releaseScreen()
+        }
+        if playsAtOnce {
+            playsAtOnce = false
+            pickedRival = .bot
+            Task { @MainActor in
+                // The sign-up screen fades first.
+                try? await Task.sleep(for: .milliseconds(450))
+                play()
+            }
+            return
+        }
+        if let seat = online?.savedMatch { return rejoin(seat) }
+        if let match = savedMatches.matchToReopen() { reopen(match) }
+    }
+
+    private func reopen(_ match: SavedMatch) {
+        withoutAnimation { departed = true }
+        open(match, fadesIn: false)
+    }
+
+    private func continueMatch() {
+        guard trip == nil, starting == nil, let match = savedMatches.matchToContinue() else { return }
+        open(match, fadesIn: true)
+    }
+
+    private func open(_ match: SavedMatch, fadesIn: Bool) {
+        let now = Date()
+        covered = false
+        let entry = MatchEntry(setup: match.matchSetup,
+                               flight: GardenFlightPlan(arrival: .instant, tappedAt: now, idle: gardenClock.time(at: now)),
+                               saved: match, fadesIn: fadesIn)
+        trip = entry
+        withoutAnimation { starting = entry }
     }
 
     /// The tap on Play: one clock starts here and drives the garden in the hub and in the match.
@@ -272,9 +357,8 @@ struct PlayHomeView: View {
         }
     }
 
-    /// Never while the setup sheet is still closing: SwiftUI would drop the cover.
     private func openCover() {
-        guard let trip, starting == nil, !awaitingSheet else { return }
+        guard let trip, starting == nil else { return }
         withoutAnimation { starting = trip }
     }
 
@@ -291,6 +375,7 @@ struct PlayHomeView: View {
         withoutAnimation {
             trip = nil
             departed = false
+            cardOpen = false
         }
     }
 
@@ -300,22 +385,45 @@ struct PlayHomeView: View {
         withTransaction(transaction, change)
     }
 
-    private func header(_ profile: PlayerProfile) -> some View {
-        HStack(alignment: .top) {
-            NavigationLink(value: Route.settings) {
-                Avatar(profile: profile, size: 49, ring: 2.5, showLevel: true)
-            }
-            .buttonStyle(.pressable)
-            .accessibilityLabel("Profile settings")
+    private var header: some View {
+        HStack(spacing: 10) {
             Spacer()
-            NavigationLink(value: Route.settings) { GlassIcon(systemImage: "gearshape") }
-                .buttonStyle(.pressable)
-                .accessibilityLabel("Settings")
-                .accessibilityIdentifier("settingsButton")
+            MenuButton()
         }
         .padding(.horizontal, 18)
         .padding(.top, 6)
         .padding(.bottom, 10)
+    }
+}
+
+/// Three views: the header at the top, the start panel, and the waiting match right above the panel. The
+/// panel and the match stand around `middle`; what is too high for that stands at the foot and grows upwards.
+private struct HubLayout: Layout {
+    /// From the top edge of the layout. Nil: at the foot.
+    let middle: CGFloat?
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        proposal.replacingUnspecifiedDimensions()
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        guard subviews.count == 3 else { return }
+        let free = ProposedViewSize(width: bounds.width, height: nil)
+        let header = subviews[0].sizeThatFits(free).height
+        let match = subviews[1].sizeThatFits(free).height
+        let gap: CGFloat = match > 0 ? 10 : 0
+        let room = max(0, bounds.height - header - match - gap)
+        let panel = subviews[2].sizeThatFits(ProposedViewSize(width: bounds.width, height: room)).height
+
+        let group = match + gap + panel
+        let foot = bounds.maxY - group
+        let top = middle.map { min(bounds.minY + $0 - group / 2, foot) } ?? foot
+        let panelY = top + match + gap
+        let matchY = max(panelY - gap - match, bounds.minY + header)
+        for (view, y, height) in [(subviews[0], bounds.minY, header), (subviews[1], matchY, match),
+                                  (subviews[2], panelY, panel)] {
+            view.place(at: CGPoint(x: bounds.minX, y: y), proposal: ProposedViewSize(width: bounds.width, height: height))
+        }
     }
 }
 
@@ -364,7 +472,7 @@ struct RankedHeroCard: View {
                     .padding(.top, 2)
                 }
             }
-            Text("\(TimeControl.ranked.longLabel) · 3 augment drafts · King Capture")
+            Text("\(TimeControl.ranked.longLabel) · 3 augment drafts · Checkmate wins")
                 .font(.footnote)
                 .foregroundStyle(Palette.ink2)
         }
@@ -384,106 +492,4 @@ struct RankedHeroCard: View {
         streakGrew = grew
         onStreakSeen(streak)
     }
-}
-
-/// Casual mode card: the remembered bot and setup. Tapping it opens the setup sheet.
-struct CasualModeCard: View {
-    let bot: BotProfile
-    let summary: String
-
-    var body: some View {
-        HStack(spacing: 14) {
-            Avatar(bot: bot, size: 62, ring: 3, showLevel: true)
-            VStack(alignment: .leading, spacing: 4) {
-                Text("Casual · Unrated").capsStyle()
-                HStack(alignment: .firstTextBaseline, spacing: 10) {
-                    Text(bot.name)
-                        .font(.system(size: 24, weight: .bold))
-                        .foregroundStyle(Palette.ink)
-                        .lineLimit(1)
-                    Text(Format.grouped(bot.rating))
-                        .font(.subheadline).monospacedDigit()
-                        .foregroundStyle(Palette.ink2)
-                }
-                StrengthPips(filled: bot.strength)
-                Text(summary)
-                    .font(.footnote).monospacedDigit()
-                    .foregroundStyle(Palette.ink2)
-                    .lineLimit(2)
-            }
-            Spacer(minLength: 0)
-            ChangeHint()
-        }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 12)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .cardSurface()
-        .contentShape(Rectangle())
-    }
-}
-
-/// Friend Duel mode card: the remembered names and clock.
-struct DuelModeCard: View {
-    let names: (white: String, black: String)
-    let summary: String
-
-    var body: some View {
-        DuelCardRow(names: names, summary: summary)
-            .padding(.horizontal, 14)
-            .padding(.vertical, 12)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .cardSurface()
-            .contentShape(Rectangle())
-    }
-}
-
-struct DuelMedal: View {
-    var body: some View {
-        Image("icon-duel")
-            .renderingMode(.template)
-            .foregroundStyle(Palette.goldDeep)
-            .frame(width: 62, height: 62)
-            .background(RoundedRectangle(cornerRadius: 20, style: .continuous).fill(Palette.goldTint))
-            .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).strokeBorder(Palette.hairline, lineWidth: 1))
-    }
-}
-
-struct DuelCardRow: View {
-    let names: (white: String, black: String)
-    let summary: String
-
-    var body: some View {
-        HStack(spacing: 14) {
-            DuelMedal()
-            VStack(alignment: .leading, spacing: 4) {
-                Text("Friend Duel · Pass & play").capsStyle()
-                Text("\(names.white) vs \(names.black)")
-                    .font(.system(size: 22, weight: .bold))
-                    .foregroundStyle(Palette.ink)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.7)
-                Text(summary)
-                    .font(.footnote).monospacedDigit()
-                    .foregroundStyle(Palette.ink2)
-                    .lineLimit(2)
-            }
-            Spacer(minLength: 0)
-            ChangeHint()
-        }
-    }
-}
-
-private struct ChangeHint: View {
-    var body: some View {
-        VStack(spacing: 3) {
-            Image(systemName: "slider.horizontal.3").font(.system(size: 17, weight: .semibold))
-            Text("Change").font(.caption2.weight(.medium))
-        }
-        .foregroundStyle(Palette.sage600)
-    }
-}
-
-extension GameMode {
-    /// Hub switcher title (also the `seg-<title>` accessibility id).
-    var hubTitle: String { self == .duel ? "Friend Duel" : title }
 }

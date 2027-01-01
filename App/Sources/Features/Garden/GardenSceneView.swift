@@ -16,15 +16,20 @@ struct GardenSceneView: View {
     var landed = false
     /// Pass one in to read the idle time from outside.
     var clock: GardenClock?
+    /// The match's board on the table. Without it the table stays empty.
+    var board: GardenBoard.Look?
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.displayScale) private var displayScale
     @State private var ownClock = GardenClock()
 
     var body: some View {
         // With the camera still, only petals and a slow sway move: half the frame rate is enough.
         let interval: TimeInterval = flightStart == nil || landed ? 1.0 / 30 : 1.0 / 60
-        TimelineView(.animation(minimumInterval: interval, paused: paused || reduceMotion)) { timeline in
-            canvas(at: timeline.date)
+        GeometryReader { g in
+            TimelineView(.animation(minimumInterval: interval, paused: paused || reduceMotion)) { timeline in
+                canvas(at: timeline.date, size: g.size)
+            }
         }
         .onChange(of: paused, initial: true) { _, isPaused in
             (clock ?? ownClock).setPaused(isPaused, at: Date())
@@ -33,28 +38,45 @@ struct GardenSceneView: View {
         .accessibilityHidden(true)
     }
 
-    private func canvas(at date: Date) -> some View {
-        // Reduce Motion: one still frame, no sway and no falling petals.
+    private func canvas(at date: Date, size: CGSize) -> some View {
         let running: TimeInterval = idleStart.map { date.timeIntervalSince($0) } ?? (clock ?? ownClock).time(at: date)
+        // Reduce Motion: one still frame, no sway and no falling petals.
         let idle: TimeInterval = reduceMotion ? 0 : running
-        let flight: TimeInterval? = reduceMotion ? nil : flightStart.map { date.timeIntervalSince($0) }
+        var flight: TimeInterval? = flightStart.map { date.timeIntervalSince($0) }
+        if reduceMotion, flight != nil { flight = GardenFlight.duration }
+        var picture: GardenBoard.Picture?
+        if board != nil, paused || flight == nil {
+            picture = GardenBoard.shared.latest
+        } else if reduceMotion, let board, flight != nil {
+            let seat = GardenFlight.camera(at: GardenFlight.duration, idle: 0, size: size)
+            picture = GardenBoard.shared.picture(from: seat, size: size, density: displayScale, look: board)
+        } else if let board, let time = flight {
+            let frame = FlowTiming.measure(.gardenBoard) {
+                GardenBoard.shared.frame(at: time, size: size, displayScale: displayScale, look: board) {
+                    GardenFlight.camera(at: $0, idle: 0, size: size)
+                }
+            }
+            flight = frame.time
+            picture = frame.picture
+        }
+        let (moment, shown) = (flight, picture)
+        let style = board.map { BoardThemeStyle.forTheme($0.boardTheme) }
         return Canvas(opaque: true) { context, size in
-            let painter = GardenPainter(size: size, flight: flight, idle: idle, forMatch: false)
+            let painter = GardenPainter(size: size, flight: moment, idle: idle, board: shown, veil: style)
             FlowTiming.measure(.gardenPaint) { painter.paint(context) }
         }
     }
 }
 
-/// The last frame of the flight as a still picture. Use it with `.equatable()`: it is then drawn
-/// once, however often the view around it updates.
+/// The last frame of the flight as a still picture, with an empty table for the 3D board. Use it with
+/// `.equatable()`: it is then drawn once, however often the view around it updates.
 struct GardenStill: View, Equatable {
-    /// The table waits for the 3D board: no painted pieces and no arrival light.
-    let forMatch: Bool
+    var framing: GardenSeat.Framing = .match
 
     var body: some View {
-        let match = forMatch
+        let framing = framing
         Canvas(opaque: true) { context, size in
-            let painter = GardenPainter(size: size, flight: GardenFlight.duration, idle: 0, forMatch: match)
+            let painter = GardenPainter(size: size, flight: GardenFlight.duration, idle: 0, framing: framing)
             painter.paint(context)
         }
         .allowsHitTesting(false)
@@ -62,7 +84,44 @@ struct GardenStill: View, Equatable {
     }
 
     nonisolated static func == (lhs: GardenStill, rhs: GardenStill) -> Bool {
-        lhs.forMatch == rhs.forMatch
+        lhs.framing == rhs.framing
+    }
+}
+
+/// The garden at the gate, with the first arch between two heights on the screen (points from the top).
+/// Changes of the three numbers can be animated.
+struct GardenArchView: View, Animatable {
+    var top: Double
+    var foot: Double
+    /// 0 (closed) to 1.
+    var gate: Double
+    /// The match's board on the table behind the open gate.
+    let board: GardenBoard.Look
+
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.displayScale) private var displayScale
+    @State private var clock = GardenClock()
+
+    var animatableData: AnimatablePair<AnimatablePair<Double, Double>, Double> {
+        get { AnimatablePair(AnimatablePair(top, foot), gate) }
+        set { (top, foot, gate) = (newValue.first.first, newValue.first.second, newValue.second) }
+    }
+
+    var body: some View {
+        GeometryReader { g in
+            TimelineView(.animation(minimumInterval: 1.0 / 30, paused: reduceMotion)) { timeline in
+                let idle: TimeInterval = reduceMotion ? 0 : clock.time(at: timeline.date)
+                let camera = GardenCamera.framingArch(top: top, foot: foot, gate: gate, idle: idle, size: g.size)
+                // From this far away the sway and small steps change nothing but the size and the place.
+                let picture = GardenBoard.shared.picture(from: camera, size: g.size, density: displayScale,
+                                                         look: board, slack: 0.3)
+                Canvas(opaque: true) { context, size in
+                    GardenPainter(size: size, idle: idle, camera: camera, board: picture).paint(context)
+                }
+            }
+        }
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
     }
 }
 
@@ -96,11 +155,9 @@ private struct GardenPainter {
 
     private static let doorSprite = "garden-door"
     private static let apronSprite = "garden-apron"
-    private static let tableSprites: Set<String> = Set(GardenScene.tablePieces.map(\.sprite)).union([apronSprite])
 
     private static let dappleShade = softShade(0x34482C, 0.05)
     private static let pedestalShade = softShade(0x222C1A, 0.6)
-    private static let pieceShade = softShade(0x322E1C, 0.6)
 
     /// Strongest in the middle, gone at the edge.
     private static func softShade(_ hex: UInt32, _ strength: Double) -> Gradient {
@@ -114,15 +171,30 @@ private struct GardenPainter {
     let size: CGSize
     let flight: TimeInterval?
     let idle: TimeInterval
-    let forMatch: Bool
     let camera: GardenCamera
+    /// The match's board on the table, if there is one yet.
+    let board: GardenBoard.Picture?
+    /// The match lays these colours over its garden; the end of the flight fades to that.
+    let veil: BoardThemeStyle?
 
-    init(size: CGSize, flight: TimeInterval?, idle: TimeInterval, forMatch: Bool) {
+    init(size: CGSize, flight: TimeInterval?, idle: TimeInterval, framing: GardenSeat.Framing = .match,
+         board: GardenBoard.Picture? = nil, veil: BoardThemeStyle? = nil) {
         self.size = size
         self.flight = flight
         self.idle = idle
-        self.forMatch = forMatch
-        camera = GardenFlight.camera(at: flight, idle: idle, size: size)
+        self.board = board
+        self.veil = veil
+        camera = GardenFlight.camera(at: flight, idle: idle, size: size, framing: framing)
+    }
+
+    /// At rest, seen from a place of its own.
+    init(size: CGSize, idle: TimeInterval, camera: GardenCamera, board: GardenBoard.Picture?) {
+        self.size = size
+        flight = nil
+        self.idle = idle
+        self.camera = camera
+        self.board = board
+        veil = nil
     }
 
     private var width: Double { Double(size.width) }
@@ -144,7 +216,7 @@ private struct GardenPainter {
         // Each image once per frame, and only those this frame draws.
         var names = Set(props.map(\.prop.sprite))
         if doorsVisible { names.insert(Self.doorSprite) }
-        if tableOpacity > 0 { names.formUnion(Self.tableSprites) }
+        if tableOpacity > 0 { names.insert(Self.apronSprite) }
         var sprites = Sprites()
         FlowTiming.measure(.gardenResolve) {
             for name in names {
@@ -182,10 +254,15 @@ private struct GardenPainter {
         if !tableDrawn { table(screen: screen, scene: scene, sprites, opacity: tableOpacity) }
         if !doorsDrawn { doors(scene, sprites) }
 
+        if arrival > 0 {
+            // Nothing stands before the table any more. As in the match, the board is over the veil.
+            arrivalVeil(screen)
+            boardPicture(scene)
+        }
         petals(scene)
+        if flight == nil { warmUp(screen) }
 
         statusScrim(screen)
-        if !forMatch { arrivalGlow(screen) }
     }
 
     // MARK: - Sky and ground
@@ -356,11 +433,8 @@ private struct GardenPainter {
             .float4(halfWidth, top, front, back))
         flat.fill(area, with: .shader(surface))
 
-        if forMatch {
-            boardShade(context)
-        } else {
-            pieces(context, sprites)
-        }
+        boardShade(context)
+        if arrival <= 0 { boardPicture(context) }
     }
 
     private func pedestal(_ screen: GraphicsContext) {
@@ -392,16 +466,29 @@ private struct GardenPainter {
         blurred.fill(joint, with: .color(Color(hex: 0x3A3018, opacity: 0.5)))
     }
 
-    private func pieces(_ context: GraphicsContext, _ sprites: Sprites) {
-        for piece in GardenScene.tablePieces {
-            guard let p = project(piece.x, GardenScene.tableTop, piece.z),
-                  let image = sprites[piece.sprite] else { continue }
-            let k: Double = focal / p.depth
-            let w: Double = piece.w * k
-            let h: Double = piece.h * k * camera.standing
-            soft(context, p.x + w * 0.14, p.y, w * 0.55, w * 0.3, Self.pieceShade)
-            context.draw(image, in: CGRect(x: p.x - w / 2, y: p.y - h + w * 0.1, width: w, height: h))
-        }
+    /// Too faint and small to see. The first picture of the board a canvas draws holds up the screen for a
+    /// moment, so that happens here and not in the flight.
+    private func warmUp(_ screen: GraphicsContext) {
+        guard let board else { return }
+        var faint = screen
+        faint.opacity = 0.004
+        faint.draw(Image(decorative: board.image, scale: 1), in: CGRect(x: 0, y: 0, width: 2, height: 2))
+    }
+
+    private func boardPicture(_ context: GraphicsContext) {
+        guard let board, let place = place(of: board) else { return }
+        context.draw(Image(decorative: board.image, scale: 1), in: place)
+    }
+
+    /// Where the picture belongs. One from a place close by is moved and scaled to fit.
+    private func place(of board: GardenBoard.Picture) -> CGRect? {
+        let middle = (x: 0.0, y: GardenScene.boardSurface, z: GardenScene.tableZ)
+        guard let here = project(middle.x, middle.y, middle.z),
+              let there = GardenScene.project(x: middle.x, y: middle.y, z: middle.z, camera: board.camera, size: size)
+        else { return nil }
+        let scale = there.depth / here.depth * camera.focal / board.camera.focal
+        return CGRect(x: here.x + (board.area.minX - there.x) * scale, y: here.y + (board.area.minY - there.y) * scale,
+                      width: board.area.width * scale, height: board.area.height * scale)
     }
 
     // MARK: - Air and light
@@ -439,12 +526,25 @@ private struct GardenPainter {
                      with: .linearGradient(light, startPoint: .zero, endPoint: CGPoint(x: 0, y: 130 * unit)))
     }
 
-    /// Warm wash at the very end of the flight.
-    private func arrivalGlow(_ context: GraphicsContext) {
-        let glow = GardenMath.smoothstep(0.8, 1, GardenFlight.progress(at: flight))
-        guard glow > 0 else { return }
-        context.fill(Path(CGRect(x: 0, y: 0, width: width, height: height)),
-                     with: .color(Color(hex: 0xFFF8E2, opacity: glow * 0.62)))
+    /// 0 until the camera has nearly reached the seat, 1 at the end.
+    private var arrival: Double {
+        veil == nil ? 0 : GardenMath.smoothstep(0.8, 1, GardenFlight.progress(at: flight))
+    }
+
+    /// The veil of `MatchView.matchBackdrop`, so that the match opens on the same picture.
+    private func arrivalVeil(_ screen: GraphicsContext) {
+        guard let veil else { return }
+        // One after the other: SwiftUI gives a stack's opacity to each view in it.
+        var context = screen
+        context.opacity = arrival * MatchVeil.opacity
+        let all = Path(CGRect(x: 0, y: 0, width: width, height: height))
+        context.fill(all, with: .linearGradient(
+            Gradient(colors: [veil.backgroundTop, veil.backgroundMid, veil.backgroundBottom]),
+            startPoint: .zero, endPoint: CGPoint(x: 0, y: height)))
+        context.fill(all, with: .radialGradient(
+            Gradient(colors: [veil.ambientGlow.opacity(MatchVeil.glow), .clear]),
+            center: CGPoint(x: width * MatchVeil.glowCentre.x, y: height * MatchVeil.glowCentre.y),
+            startRadius: MatchVeil.glowRadii.lowerBound, endRadius: MatchVeil.glowRadii.upperBound))
     }
 
     // MARK: - Shapes

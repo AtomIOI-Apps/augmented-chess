@@ -6,11 +6,14 @@ import ChessCore
 /// (from `controller.recordedMatch`), optional augment drawer (when enabled), and actions.
 struct MatchResultView: View {
     let controller: MatchController
+    /// It was on the screen when the app was closed: no ceremony again.
+    var returns = false
     var playAgainTitle = "Play Again"
     /// Set after an online game.
     var rematch: OnlineRematchState? = nil
     let onPlayAgain: () -> Void
     let onHome: () -> Void
+    var onReview: (() -> Void)? = nil
 
     @Environment(AppStore.self) private var store
     @Environment(\.haptics) private var haptics
@@ -59,11 +62,15 @@ struct MatchResultView: View {
     }
 
     private var matchupSubtitle: String {
+        if isOnline, endReason == .abandoned {
+            return OnlineMatchCopy.awayEnding(result, friend: controller.setup.opponentName)
+        }
         if isOnline { return OnlineMatchCopy.subtitle(endReason, timeControl: controller.setup.timeControl) }
         if controller.isPassAndPlay {
             return "\(controller.setup.playerName) vs \(controller.setup.opponentName)"
         }
-        return "\(mode.title) · vs \(controller.setup.opponentName)"
+        let game = controller.setup.kind == .classic ? GameKind.classic.title : mode.title
+        return "\(game) · vs \(controller.setup.opponentName)"
     }
 
     private var playerAugments: [AugmentInfo] {
@@ -82,7 +89,7 @@ struct MatchResultView: View {
         ZStack {
             boardScrim
 
-            if tone == .win, !reduceMotion {
+            if tone == .win, !reduceMotion, !returns {
                 ConfettiBurst().zIndex(1)
             }
 
@@ -106,7 +113,7 @@ struct MatchResultView: View {
             startCeremony()
         }
         .onChange(of: appeared) { _, shown in
-            guard shown else { return }
+            guard shown, !returns else { return }
             switch tone {
             case .win: haptics?.play(.win)
             case .loss: haptics?.play(.loss)
@@ -117,8 +124,6 @@ struct MatchResultView: View {
 
     private var ceremonyContent: some View {
         VStack(spacing: 10) {
-            wordmark
-
             emblem
                 .scaleEffect(appeared || reduceMotion ? 1 : (isLoss ? 0.88 : 1.7))
                 .opacity(appeared ? 1 : 0)
@@ -156,12 +161,6 @@ struct MatchResultView: View {
         }
     }
 
-    /// Light on the darkened board; the tight shadow keeps the thin letters readable over pale squares.
-    private var wordmark: some View {
-        Wordmark(size: 18, tint: Palette.parchmentTop)
-            .shadow(color: Color(hex: 0x1C160E).opacity(0.7), radius: 2, y: 1)
-    }
-
     // MARK: - Ceremony
 
     private var isLoss: Bool { tone == .loss }
@@ -179,7 +178,7 @@ struct MatchResultView: View {
     }
 
     private func startCeremony() {
-        guard !reduceMotion else {
+        guard !reduceMotion, !returns else {
             titleProgress = 1
             laurelProgress = 1
             barFilled = true
@@ -261,11 +260,13 @@ struct MatchResultView: View {
 
     private var endReasonIcon: String {
         switch endReason {
-        case .kingCaptured: "crown.fill"
+        case .checkmate, .kingCaptured: "crown.fill"
         case .sixfoldCheck: "bolt.fill"
         case .timeout: "hourglass"
         case .resignation: "flag.fill"
-        case .drawAgreed, .stalemate, .moveLimit: "equal.circle.fill"
+        case .abandoned: "wifi.slash"
+        case .drawAgreed, .stalemate, .moveLimit, .repetition, .fiftyMoves, .insufficientMaterial, .timeoutDraw:
+            "equal.circle.fill"
         }
     }
 
@@ -426,9 +427,20 @@ struct MatchResultView: View {
             .opacity(rematch?.enabled == false ? 0.55 : 1)
             .accessibilityIdentifier("playAgain")
 
-            Button(rematch == nil ? "Home" : "Back to Play", action: onHome)
-                .buttonStyle(.secondary)
-                .accessibilityIdentifier("resultHome")
+            if let onReview {
+                HStack(spacing: 10) {
+                    Button("Review", action: onReview)
+                        .buttonStyle(.secondary)
+                        .accessibilityIdentifier("resultReview")
+                    Button(rematch == nil ? "Home" : "Back to Play", action: onHome)
+                        .buttonStyle(.secondary)
+                        .accessibilityIdentifier("resultHome")
+                }
+            } else {
+                Button(rematch == nil ? "Home" : "Back to Play", action: onHome)
+                    .buttonStyle(.secondary)
+                    .accessibilityIdentifier("resultHome")
+            }
         }
         .padding(.horizontal, 20)
         .padding(.top, 8)

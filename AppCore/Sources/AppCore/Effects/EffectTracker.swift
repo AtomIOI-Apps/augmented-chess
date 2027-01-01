@@ -105,6 +105,7 @@ public struct EffectTracker: Sendable {
                 let armoured = event.shieldedPiece.map { before.glass[$0] != nil } ?? false
                 var hit = cue(armoured ? GlassCannonEffects.id : "sanctuaryTiles", armoured ? .use : .extra("break"), step, owner: event.mover.opponent)
                 (hit.other, hit.otherAt, hit.squares) = (event.shieldedPiece, event.move.to, [event.move.to])
+                hit.isJump = event.move.origin.augmentID == FlankGuardEffects.id && event.landedOn == event.move.from
                 cues.append(hit)
             } else if let card = event.move.origin.augmentID {
                 cues.append(cue(card, .use, step))

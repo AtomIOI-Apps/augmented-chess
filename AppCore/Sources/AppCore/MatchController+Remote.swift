@@ -45,8 +45,10 @@ extension MatchController {
         var setup = MatchSetup(
             mode: .duel, opponent: nil, opponentName: replica.names[me.opponent.rawValue],
             playerName: replica.names[me.rawValue], timeControl: time ?? .untimed, draftStyle: .classic,
-            playedWhite: me == .white)
+            playedWhite: me == .white,
+            augmentsEnabled: !replica.state.config.draft.stagesAfterFullTurns.isEmpty)
         setup.isRemote = true
+        setup.opponentPicture = replica.pictures[me.opponent.rawValue].flatMap(ProfilePicture.init(rawValue:))
         return setup
     }
 
@@ -150,20 +152,16 @@ extension MatchController {
         adopt(replica)
     }
 
-    /// Leaving a running match on purpose: it is lost here too, so it can be recorded.
-    func resignByLeaving() {
-        guard !isFinished else { return }
-        manualOutcome = ManualOutcome(winner: setup.opponentColor, reason: .resignation)
-        awaitingReferee = false
-        clearSelection()
-        refreshProjection()
-    }
-
     /// The room's own facts, which are not in the engine state.
     private func adopt(_ replica: Replica) {
         refereeStarted = replica.started
-        manualOutcome = replica.result.map {
-            ManualOutcome(winner: $0.winner, reason: $0.reason == .resignation ? .resignation : .drawAgreed)
+        manualOutcome = replica.result.map { result in
+            let reason: EndReason = switch result.reason {
+            case .resignation: .resignation
+            case .agreedDraw: .drawAgreed
+            case .abandoned: .abandoned
+            }
+            return ManualOutcome(winner: result.winner, reason: reason)
         }
         if isFinished { clearSelection() }
         refreshProjection()
@@ -172,7 +170,7 @@ extension MatchController {
     private func publish(_ entry: LogEntry, after old: MatchState) {
         switch entry {
         case .action(let by, let action, _):
-            guard !action.isDraftAction, state.outcome?.reason != .timeout else { return }
+            guard !action.isDraftAction, state.outcome?.reason.isFlagFall != true else { return }
             lastStepEvents = state.lastEvents
             lastActionMover = by
             lastGivesCheck = state.outcome == nil && engine.isInCheck(state, by.opponent)

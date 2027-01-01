@@ -91,12 +91,24 @@ final class BotTests: XCTestCase {
         let ratings = BotRoster.all.map(\.rating)
         XCTAssertEqual(ratings, ratings.sorted())
         XCTAssertEqual(Set(BotRoster.all.map(\.id)).count, BotRoster.all.count)
-        XCTAssertEqual(BotRoster.all.count, 8)
+        XCTAssertEqual(BotRoster.lowest, BotRoster.all.first)
+        let levels = BotRoster.all.map(\.level)
+        XCTAssertEqual(levels, Set(levels).sorted(), "levels rise with rating")
+        XCTAssertEqual(Set(BotRoster.all.map(\.initial)).count, BotRoster.all.count - 1, "monograms: only Theo and The Warden share one")
+    }
+
+    /// Saved matches and choices store these ids.
+    func testRosterKeepsItsBots() {
+        let expected = ["pip": 300, "nell": 450, "otto": 600, "theo": 900, "isla": 1180, "bram": 1320, "elena": 1442,
+                        "marcus": 1560, "sora": 1680, "vivienne": 1820, "warden": 2200]
+        XCTAssertEqual(Dictionary(uniqueKeysWithValues: BotRoster.all.map { ($0.id, $0.rating) }), expected)
     }
 
     func testMatchmaking() {
         XCTAssertEqual(BotRoster.closest(to: 1438).id, "elena")
-        XCTAssertEqual(BotRoster.closest(to: 100).id, "theo")
+        XCTAssertEqual(BotRoster.closest(to: 100).id, "pip")
+        XCTAssertEqual(BotRoster.closest(to: 800).id, "theo")
+        XCTAssertEqual(BotRoster.closest(to: 750).id, "theo")   // 600 vs 900: 150 vs 150 → stronger
         XCTAssertEqual(BotRoster.closest(to: 3000).id, "warden")
         XCTAssertEqual(BotRoster.closest(to: 1501).id, "marcus")   // 1442 vs 1560: 59 vs 59 → stronger
     }
@@ -165,7 +177,8 @@ final class StoreTests: XCTestCase {
         XCTAssertEqual(store.matches.filter { $0.mode == .ranked }.count, 30)
         XCTAssertGreaterThan(s.ratingSeries.count, 5)
         XCTAssertEqual(s.ratingSeries.last?.rating, 1438)
-        XCTAssertNotNil(s.topAugment)
+        XCTAssertEqual(s.chosenAugments.reduce(0) { $0 + $1.matches }, store.matches.reduce(0) { $0 + Set($1.playerAugments).count })
+        XCTAssertEqual(GameMode.allCases.reduce(0) { $0 + store.stats(for: $1).total }, 42)
         // Every drafted augment exists and matches its stage tier.
         for m in store.matches {
             XCTAssertEqual(m.playerAugments.count, 3)
@@ -178,6 +191,23 @@ final class StoreTests: XCTestCase {
         for (newer, older) in zip(ranked, ranked.dropFirst()) {
             XCTAssertEqual(newer.ratingBefore, older.ratingAfter)
         }
+    }
+
+    func testAnUndecodableFileIsCopiedAside() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("ac-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let url = dir.appendingPathComponent("augmented-chess.json")
+        let copy = dir.appendingPathComponent("augmented-chess.unreadable.json")
+        try Data("first".utf8).write(to: url)
+        let store = AppStore(fileURL: url)
+        XCTAssertEqual(try Data(contentsOf: copy), Data("first".utf8))
+        XCTAssertTrue(store.save())
+        XCTAssertNotEqual(try Data(contentsOf: url), Data("first".utf8))
+        // An earlier copy is the longer history.
+        try Data("second".utf8).write(to: url)
+        _ = AppStore(fileURL: url)
+        XCTAssertEqual(try Data(contentsOf: copy), Data("first".utf8))
     }
 
     func testRecordAppliesRatingAndPersists() throws {

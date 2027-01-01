@@ -76,6 +76,8 @@ public final class OnlineSession {
     /// Nil when there is nothing to be connected to.
     public private(set) var connection: OnlineConnection?
     public private(set) var friend: FriendPresence = .away
+    /// When the friend's minute is over, by this phone's clock. Nil: here, or no minute is running.
+    public private(set) var friendBackBy: Date?
     public private(set) var draw: OnlineDraw = .none
     public private(set) var rematch: OnlineRematch = .none
     /// The match on the board. A rematch brings a new one, with a new setup ID.
@@ -99,8 +101,8 @@ public final class OnlineSession {
     // MARK: The current attempt
 
     private enum Opening {
-        case create(name: String, clock: ClockConfig?)
-        case join(code: String, name: String)
+        case create(name: String, picture: String?, clock: ClockConfig?, kind: GameKind)
+        case join(code: String, name: String, picture: String?)
         case resume
     }
 
@@ -142,6 +144,8 @@ public final class OnlineSession {
         self.now = now
         self.wait = wait
         makeLink = link
+        // Its result is in History: there is nothing to come back to.
+        if seats.seat?.isRecorded == true { seats.clear() }
         savedMatch = seats.seat
     }
 
@@ -166,16 +170,18 @@ public final class OnlineSession {
 
     // MARK: - Commands
 
-    public func create(name: String, timeControl: TimeControl) {
+    /// `picture`: raw value of a `ProfilePicture`, for the friend to see.
+    public func create(name: String, picture: String? = nil, timeControl: TimeControl,
+                       kind: GameKind = .augmented) {
         guard canBegin else { return }
-        begin(.create(name: name, clock: timeControl.clock))
+        begin(.create(name: name, picture: picture, clock: timeControl.clock, kind: kind))
     }
 
-    public func join(code: String, name: String) {
+    public func join(code: String, name: String, picture: String? = nil) {
         guard canBegin else { return }
         let code = OnlineCode.normalized(code)
         guard !code.isEmpty else { return fail(.wrongCode) }
-        begin(.join(code: code, name: name))
+        begin(.join(code: code, name: name, picture: picture))
     }
 
     public func rejoin() {
@@ -212,24 +218,32 @@ public final class OnlineSession {
         link?.send(.offerRematch(game: replica.game))
     }
 
-    /// Leaves on purpose: a running match is resigned. Returns the match that was on the board,
-    /// so it can still be recorded.
+    /// Leaves a running match but keeps the seat: the referee gives a minute to come back.
+    public func stepAway() {
+        guard phase == .playing else { return }
+        markAway()
+        reset()
+    }
+
+    /// Leaves on purpose. A running match goes on without this phone for a minute; a seat with
+    /// nothing on the board is given up, which loses. Returns the match that was on the board, so it
+    /// can still be recorded; `late` gets a match given up from the card, once the referee has
+    /// answered with its result.
     @discardableResult
-    public func leave() -> MatchController? {
+    public func leave(late: @escaping @MainActor (MatchController) -> Void = { _ in }) -> MatchController? {
         let match = controller
         switch phase {
         case .playing:
-            match?.resignByLeaving()
-            giveUpSeat()
+            stepAway()
         case .waitingForFriend, .loading:
             giveUpSeat()
         case .finished:
             // Not recorded yet: keep the seat, so rejoining can still record it.
-            if match?.recordedMatch != nil { giveUpSeat() }
+            if match?.recordIsOnDisk == true { giveUpSeat() }
         case .idle, .failed:
-            abandonSavedMatch()
+            abandonSavedMatch(late)
         case .connecting:
-            if case .resume = opening { abandonSavedMatch() }
+            if case .resume = opening { abandonSavedMatch(late) }
         }
         reset()
         return match
@@ -243,6 +257,14 @@ public final class OnlineSession {
         case .connecting, .failed: reset()
         case .idle, .playing, .finished: break
         }
+    }
+
+    /// The finished match on the board is in History. A new launch does not open it again.
+    public func noteRecorded() {
+        guard phase == .finished, controller?.recordIsOnDisk == true, var seat = savedMatch, seat.roomID == roomID
+        else { return }
+        seat.isRecorded = true
+        save(seat)
     }
 
     public func enteredBackground() {
@@ -283,6 +305,7 @@ public final class OnlineSession {
         phase = .idle
         connection = nil
         friend = .away
+        friendBackBy = nil
         draw = .none
         rematch = .none
         controller = nil
@@ -301,10 +324,11 @@ public final class OnlineSession {
     private func open() {
         let first: ClientMessage
         switch opening {
-        case .create(let name, let clock):
-            first = .create(versions: .current, name: name, clock: clock)
-        case .join(let code, let name):
-            first = .join(versions: .current, code: code, name: name)
+        case .create(let name, let picture, let clock, let kind):
+            first = .create(versions: .current, name: name, clock: clock, picture: picture,
+                            augments: kind == .augmented)
+        case .join(let code, let name, let picture):
+            first = .join(versions: .current, code: code, name: name, picture: picture)
         case .resume:
             guard let seat = savedMatch else { return fail(.matchGone) }
             first = .resume(versions: .current, roomID: seat.roomID, token: seat.token)
@@ -341,7 +365,15 @@ public final class OnlineSession {
         if !backgrounded { retryLater() }
     }
 
+    /// For the countdown on the rejoin card only.
+    private func markAway() {
+        guard phase == .playing, var seat = savedMatch, seat.roomID == roomID, seat.awaySince == nil else { return }
+        seat.awaySince = now()
+        save(seat)
+    }
+
     private func noteReconnecting() {
+        markAway()
         if case .reconnecting = connection { return }
         connection = .reconnecting(since: now())
     }
@@ -389,7 +421,14 @@ public final class OnlineSession {
             let name = savedMatch?.roomID == room ? savedMatch?.friendName : nil
             roomID = room
             opening = .resume
-            save(SavedSeat(roomID: room, token: token, friendName: name))
+            var seat = SavedSeat(roomID: room, token: token, friendName: name)
+            if let old = savedMatch, old.roomID == room {
+                // The snapshot that follows needs these.
+                seat.awaySince = old.awaySince
+                seat.startedAt = old.startedAt
+                seat.startedGame = old.startedGame
+            }
+            save(seat)
             if color == nil {
                 inSync()
                 phase = .waitingForFriend(code: OnlineCode.display(code))
@@ -424,8 +463,17 @@ public final class OnlineSession {
         }
         if var seat = savedMatch, seat.roomID == roomID {
             seat.friendName = rebuilt.names[rebuilt.color.opponent.rawValue]
+            seat.awaySince = nil
+            if !rebuilt.isOver {
+                seat.isRecorded = nil
+                if seat.startedGame != rebuilt.game || seat.startedAt == nil {
+                    seat.startedAt = now()
+                    seat.startedGame = rebuilt.game
+                }
+            }
             save(seat)
         }
+        timeTheFriend()
         settlePending()
         resendPending()
         if resignGame == rebuilt.game, rebuilt.started, !rebuilt.isOver { link?.send(.resign(game: rebuilt.game)) }
@@ -447,7 +495,14 @@ public final class OnlineSession {
         if case .drawDeclined = message, old.drawOffer == old.color { draw = .declined }
         controller?.follow(next, rebuilt: false)
         settlePending()
+        if case .presence = message { timeTheFriend() }
         derive()
+    }
+
+    /// The referee says how long is left, not when: the two clocks need not agree.
+    private func timeTheFriend() {
+        friendBackBy = replica.flatMap { $0.awayMsLeft[$0.color.opponent.rawValue] }
+            .map { now().addingTimeInterval(Double($0) / 1000) }
     }
 
     private func refused(_ reason: RefusalReason) {
@@ -506,6 +561,7 @@ public final class OnlineSession {
         if replica.isOver {
             resignGame = nil
             draw = .none
+            friendBackBy = nil
             phase = .finished
             return
         }
@@ -531,7 +587,19 @@ public final class OnlineSession {
             offerDraw: { [weak self] in self?.offerDraw() })
         return MatchController(
             replica: replica, recordID: Self.recordID(roomID: roomID ?? "", game: game), settings: settings,
-            output: output, engine: engine, startTime: now())
+            output: output, engine: engine,
+            startTime: startTime(of: replica, seat: savedMatch?.roomID == roomID ? savedMatch : nil, wasOver: replica.isOver))
+    }
+
+    /// When the game on the board began, so that a rejoined match shows its whole length. One that
+    /// ended while this phone was away ended within its minute, whenever the player looks.
+    private func startTime(of replica: Replica, seat: SavedSeat?, wasOver: Bool) -> Date {
+        let now = now()
+        guard let seat, seat.startedGame == replica.game, let began = seat.startedAt, began <= now else { return now }
+        guard wasOver else { return began }
+        // Killed in the middle of the match: nobody knows when it ended.
+        guard let backBy = seat.backBy else { return now }
+        return now.addingTimeInterval(-max(0, min(now, backBy).timeIntervalSince(began)))
     }
 
     private func play(_ action: Action, in game: Int) {
@@ -597,15 +665,48 @@ public final class OnlineSession {
 
     /// Nothing on the board (a fresh launch, or a rejoin still trying): the seat goes at once,
     /// so an unreachable server cannot lock the player in, and the referee is told if it answers.
-    private func abandonSavedMatch() {
+    /// A running match is resigned, and `late` gets the match with the result the referee gave it.
+    private func abandonSavedMatch(_ late: @escaping @MainActor (MatchController) -> Void) {
         guard let seat = savedMatch else { return }
-        let farewell = makeLink()
-        farewell.connect { _ in }
-        farewell.send(.resume(versions: .current, roomID: seat.roomID, token: seat.token))
-        farewell.send(.leave)
-        farewell.close()
         seats.clear()
         savedMatch = nil
+        let farewell = makeLink()
+        var last: Replica?
+        var wasOver = true
+        var done = false
+        // Holds the link until it is closed.
+        func close() {
+            guard !done else { return }
+            done = true
+            farewell.send(.leave)
+            farewell.close()
+        }
+        farewell.connect { [engine, settings, startTime] message in
+            guard !done else { return }
+            switch message {
+            case nil, .refused?:
+                return close()
+            case .snapshot(let snapshot)?:
+                last = try? Replica(snapshot: snapshot, engine: engine)
+                wasOver = last?.isOver ?? true
+                if let last, last.started, !last.isOver { farewell.send(.resign(game: last.game)) }
+            case .seated?:
+                // The snapshot follows, unless nobody has joined yet.
+                if case .seated(_, _, _, nil)? = message { close() }
+                return
+            case let message?:
+                last?.receive(message)
+            }
+            guard let last, !last.needsResume, last.started || last.isOver else { return close() }
+            guard last.isOver else { return }
+            late(MatchController(
+                replica: last, recordID: Self.recordID(roomID: seat.roomID, game: last.game), settings: settings,
+                output: RemoteOutput(play: { _ in }, resign: {}, offerDraw: {}), engine: engine,
+                startTime: startTime(last, seat, wasOver)))
+            close()
+        }
+        farewell.send(.resume(versions: .current, roomID: seat.roomID, token: seat.token))
+        wait(Self.answerTimeoutMs) { close() }
     }
 
     private func giveUpSeat() {

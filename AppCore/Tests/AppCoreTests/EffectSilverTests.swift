@@ -81,7 +81,7 @@ final class EffectSilverTests: XCTestCase {
                 XCTAssertEqual(sum(batch), total, accuracy: 0.02 + abs(total) * 1e-4, "\(name) \(w[0])")
             }
         }
-        XCTAssertEqual(frames, 122)
+        XCTAssertEqual(frames, 120)
     }
 
     /// Silver limits: small, quick, plain daylight.
@@ -135,7 +135,8 @@ final class EffectSilverTests: XCTestCase {
     /// Flank Guard and Quick Castling carry their pieces from start to landing, for both colours and both seats.
     func testCarryingMovesStartAndLand() throws {
         for (id, squares) in [("flankGuard", [("d1", "d6")]), ("quickCastling", [("f1", "g1"), ("h1", "f1")])] as [(AugmentID, [(String, String)])] {
-            for moment in [EffectMoment.use, .echo] {
+            // Flank Guard has no short form: every jump is the full one.
+            for moment in id == "flankGuard" ? [EffectMoment.use] : [.use, .echo] {
                 let clip = try XCTUnwrap(try card(id).clips[moment]), lands = try XCTUnwrap(clip.lands)
                 // An ordinary Rook move over two squares lands after 0.21 s; castling hops King and Rook in turn, about 0.5 s.
                 XCTAssertLessThanOrEqual(lands, id == "flankGuard" ? 0.39 : 0.42)

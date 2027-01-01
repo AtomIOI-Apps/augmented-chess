@@ -8,14 +8,15 @@ final class QuickStartTests: XCTestCase {
         PlayerProfile(name: name, rating: rating)
     }
 
-    func testNewProfileDefaultsToCasualVsElena() {
+    func testNewProfileDefaultsToCasualVsTheLowestBot() {
         let p = profile()
         XCTAssertNil(p.quickStart)
         XCTAssertEqual(p.prefs, QuickStartPrefs())
         XCTAssertEqual(p.prefs.lastMode, QuickStartPrefs.defaultMode)
         let s = QuickStart.setup(for: p.prefs.lastMode, prefs: p.prefs, profile: p, augments: true, coin: { true })
         XCTAssertEqual(s.mode, .casual)
-        XCTAssertEqual(s.opponent?.id, "elena")
+        XCTAssertEqual(s.opponent, BotRoster.lowest)
+        XCTAssertEqual(s.opponent?.rating, 300)
         XCTAssertEqual(s.opponentName, s.opponent?.name)
         XCTAssertEqual(s.playerName, "Juan")
         XCTAssertEqual(s.timeControl, .blitz5)
@@ -23,8 +24,26 @@ final class QuickStartTests: XCTestCase {
         XCTAssertTrue(s.augmentsEnabled)
     }
 
+    func testAChosenBotIsKept() throws {
+        for bot in BotRoster.all {
+            let saved = try JSONDecoder().decode(CasualPrefs.self, from: Data("{\"botID\":\"\(bot.id)\"}".utf8))
+            XCTAssertEqual(saved.bot, bot)
+        }
+        XCTAssertEqual(try JSONDecoder().decode(CasualPrefs.self, from: Data("{}".utf8)).bot, BotRoster.lowest)
+    }
+
+    @MainActor
+    func testTheBotPlaysWithItsOwnSkill() {
+        for bot in [BotRoster.lowest, BotRoster.all.last!] {
+            let c = MatchController(setup: makeSetup(bot: bot, white: false), settings: settings(),
+                                    config: makeConfig(makeSetup(bot: bot, white: false)), engine: ChessEngine())
+            XCTAssertEqual(c.botSearchRequest()?.skill, bot.skill)
+            XCTAssertEqual(c.botSearchRequest()?.strength, bot.strength)
+        }
+    }
+
     func testRankedMatchesClosestBot() {
-        for rating in [800, 1200, 1438, 2000] {
+        for rating in [300, 800, 1200, 1438, 2000] {
             let p = profile(rating: rating)
             let s = QuickStart.setup(for: .ranked, prefs: p.prefs, profile: p, augments: false, coin: { false })
             XCTAssertEqual(s.mode, .ranked)
@@ -60,7 +79,7 @@ final class QuickStartTests: XCTestCase {
         var prefs = QuickStartPrefs()
         prefs.casual.botID = "no-such-bot"
         let s = QuickStart.setup(for: .casual, prefs: prefs, profile: p, augments: true)
-        XCTAssertEqual(s.opponent?.id, "elena")
+        XCTAssertEqual(s.opponent, BotRoster.lowest)
         for style in DraftStyle.allCases {
             prefs.casual.draftStyle = style
             let made = QuickStart.setup(for: .casual, prefs: prefs, profile: p, augments: true)
@@ -120,26 +139,26 @@ final class QuickStartTests: XCTestCase {
         var prefs = QuickStartPrefs()
         XCTAssertEqual(QuickStart.summary(for: .ranked, prefs: prefs, profile: p), "5+3 Blitz · Matched near 1200")
         XCTAssertEqual(QuickStart.summary(for: .casual, prefs: prefs, profile: p), "5+3 Blitz · Silver Rush · Random side")
-        XCTAssertEqual(QuickStart.summary(for: .duel, prefs: prefs, profile: p), "Juan vs Player 2 · 5+3 Blitz")
+        XCTAssertEqual(QuickStart.summary(for: .duel, prefs: prefs, profile: p), "5+3 Blitz")
         prefs.duel.timeControl = .untimed
         prefs.duel.whiteName = "Ana"
-        XCTAssertEqual(QuickStart.summary(for: .duel, prefs: prefs, profile: p), "Ana vs Player 2 · Untimed")
+        XCTAssertEqual(QuickStart.summary(for: .duel, prefs: prefs, profile: p), "Untimed")
     }
 
     func testRememberingUpdatesModeAndCasualFields() {
         let p = profile()
         var prefs = QuickStartPrefs()
         var casual = QuickStart.setup(for: .casual, prefs: prefs, profile: p, augments: true)
-        casual.opponent = BotRoster.all[0]
+        casual.opponent = testBot
         casual.timeControl = .bullet1
         prefs = QuickStart.remembering(casual, in: prefs)
         XCTAssertEqual(prefs.lastMode, .casual)
-        XCTAssertEqual(prefs.casual.botID, BotRoster.all[0].id)
+        XCTAssertEqual(prefs.casual.botID, testBot.id)
         XCTAssertEqual(prefs.casual.timeControl, .bullet1)
         let ranked = QuickStart.setup(for: .ranked, prefs: prefs, profile: p, augments: true)
         prefs = QuickStart.remembering(ranked, in: prefs)
         XCTAssertEqual(prefs.lastMode, .ranked)
-        XCTAssertEqual(prefs.casual.botID, BotRoster.all[0].id, "ranked leaves casual prefs alone")
+        XCTAssertEqual(prefs.casual.botID, testBot.id, "ranked leaves casual prefs alone")
     }
 
     func testOldProfileJSONWithoutQuickStartDecodes() throws {

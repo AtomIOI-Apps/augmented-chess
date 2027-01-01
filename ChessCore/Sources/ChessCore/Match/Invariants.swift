@@ -21,6 +21,7 @@ extension ChessEngine {
         }
 
         let kingCaptured = s.outcome?.reason == .kingCaptured
+        if kingCaptured, s.rules.isStandard { v.append("king captured with standard endings") }
         for c in PlayerColor.allCases {
             let n = kings[c.rawValue]
             if kingCaptured, s.outcome?.winner == c.opponent {
@@ -89,6 +90,10 @@ extension ChessEngine {
             }
             if d.players.allSatisfy(\.locked) { v.append("draft fully locked but not resolved") }
         case .play:
+            // Before the first turn and right after a draft nobody is responsible for the position.
+            if s.rules.isStandard, s.turnsTaken > 0, s.draftHistory.last?.afterTurns != s.turnsTaken,
+                isInCheck(s, s.sideToMove.opponent)
+            { v.append("\(s.sideToMove.opponent) moved and left its king attacked") }
             if !hasLegalAction(s, for: s.sideToMove) { v.append("play phase but \(s.sideToMove) has no legal action") }
         case .over:
             break

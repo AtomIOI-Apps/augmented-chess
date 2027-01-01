@@ -102,6 +102,17 @@ public struct DraftView: Hashable, Sendable, Codable {
     public var timeRemainingMs: Int
 }
 
+/// A King in check and the squares of the pieces that give it.
+public struct CheckView: Hashable, Sendable, Codable {
+    public var king: Square
+    public var color: PlayerColor
+    /// Sorted; can be empty where a card gives check from no square.
+    public var attackers: [Square]
+    public init(king: Square, color: PlayerColor, attackers: [Square]) {
+        (self.king, self.color, self.attackers) = (king, color, attackers)
+    }
+}
+
 public struct MatchProjection: Hashable, Sendable, Codable {
     public var viewer: PlayerColor
     public var phase: MatchPhaseKind
@@ -114,6 +125,8 @@ public struct MatchProjection: Hashable, Sendable, Codable {
     public var fullTurnsCompleted: Int
     /// `MatchState.lastEffects`; the same for both viewers.
     public var effects: [GameEffect]
+    /// One for every King in check.
+    public var checks: [CheckView] = []
 }
 
 public enum MatchPhaseKind: String, Hashable, Sendable, Codable {
@@ -194,10 +207,14 @@ extension ChessEngine {
             case .play: .play
             case .over: .over
             }
+        let checks = PlayerColor.allCases.compactMap { c -> CheckView? in
+            guard kingDanger[c.rawValue], let king = s.position.kingSquare(of: c) else { return nil }
+            return CheckView(king: king, color: c, attackers: attackers(of: king, by: c.opponent, in: s))
+        }
         return MatchProjection(
             viewer: viewer, phase: kind, outcome: s.outcome, sideToMove: s.sideToMove, squares: squares,
             players: players, draft: draftView, kingCaptureBlocked: s.kingCaptureBanTurns > 0,
-            fullTurnsCompleted: s.fullTurnsCompleted, effects: s.lastEffects)
+            fullTurnsCompleted: s.fullTurnsCompleted, effects: s.lastEffects, checks: checks)
     }
 
     /// Legal single-step destinations for the piece on `from` (tap-to-select), classified

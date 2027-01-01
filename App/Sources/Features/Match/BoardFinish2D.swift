@@ -75,7 +75,7 @@ struct BoardCamera2D: ViewModifier {
 
     @MainActor
     private func nudge() async {
-        guard snapshot.batch.givesCheck, snapshot.finish == nil, !reduceMotion else { return }
+        guard !snapshot.setsPosition, snapshot.batch.givesCheck, snapshot.finish == nil, !reduceMotion else { return }
         let threatened = snapshot.projection.squares.first { $0.overlays.contains(.kingCapturable) }
         guard let square = threatened?.square else { return }
         try? await Task.sleep(for: .milliseconds(200))

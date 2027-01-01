@@ -5,11 +5,19 @@ import AppCore
 @main
 struct AugmentedChessApp: App {
     @State private var store: AppStore
+    @State private var savedMatches: SavedMatchStore
     @State private var showingUITestMatch: Bool
     @State private var sound = SoundBoard()
     @State private var haptics = HapticBoard()
     /// Nil when online play is not offered.
     @State private var online: OnlineService?
+    /// Nil when accounts are not offered.
+    @State private var account: AccountSession?
+    /// The first launch of a new player, until an account or playing without one is chosen.
+    @State private var showsSignUp: Bool
+    @State private var playsAtOnce = false
+    /// UI tests only: `-uiTestRebuild everything`.
+    @State private var screensGone = false
     @Environment(\.scenePhase) private var scenePhase
 
     init() {
@@ -17,16 +25,25 @@ struct AugmentedChessApp: App {
         let args = ProcessInfo.processInfo.arguments
         // The scripted win records a ranked result: never into the real player's save.
         let demo = args.contains("-demo") || args.contains("-uiTestMate")
-        let store = demo ? AppStore.demo() : AppStore.live()
-        if demo, args.contains("-uiTestMatch") { Self.applyUITestOptions(args, to: store) }
+        let store = demo ? AppStore.demo()
+            : args.contains("-uiTestSignUp") ? AppStore(fileURL: nil) : AppStore.live()
+        if demo, args.contains("-uiTestReview") { store.addUITestReviewGame() }
+        if demo, args.contains("-uiTestMatch") || args.contains("-uiTestSavedMatch") { Self.applyUITestOptions(args, to: store) }
         _store = State(initialValue: store)
-        _online = State(initialValue: OnlineService.make(
+        let savedMatches = SavedMatchStore.forLaunch(arguments: args, history: store)
+        _savedMatches = State(initialValue: savedMatches)
+        let online = OnlineService.make(
             enabled: AppFeatures.onlineDuel, arguments: args,
             address: Bundle.main.object(forInfoDictionaryKey: "RefereeURL") as? String,
-            settings: store.profile.settings))
+            settings: store.profile.settings)
+        _online = State(initialValue: online)
+        let account = AccountSession.make(
+            enabled: AppFeatures.accounts, arguments: args,
+            address: Bundle.main.object(forInfoDictionaryKey: "RefereeURL") as? String, store: store)
+        _account = State(initialValue: account)
+        _showsSignUp = State(initialValue: account?.isSignedIn == false && store.awaitsFirstPlayer
+            && savedMatches.status == .none && online?.session.savedMatch == nil)
         _showingUITestMatch = State(initialValue: args.contains("-uiTestMatch"))
-        // Inactive tab items in muted taupe; the selected one takes the sage tint.
-        UITabBar.appearance().unselectedItemTintColor = UIColor(red: 0.53, green: 0.51, blue: 0.47, alpha: 1)
     }
 
     /// Looks and settings a UI test can start with, on sample data only.
@@ -45,6 +62,8 @@ struct AugmentedChessApp: App {
         if args.contains("-uiTestMate") { return .uiTestMate }
         if let i = args.firstIndex(of: "-uiTestCards"), args.indices.contains(i + 1),
            let setup = MatchSetup.uiTestCards(args[i + 1]) { return setup }
+        if args.contains("-uiTestDuel") { return .uiTestDuel }
+        if args.contains("-uiTestLongNames") { return .uiTestLongNames }
         if args.contains("-uiTestSilver") { return .uiTestSilver }
         if let i = args.firstIndex(of: "-uiTestDraftStyle"), args.indices.contains(i + 1),
            let style = DraftStyle(rawValue: args[i + 1]) {
@@ -57,10 +76,23 @@ struct AugmentedChessApp: App {
         return args.contains("-uiTestDraft") ? .uiTestDraft : .uiTest
     }
 
+    private func finishSignUp(plays: Bool) {
+        store.update { $0.onboarded = true }
+        playsAtOnce = plays
+        withAnimation(.easeOut(duration: 0.35)) { showsSignUp = false }
+    }
+
     var body: some Scene {
         WindowGroup {
             ZStack {
-                RootView()
+                if showsSignUp {
+                    SignUpView(onDone: finishSignUp)
+                        .zIndex(1)
+                } else if !screensGone {
+                    RootView(playsAtOnce: $playsAtOnce)
+                        // At once, under the sign-up screen that fades away.
+                        .transition(.identity)
+                }
                 if AppFeatures.showsEffectGallery { EffectGalleryView() }
                 if showingUITestMatch {
                     MatchView(setup: Self.uiTestSetup,
@@ -69,12 +101,17 @@ struct AugmentedChessApp: App {
                 }
             }
                 .environment(store)
+                .environment(savedMatches)
                 .environment(online?.session)
+                .environment(account)
+                .task { account?.syncInBackground() }
                 .onChange(of: store.profile.settings) { _, settings in online?.session.settings = settings }
                 // Background only: `.inactive` (a share sheet, the app switcher) keeps the connection.
                 .onChange(of: scenePhase) { _, phase in
+                    if phase == .background || phase == .active { account?.syncInBackground() }
                     if phase == .background { online?.session.enteredBackground() }
                     if phase == .active { online?.session.enteredForeground() }
+                    if UITestRebuild.everything, phase != .inactive { screensGone = phase == .background }
                 }
                 .environment(\.hapticsOn, store.profile.settings.haptics)
                 .environment(\.sound, sound)

@@ -108,7 +108,7 @@ public struct NecromancersToll: AugmentBehavior {
     /// Captures not yet paid for.
     public static let soulsKey = "souls"
     /// The turn a piece last returned on, plus one.
-    private static let paidKey = "paidTurn"
+    static let paidKey = "paidTurn"
     /// What can return, most valuable first.
     public static let returnable: [PieceKind] = [.rook, .bishop, .knight]
     public var definition = AugmentDefinition(
@@ -213,7 +213,8 @@ public struct VanguardSwap: AugmentBehavior {
                     second.color == owner, second.kind != first.kind,
                     mayStand(first, on: other), mayStand(second, on: square)
                 else { continue }
-                if state.rules.enforceCheckLegality {
+                // With standard endings the engine judges the whole turn of every ability.
+                if state.rules.enforceCheckLegality, !state.rules.isStandard {
                     var after = state
                     after.swapPieces(square, other, owner: owner, source: Self.id)
                     if engine.isInCheck(after, owner) { continue }

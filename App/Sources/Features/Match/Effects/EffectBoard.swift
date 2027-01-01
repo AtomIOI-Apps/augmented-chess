@@ -37,6 +37,8 @@ struct EffectBoardAccess {
     /// Lifts or lowers a tile and its shadow.
     let raise: @MainActor (Square, Float) -> Void
     let camera: @MainActor () -> Transform
+    /// The painted parts of the garden around the board; lit ones are shaded with the board.
+    let shadeGarden: @MainActor (Float) -> Void
     let material: @MainActor (PlayerColor) -> PhysicallyBasedMaterial
     let paint: @MainActor (Entity, PhysicallyBasedMaterial) -> Void
     /// The kind that stands on the board, which can be a promotion behind the projection.
@@ -46,6 +48,8 @@ struct EffectBoardAccess {
     let slides: @MainActor () -> Bool
     /// A move or the deal is running.
     let isAnimating: @MainActor () -> Bool
+    /// The King who tipped over at the end of the match.
+    let fallen: @MainActor () -> Transform?
     /// A loose piece as it would stand on this square, for drawing only.
     let copy: @MainActor (PieceKind, PlayerColor, Square) -> Entity
 }
@@ -59,6 +63,7 @@ final class EffectBoard: EffectHost {
     private lazy var figures = EffectFigures(make: access.copy, paint: { [unowned self] entity, look in
         self.paint(entity, self.material(look))
     })
+    private let numbers = EffectNumbers()
     private let intensities: [Float]
     /// How the key light stands when no effect turns the sun.
     private let noon: Transform?
@@ -137,6 +142,12 @@ final class EffectBoard: EffectHost {
         director.level = .now(setting: access.snapshot()?.effectSetting ?? .full, reduceMotion: reduceMotion)
     }
 
+    /// The deep under a missing square and everything that faces the player are drawn for one place of the camera.
+    /// With the clock running the next frame does it anyway.
+    func cameraMoved() {
+        if frames == nil { director.drawFrame() }
+    }
+
     private var isBlack: Bool { access.snapshot()?.viewer == .black }
 
     // MARK: EffectHost
@@ -155,11 +166,20 @@ final class EffectBoard: EffectHost {
             pieces.append(shown)
         }
         stage.pieces = pieces.sorted { ($0.z0, $0.x0) < ($1.z0, $1.x0) }
+        if snapshot.hidesOwnFlower { stage.facts.hiddenFlowers = [snapshot.viewer] }
         stage.stones = stones(of: snapshot.boardTheme)
         return stage
     }
 
     func effectPiecesMove() -> Bool { access.slides() }
+
+    func effectFall() -> EffectPlace? {
+        guard let king = access.fallen() else { return nil }
+        let sign: Float = isBlack ? -1 : 1
+        let turn = simd_float3x3(isBlack ? Self.halfTurn.inverse * king.rotation * Self.halfTurn : king.rotation)
+        let at = king.translation
+        return EffectPlace(EffectBasis(x: turn.columns.0, y: turn.columns.1, z: turn.columns.2), at: [at.x * sign, at.y, at.z * sign])
+    }
 
     /// What a broken square or a turntable is made of.
     private func stones(of theme: BoardTheme) -> (light: SIMD3<Float>, dark: SIMD3<Float>) {
@@ -176,7 +196,13 @@ final class EffectBoard: EffectHost {
 
     func effectCamera() -> (eye: SIMD3<Float>, pitch: Float) {
         let camera = access.camera()
-        return (camera.translation, camera.rotation.angle)
+        let ahead = camera.rotation.act([0, 0, -1])
+        return (camera.translation, asin(max(-1, min(1, -ahead.y))))
+    }
+
+    func effectTurn() -> Float {
+        let across = access.camera().rotation.act([1, 0, 0])
+        return atan2(-across.z, across.x)
     }
 
     func effectMarkers() -> [SIMD2<Float>] {
@@ -292,6 +318,7 @@ final class EffectBoard: EffectHost {
         }
         layer.draw(canvas)
         deepen(canvas.holes)
+        numbers.draw(canvas.numbers, in: layer)
         effectWork(.figure) { figures.draw(canvas, black: isBlack, layer: layer) }
     }
 
@@ -302,6 +329,7 @@ final class EffectBoard: EffectHost {
         // The effect layer shades its own meshes as it draws them.
         shade.apply(dusk, below: access.boardRoot.parent ?? access.boardRoot, except: layer.root)
         layer.shade = EffectDuskShade.factor(dusk)
+        access.shadeGarden(dusk)
     }
 
     /// Lamps, camera, veil and materials as with no effect, at once: no frame may follow.
@@ -339,7 +367,7 @@ final class EffectBoard: EffectHost {
         }
         let camera = access.camera()
         let jolt = mood.shake * 0.003
-        access.cameraAnchor.position = camera.rotation.act([0, 0, -1]) * (mood.push * 3.77)
+        access.cameraAnchor.position = camera.rotation.act([0, 0, -1]) * (mood.push * simd_length(camera.translation))
             + [jolt * Fx.sine(mood.shake * 91), jolt, 0]
         access.veil?.dusk = Double(mood.dusk)
         access.veil?.warm = Double(mood.warm)

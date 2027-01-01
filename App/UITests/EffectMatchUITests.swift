@@ -71,52 +71,51 @@ final class EffectMatchUITests: XCTestCase {
 
     // MARK: Steps
 
-    private func tapPlay() {
-        let play = app.buttons["playButton"]
-        XCTAssertTrue(play.waitForExistence(timeout: 15), "Play hub")
-        app.buttons["seg-Casual"].tap()
-        Thread.sleep(forTimeInterval: 3)   // the piece models load at launch
-        play.tap()
+    /// A match that was left waits; the next tap on Play asks about it.
+    private var matchWaits = false
+
+    private func startNewIfAsked() {
+        guard matchWaits else { return }
+        matchWaits = false
+        let start = app.alerts.buttons["Start new"].firstMatch
+        XCTAssertTrue(start.waitForExistence(timeout: 5), "asks before the match that waits is replaced")
+        start.tap()
     }
 
-    /// The setup sheet, as a player uses it.
+    private func tapPlay() {
+        let play = openLocal(app)
+        Thread.sleep(forTimeInterval: 3)   // the piece models load at launch
+        play.tap()
+        startNewIfAsked()
+    }
+
+    /// With options from the start card.
     private func tapPlay(style: String, side: String) {
-        XCTAssertTrue(app.buttons["playButton"].waitForExistence(timeout: 15), "Play hub")
-        app.buttons["seg-Casual"].tap()
+        openLocal(app)
         Thread.sleep(forTimeInterval: 3)
-        app.buttons["modeCard"].firstMatch.tap()
-        XCTAssertTrue(app.buttons["sheetPlay"].waitForExistence(timeout: 5), "setup sheet")
-        let draft = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", style)).firstMatch
-        for _ in 0..<3 where !draft.isHittable { app.swipeUp() }
-        draft.tap()
-        let seat = app.buttons["seg-\(side)"].firstMatch
-        for _ in 0..<3 where !seat.isHittable { app.swipeUp() }
-        seat.tap()
-        app.buttons["sheetPlay"].firstMatch.tap()
+        turnOption("draft", to: style, app)
+        turnOption("side", to: "\(side) side", app)
+        app.buttons["playButton"].firstMatch.tap()
+        startNewIfAsked()
     }
 
     private func leaveMatch() {
-        app.buttons["matchClose"].firstMatch.tap()
-        let leave = app.buttons["Leave Match"].firstMatch
-        XCTAssertTrue(leave.waitForExistence(timeout: 5), "leave dialog")
-        leave.tap()
+        matchMenu(app, "matchClose")
+        XCTAssertTrue(app.buttons["continueMatch"].firstMatch.waitForExistence(timeout: 5), "the match waits on Play")
+        matchWaits = true
     }
 
     /// Offers are random in a normal match: rerolls, then new matches, until the card is there.
     /// Returns which board that is.
     private func openMatch(offering card: String, style: String) -> Int {
-        let offered = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'draftCard-' AND label CONTAINS %@", card)).firstMatch
         for board in 1...6 {
             tapPlay(style: style, side: "White")
             waitForDraft()
-            for slot in 0..<3 where !offered.exists {
-                let reroll = app.buttons["draftReroll-\(slot)"].firstMatch
-                guard reroll.exists, reroll.isEnabled else { continue }
-                reroll.tap()
-                Thread.sleep(forTimeInterval: 1.2)
+            for slot in 0..<3 where draftSlot(named: card, app) == nil && app.buttons["draftCard-\(slot)"].firstMatch.exists {
+                reroll(slot, app)
             }
-            if offered.exists { return board }
-            app.buttons["draftCard-0"].firstMatch.tap()
+            if draftSlot(named: card, app) != nil { return board }
+            pickCard(0, app)
             wait(15, "the draft closes") { !element("draftOverlay").exists }
             leaveMatch()
         }
@@ -126,7 +125,8 @@ final class EffectMatchUITests: XCTestCase {
 
     private func waitForDraft(line: UInt = #line) {
         let card = app.buttons["draftCard-0"].firstMatch
-        wait(30, "a draft opens", line: line) { card.exists && card.isHittable && !element("matchIntro").exists }
+        // XCTest can call a card in plain sight not hittable; the real touches of `pickCard` show that it is.
+        wait(30, "a draft opens", line: line) { card.exists && !element("matchIntro").exists }
         Thread.sleep(forTimeInterval: 0.8)
     }
 
@@ -135,15 +135,11 @@ final class EffectMatchUITests: XCTestCase {
     @discardableResult
     private func pick(_ card: String? = nil, film: String, length: Double = 0.65, line: UInt = #line) -> String {
         waitForDraft(line: line)
-        let cards = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'draftCard-'"))
-        let button = card.map { cards.matching(NSPredicate(format: "label CONTAINS %@", $0)).firstMatch } ?? cards.firstMatch
-        XCTAssertTrue(button.exists, "\(card ?? "a card") is offered", line: line)
-        let title = button.label.lowercased().filter(\.isLetter)
+        let slot = card.map { draftSlot(named: $0, app) } ?? 0
+        XCTAssertNotNil(slot, "\(card ?? "a card") is offered", line: line)
+        let title = app.buttons["draftCard-\(slot ?? 0)"].firstMatch.label.prefix { $0 != "," }.lowercased().filter(\.isLetter)
         shot("\(film)-pick-tap")
-        // Below the card's info button, where a finger goes: on Gold and Prismatic cards a tap on the element misses.
-        let info = app.buttons[button.identifier.replacingOccurrences(of: "Card", with: "Info")].firstMatch
-        print("card \(button.identifier): frame \(button.frame), info button \(info.frame), window \(app.frame)")
-        info.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).withOffset(CGVector(dx: -40, dy: 90)).tap()
+        pickCard(slot ?? 0, app, line: line)
         Thread.sleep(forTimeInterval: 6)
         shot("\(film)-look")
         var shown = ""
@@ -175,11 +171,11 @@ final class EffectMatchUITests: XCTestCase {
     }
 
     private func throughTheFlatBoard(film: String, board: Int, shows look: String, line: UInt = #line) {
-        app.buttons["cameraToggle"].firstMatch.tap()
+        matchMenu(app, "boardView2D")
         XCTAssertTrue(element("board2D").waitForExistence(timeout: 5), "2D board", line: line)
         Thread.sleep(forTimeInterval: 1)
         shot("\(film)-2D")
-        app.buttons["cameraToggle"].firstMatch.tap()
+        matchMenu(app, "boardView3D")
         Thread.sleep(forTimeInterval: 2)
         shot("\(film)-back-in-3D")
         assertRunning(board: board, "after 2D to 3D", line: line)
@@ -213,7 +209,7 @@ final class EffectMatchUITests: XCTestCase {
         launch(["-flowTiming"])
         tapPlay()
         waitForDraft()
-        app.buttons["draftCard-0"].firstMatch.tap()
+        pickCard(0, app)
         wait(15, "the draft closes") { !element("draftOverlay").exists }
         app.buttons["uiTestResign"].firstMatch.tap()
         let again = app.buttons["playAgain"].firstMatch
@@ -228,7 +224,7 @@ final class EffectMatchUITests: XCTestCase {
         launch([])
         tapPlay()
         waitForDraft()
-        app.buttons["draftCard-0"].firstMatch.tap()
+        pickCard(0, app)
         wait(15, "the draft closes") { !element("draftOverlay").exists }
         leaveMatch()
         tapPlay()
@@ -259,8 +255,7 @@ final class EffectMatchUITests: XCTestCase {
     /// Offers: Reinforcements (rerolled: Twin Step), Forward March, Flank Guard.
     func testTwinStepPickLookAndUse() {
         openFixedMatch("Silver")
-        app.buttons["draftReroll-0"].firstMatch.tap()
-        Thread.sleep(forTimeInterval: 1.2)
+        XCTAssertTrue(reroll(0, app), "the first card has its reroll")
         XCTAssertEqual(pick("Twin Step", film: "65-twin"), "own.twinStep")
         app.buttons["twinStepPill"].firstMatch.tap()
         Thread.sleep(forTimeInterval: 0.6)

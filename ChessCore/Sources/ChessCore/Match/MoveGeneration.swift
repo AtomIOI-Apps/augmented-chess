@@ -108,10 +108,14 @@ extension ChessEngine {
         }
     }
 
-    func castlingMoves(king sq: Square, color: PlayerColor, state s: MatchState, into moves: inout [Move]) {
+    /// - testingSafety: false leaves out the test of the King's squares under standard endings.
+    func castlingMoves(
+        king sq: Square, color: PlayerColor, state s: MatchState, testingSafety: Bool = true, into moves: inout [Move]
+    ) {
         let home = color.homeRank
         guard sq == Square(file: 4, rank: home) else { return }
-        let classic = usesClassicCastling(s.rules)
+        let standard = s.rules.isStandard
+        let classic = !standard && usesClassicCastling(s.rules)
         let enemy = color.opponent
         if classic, isSquareAttacked(sq, by: enemy, in: s) { return }
         let options: [(CastlingRights, Int, [Int], Int, Int, MoveFlag)] = [
@@ -134,6 +138,11 @@ extension ChessEngine {
                 let dest = Square(file: destFile, rank: home)!
                 if isSquareAttacked(pass, by: enemy, in: s) || isSquareAttacked(dest, by: enemy, in: s) { continue }
             }
+            if standard, testingSafety {
+                // Start, passed and landing square. The start is tested here, where castling is possible.
+                let safe = [sq.file, passFile, destFile].allSatisfy { kingIsSafe(color, movedTo: Square(file: $0, rank: home)!, in: s) }
+                guard safe else { continue }
+            }
             moves.append(Move(from: sq, to: Square(file: destFile, rank: home)!, flag: flag, motion: .step))
         }
     }
@@ -141,6 +150,15 @@ extension ChessEngine {
     // MARK: Stages 1–3 — pseudo-legal moves (no check legality, no anti-frustration ban)
 
     public func pseudoMoves(_ s: MatchState, for color: PlayerColor, includeCastling: Bool = true) -> [Move] {
+        pseudoMoves(s, for: color, includeCastling: includeCastling, onto: nil)
+    }
+
+    /// - onto: only the moves that land there, for attack detection. Leaving the others out before
+    ///   the filters saves most of the work. Use it without castling only: Quick Castling's filter
+    ///   looks at the castling moves in the list, every other filter judges a move on its own.
+    private func pseudoMoves(
+        _ s: MatchState, for color: PlayerColor, includeCastling: Bool, onto target: Square?
+    ) -> [Move] {
         let owned = moveModifiers(color, s)
         var all: [Move] = []
         all.reserveCapacity(48)
@@ -157,6 +175,7 @@ extension ChessEngine {
                 all += piecesMoves
             }
         }
+        if let target { all.removeAll { $0.to != target } }
         return stage3Filter(all, mover: color, state: s, hadModifiers: !owned.isEmpty)
     }
 
@@ -220,6 +239,15 @@ extension ChessEngine {
     /// Single-step legal moves for `color` (who must be to move for en passant).
     /// - kingCaptureAllowed: nil = derive from the post-draft ban.
     public func legalMoves(_ s: MatchState, for color: PlayerColor, kingCaptureAllowed: Bool? = nil, limit: Int = .max) -> [Move] {
+        if s.rules.isStandard {
+            // No move lands on a King, whatever `kingCaptureAllowed` says, and the whole turn counts.
+            var out: [Move] = []
+            for m in candidateMoves(s, for: color) where isLegalTurn(.move(m), by: color, in: s) {
+                out.append(m)
+                if out.count >= limit { break }
+            }
+            return out
+        }
         var moves = pseudoMoves(s, for: color)
         let allowKC = kingCaptureAllowed ?? (s.kingCaptureBanTurns == 0)
         if !allowKC { moves.removeAll { capturesKing($0, in: s) } }
@@ -248,6 +276,8 @@ extension ChessEngine {
 
     /// Squares of every `attacker` piece that could capture on `target` (double check = 2).
     public func attackers(of target: Square, by attacker: PlayerColor, in s: MatchState) -> [Square] {
+        var s = s
+        if let p = s.position[target], p.kind == .king, p.color != attacker { fadeGhosts(for: p.color, in: &s) }
         var out = classicAttackers(of: target, by: attacker, in: s, stopAtFirst: false)
         if hasGeometryAugments(attacker, s) {
             for sq in augmentedAttackers(of: target, by: attacker, in: s) where !out.contains(sq) { out.append(sq) }
@@ -257,6 +287,8 @@ extension ChessEngine {
 
     public func isInCheck(_ s: MatchState, _ color: PlayerColor) -> Bool {
         guard let k = s.position.kingSquare(of: color) else { return false }
+        var s = s
+        fadeGhosts(for: color, in: &s)
         return isSquareAttacked(k, by: color.opponent, in: s)
     }
 
@@ -320,7 +352,7 @@ extension ChessEngine {
             return []
         }
         var out: [Square] = []
-        for m in pseudoMoves(probe, for: attacker, includeCastling: false) where m.to == target && m.flag != .enPassant {
+        for m in pseudoMoves(probe, for: attacker, includeCastling: false, onto: target) where m.flag != .enPassant {
             if !out.contains(m.from) { out.append(m.from) }
         }
         return out

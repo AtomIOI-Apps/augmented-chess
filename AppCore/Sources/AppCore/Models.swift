@@ -20,6 +20,15 @@ public enum GameMode: String, Codable, Sendable, CaseIterable, Identifiable {
     public static var playable: [GameMode] { allCases.filter { $0 != .ranked || rankedEnabled } }
 }
 
+/// What is played, whoever the opponent is.
+public enum GameKind: String, Codable, Sendable, CaseIterable {
+    case augmented
+    /// Real chess: the same board, clocks and endings, without a single augment.
+    case classic
+
+    public var title: String { self == .augmented ? "Augmented" : "Classic Chess" }
+}
+
 public enum MatchResult: String, Codable, Sendable {
     case win, loss, draw
     public var title: String {
@@ -38,8 +47,24 @@ public enum MatchResult: String, Codable, Sendable {
     }
 }
 
-public enum EndReason: String, Codable, Sendable {
+public enum EndReason: String, Codable, Sendable, CaseIterable {
+    /// `kingCaptured` is for matches under rules 1 and 2, in old records and unfinished matches.
     case kingCaptured, sixfoldCheck, timeout, resignation, drawAgreed, stalemate, moveLimit
+    case checkmate, repetition, fiftyMoves, insufficientMaterial, timeoutDraw
+    /// Online: a player was away for a minute.
+    case abandoned
+
+    /// The value saved for apps that know only the first seven: an unknown one makes them drop the
+    /// whole history.
+    var savedForOlderApps: EndReason {
+        switch self {
+        case .checkmate: .kingCaptured
+        case .repetition, .fiftyMoves, .insufficientMaterial, .timeoutDraw: .drawAgreed
+        case .abandoned: .resignation
+        case .kingCaptured, .sixfoldCheck, .timeout, .resignation, .drawAgreed, .stalemate, .moveLimit: self
+        }
+    }
+
     public var chip: String {
         switch self {
         case .kingCaptured: "KING CAPTURED"
@@ -49,6 +74,12 @@ public enum EndReason: String, Codable, Sendable {
         case .drawAgreed: "DRAW AGREED"
         case .stalemate: "STALEMATE"
         case .moveLimit: "MOVE LIMIT"
+        case .checkmate: "CHECKMATE"
+        case .repetition: "DRAW BY REPETITION"
+        case .fiftyMoves: "50-MOVE RULE"
+        case .insufficientMaterial: "NOT ENOUGH PIECES"
+        case .timeoutDraw: "OUT OF TIME, DRAW"
+        case .abandoned: "ABANDONED"
         }
     }
 }
@@ -139,8 +170,12 @@ public struct MatchScenario: Hashable, Sendable {
     var brokenShields: [Square] = []
     /// White pieces Black has already taken.
     var lostByWhite: [PieceKind] = []
+    /// Black pieces White has already taken.
+    var lostByBlack: [PieceKind] = []
     /// The only cards the draft offers; nil for all.
     var pool: [AugmentID]?
+    /// The card the opponent takes when it is offered; nil to let it choose. Keeps the filmed card for one side.
+    var opponentPick: AugmentID?
 
     init(startFEN: String, replies: [String]) {
         self.startFEN = startFEN
@@ -168,7 +203,15 @@ public struct MatchScenario: Hashable, Sendable {
         for (index, kind) in lostByWhite.enumerated() {
             state[player: .black].captured.append(Piece(kind, .white, id: 1000 + index))
         }
+        for (index, kind) in lostByBlack.enumerated() {
+            state[player: .white].captured.append(Piece(kind, .black, id: 1100 + index))
+        }
         mark(brokenShields) { $0.tags[GlassCannon.glassTag] = 1; $0.tags[GlassCannon.regrowTag] = 4 }
+    }
+
+    func pick(in state: MatchState, for color: PlayerColor) -> Action? {
+        guard let opponentPick, let draft = state.draft, !draft[color].locked else { return nil }
+        return draft[color].offers.firstIndex { $0.current == opponentPick }.map { .draftPick(slot: $0) }
     }
 
     func reply(in actions: [Action]) -> Action? {
@@ -203,13 +246,15 @@ public struct MatchSetup: Identifiable, Hashable, Sendable {
     public var draftStyle: DraftStyle
     public var playedWhite: Bool
     public var seed: UInt64?
-    /// False plays plain chess: no drafts, so no augments (the lobby's choice until Set 1 is playable).
+    /// False plays classic chess: no drafts, so no augments.
     public var augmentsEnabled: Bool
     /// Nil for every real match; rematches and next matches never carry it over.
     public private(set) var scenario: MatchScenario?
     /// An online match against a friend. Rematches and next matches never carry it over: the
     /// referee starts those.
     public var isRemote = false
+    /// The friend's picture in an online match, if the referee passed one on.
+    public var opponentPicture: ProfilePicture?
 
     public init(id: UUID = UUID(), mode: GameMode, opponent: BotProfile?, opponentName: String,
                 playerName: String, timeControl: TimeControl, draftStyle: DraftStyle,
@@ -231,6 +276,8 @@ public struct MatchSetup: Identifiable, Hashable, Sendable {
         return mode == .duel || opponent == nil ? .samePhone : .bot
     }
 
+    public var kind: GameKind { augmentsEnabled ? .augmented : .classic }
+
     /// The draft schedule this match actually uses.
     public var effectiveDraftConfig: DraftConfig {
         augmentsEnabled && scenario?.cards.isEmpty != false ? draftStyle.draftConfig : .none
@@ -249,10 +296,29 @@ public struct MatchSetup: Identifiable, Hashable, Sendable {
 
     /// Fixed casual match for UI tests: same seed every run, untimed, plain chess, human plays White.
     public static var uiTest: MatchSetup {
-        let bot = BotRoster.bot(id: "elena") ?? BotRoster.all[0]
+        // A fixture, not the default opponent: the UI tests rely on this bot's replies and portrait.
+        let bot = BotRoster.bot(id: "elena") ?? BotRoster.lowest
         return MatchSetup(mode: .casual, opponent: bot, opponentName: bot.name, playerName: "Player",
                           timeControl: .untimed, draftStyle: .classic, playedWhite: true, seed: 20261220,
                           augmentsEnabled: false)
+    }
+
+    /// The fixed UI-test match for two players on one phone (`-uiTestDuel`): a test plays both sides.
+    public static var uiTestDuel: MatchSetup {
+        var setup = uiTest
+        setup.mode = .duel
+        setup.opponent = nil
+        setup.opponentName = "Guest"
+        return setup
+    }
+
+    /// Two long names and more than an hour on the clocks (`-uiTestLongNames`): the fullest top bar.
+    public static var uiTestLongNames: MatchSetup {
+        var setup = uiTestDuel
+        setup.playerName = "Maximiliana"
+        setup.opponentName = "Bartholomew"
+        setup.timeControl = TimeControl(minutes: 90, increment: 0)
+        return setup
     }
 
     /// Same fixed UI-test match with augment drafts on (`-uiTestDraft`), used by `DraftOverlayUITests`.
@@ -284,13 +350,13 @@ public struct MatchSetup: Identifiable, Hashable, Sendable {
     }
 
     /// Ranked UI-test match two moves from a win (`-uiTestMate`), used by `BigMomentsUITests`:
-    /// Qh5xf7 gives check, Black answers a7-a6, Qf7xe8 takes the king.
+    /// Qh5xf7 gives check, Ke8-d8 is the only answer, Qf7xf8 is mate.
     public static var uiTestMate: MatchSetup {
         var setup = uiTest
         setup.mode = .ranked
         setup.timeControl = .ranked
-        setup.scenario = MatchScenario(startFEN: "r1b1kb1r/pp1p1ppp/1qp2n2/4p2Q/2B1P3/2N5/PPPP1PPP/R1B1K1NR w KQkq - 4 5",
-                                       replies: ["a7a6"])
+        setup.scenario = MatchScenario(startFEN: "r1b1kbnr/pppp1ppp/1qn5/4p2Q/2B1P3/8/PPPP1PPP/RNB1K1NR w KQkq - 4 4",
+                                       replies: ["e8d8"])
         return setup
     }
 
@@ -309,6 +375,20 @@ public struct MatchSetup: Identifiable, Hashable, Sendable {
                                      replies: scenario.replies)
             scenario.cards = [double]
         case "swap": scenario.cards = [swap]
+        case "sixfold":
+            // Bf1-b5 is White's third check; Black already has four.
+            scenario = MatchScenario(startFEN: "rnbqkbnr/ppp2ppp/3p4/8/8/8/PPPP1PPP/RNBQKBNR w KQkq - 0 1", replies: ["c7c6", "a7a6", "h7h6"])
+            scenario.cards = [ScenarioCard(id: SixfoldCheck.id, counters: [SixfoldCheck.counterKey: 2]),
+                              ScenarioCard(id: SixfoldCheck.id, owner: .black, counters: [SixfoldCheck.counterKey: 4])]
+        case "sixthmate":
+            // Ra1-a8 is White's sixth check and mate.
+            scenario = MatchScenario(startFEN: "6k1/5ppp/8/8/8/8/8/R5K1 w - - 0 1", replies: [])
+            scenario.cards = [ScenarioCard(id: SixfoldCheck.id, counters: [SixfoldCheck.counterKey: 5])]
+        case "doublecheck":
+            // Ne4-f6 opens the Rook's file: two vines, one of them from a Knight.
+            scenario = MatchScenario(startFEN: "r2qk2r/ppp2ppp/8/8/4N3/8/PPPP1PPP/R1BQR1K1 w kq - 0 1", replies: ["e8f8", "a7a6"])
+            // A card at the start keeps the draft away.
+            scenario.cards = [ScenarioCard(id: SixfoldCheck.id)]
         case "cracks":
             // The corners: a Rook, an empty square it can go to, and a King that d4-d5 puts in check.
             scenario = MatchScenario(startFEN: startFEN ?? "r6k/pp3p1p/8/8/3P4/2Q5/PP2KPPP/R7 w - - 0 1",
@@ -347,12 +427,14 @@ public struct MatchSetup: Identifiable, Hashable, Sendable {
             // The draft offers the two cards that rebuild an army at the pick.
             setup.draftStyle = .prismaticChaos
             scenario.pool = [Recombobulator.id, GlassCannon.id]
+            scenario.opponentPick = Recombobulator.id
         case "glass":
             // The same pick; then h6xg5 runs into the armoured Bishop, whose glass grows back. The next draft offers the other card.
             setup.draftStyle = .prismaticChaos
             scenario = MatchScenario(startFEN: scenario.startFEN,
                                      replies: ["h7h6", "h6g5", "a7a6", "b7b6", "c7c6", "d7d6", "g7g6", "h6h5", "f7f6"])
             scenario.pool = [Recombobulator.id, GlassCannon.id]
+            scenario.opponentPick = Recombobulator.id
         // One match for each of six cards: picked in a real draft, then used by plain moves.
         case "pick-cavalry":
             // Ng5 leaves a Ghost on f3: the Rook cannot go to f2 and stops in front of it.
@@ -360,17 +442,20 @@ public struct MatchSetup: Identifiable, Hashable, Sendable {
             scenario = MatchScenario(startFEN: "3r1rk1/ppp1q1pp/2n1b3/4p3/8/2N2N2/PPP1Q1PP/2KR3R w - - 0 1",
                                      replies: ["f8f2", "f8f4"] + scenario.replies)
             scenario.pool = [PhantomCavalry.id, RicochetBishops.id]
+            scenario.opponentPick = RicochetBishops.id
         case "pick-heir":
             // Two Pawns, so both are Heirs: c4-c5-c6 promotes.
             setup.draftStyle = .goldRush
             scenario = MatchScenario(startFEN: "r1bqkb1r/p2ppppp/5n2/8/2P5/5N2/5P2/R1BQKB1R w KQkq - 0 1", replies: scenario.replies)
             scenario.pool = [HeirApparent.id, RicochetBishops.id]
+            scenario.opponentPick = RicochetBishops.id
         case "pick-toll":
             // Four captures in four turns: the Rook lost before comes back on a1.
             setup.draftStyle = .goldRush
             scenario = MatchScenario(startFEN: "r1bqkbnr/ppp2ppp/2n5/3pp3/4P3/5N2/PPPP1PPP/1NBQKB1R w Kkq - 0 1",
                                      replies: scenario.replies + ["h7h6", "h6h5"])
             scenario.pool = [NecromancersToll.id, RicochetBishops.id]
+            scenario.opponentPick = RicochetBishops.id
             scenario.lostByWhite = [.rook]
         case "pick-swap":
             // The Pawn on d3 and the Bishop on e3 change places.
@@ -378,16 +463,19 @@ public struct MatchSetup: Identifiable, Hashable, Sendable {
             scenario = MatchScenario(startFEN: "r2q1rk1/ppp2ppp/2np1n2/2b1p3/4P3/2NPBN2/PPP2PPP/R2QR1K1 w - - 0 1",
                                      replies: scenario.replies + ["h7h6", "h6h5"])
             scenario.pool = [VanguardSwap.id, RicochetBishops.id]
+            scenario.opponentPick = RicochetBishops.id
         case "pick-rebuild":
             setup.draftStyle = .prismaticChaos
             scenario = MatchScenario(startFEN: "r2q1rk1/ppp1bppp/2n1bn2/1B1p2B1/3P4/2N2N2/PP2QPPP/R4RK1 w - - 0 1", replies: scenario.replies)
             scenario.pool = [Recombobulator.id, AscendedMonarch.id]
+            scenario.opponentPick = AscendedMonarch.id
         case "pick-double":
             // The fifth turn is the double one: Ng5xe6.
             setup.draftStyle = .prismaticChaos
             scenario = MatchScenario(startFEN: "r2q1rk1/ppp2ppp/2npb3/2b1p3/2B1P3/3P1N2/PPP2PPP/R1BQ1RK1 w - - 0 1",
                                      replies: scenario.replies + ["a5a4", "b7b6", "b6b5"])
             scenario.pool = [DoubleTime.id, AscendedMonarch.id]
+            scenario.opponentPick = AscendedMonarch.id
         case "badges":
             // Next to each other on the tallest pieces and the Knight.
             scenario.cards = [ScenarioCard(id: HeirApparent.id), ScenarioCard(id: GlassCannon.id)]
@@ -407,8 +495,27 @@ public struct MatchSetup: Identifiable, Hashable, Sendable {
                               ScenarioCard(id: ShatteredBoard.id, owner: .black, counters: [ShatteredBoard.crackKey: 1, ShatteredBoard.ticksKey: 4])]
             scenario.shields = [.named("a1"), .named("c1")]
             scenario.brokenShields = [.named("h1")]
+        case "refused":
+            // Plain chess: the Rook is pinned to the e-file; after Re2-e3 Black takes it with check.
+            setup.augmentsEnabled = false
+            scenario = MatchScenario(startFEN: "4r2k/7p/8/8/8/8/4R2P/4K1N1 w - - 0 1", replies: ["e8e3"])
+        case "draw":
+            // Plain chess: Ke1xd2 leaves two bare Kings.
+            setup.augmentsEnabled = false
+            scenario = MatchScenario(startFEN: "7k/8/8/8/8/8/3p4/4K3 w - - 0 1", replies: [])
+        case "captured":
+            // Plain chess, late: the widest counters on both sides, and e4xd5 takes the last Pawn.
+            setup.augmentsEnabled = false
+            scenario = MatchScenario(startFEN: "4k3/8/8/3p4/4P3/8/8/4K1N1 w - - 0 1", replies: ["e8e7", "e7d6"])
+            let pieces: [PieceKind] = [.queen, .rook, .rook, .bishop, .bishop, .knight], pawns = [PieceKind](repeating: .pawn, count: 7)
+            scenario.lostByWhite = pieces + pawns
+            scenario.lostByBlack = pieces + [.knight] + pawns
         case "hud":
             scenario.cards = [double, swap, ScenarioCard(id: TwinStep.id, uses: 1)]
+        case "foe":
+            // The other player has three cards, with long names and a count.
+            scenario.cards = [double, ScenarioCard(id: KnightlyMajesty.id, owner: .black), ScenarioCard(id: AscendedMonarch.id, owner: .black),
+                              ScenarioCard(id: SixfoldCheck.id, owner: .black)]
         default: return nil
         }
         setup.scenario = scenario
@@ -444,11 +551,14 @@ public struct MatchRecord: Codable, Identifiable, Hashable, Sendable {
     public var stageTiers: [AugmentTier]
     /// True for a match against a friend online; nil otherwise (and in older saves).
     public var online: Bool?
+    /// True for classic chess; nil otherwise (and in older saves).
+    public var classic: Bool?
 
     public init(id: UUID = UUID(), date: Date, mode: GameMode, opponentName: String, opponentBotID: String?,
                 playedWhite: Bool, result: MatchResult, ratingBefore: Int?, ratingAfter: Int?, turns: Int,
                 durationSeconds: Int, endReason: EndReason, timeControl: TimeControl,
-                playerAugments: [String], opponentAugments: [String], stageTiers: [AugmentTier], online: Bool? = nil) {
+                playerAugments: [String], opponentAugments: [String], stageTiers: [AugmentTier], online: Bool? = nil,
+                classic: Bool? = nil) {
         self.id = id
         self.date = date
         self.mode = mode
@@ -466,6 +576,7 @@ public struct MatchRecord: Codable, Identifiable, Hashable, Sendable {
         self.opponentAugments = opponentAugments
         self.stageTiers = stageTiers
         self.online = online
+        self.classic = classic
     }
 
     public var ratingDelta: Int? {
@@ -473,8 +584,11 @@ public struct MatchRecord: Codable, Identifiable, Hashable, Sendable {
         return a - b
     }
 
-    /// "Ranked · 12m ago".
-    public func meta(now: Date) -> String { "\(mode.title) · \(Format.relative(date, now: now))" }
+    /// "Ranked · 12m ago", "Casual · Classic · 12m ago".
+    public func meta(now: Date) -> String {
+        let name = classic == true ? "\(mode.title) · Classic" : mode.title
+        return "\(name) · \(Format.relative(date, now: now))"
+    }
 
     /// What a match row shows: a mode that is switched off is not named.
     public func rowMeta(now: Date) -> String {
@@ -483,6 +597,64 @@ public struct MatchRecord: Codable, Identifiable, Hashable, Sendable {
 
     /// The rating change a match row shows: none while Ranked is off.
     public var rowRatingDelta: Int? { GameMode.rankedEnabled ? ratingDelta : nil }
+}
+
+extension MatchRecord {
+    private enum CodingKeys: String, CodingKey {
+        case id, date, mode, opponentName, opponentBotID, playedWhite, result, ratingBefore, ratingAfter, turns
+        case durationSeconds, endReason, timeControl, playerAugments, opponentAugments, stageTiers, online
+        case classic
+        /// The end reason where `endReason` holds a stand-in for older apps.
+        case exactEndReason
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        // Reasons are read as text: one this app does not know must not cost the whole history.
+        let exact = try c.decodeIfPresent(String.self, forKey: .exactEndReason).flatMap(EndReason.init(rawValue:))
+        let saved = EndReason(rawValue: try c.decode(String.self, forKey: .endReason))
+        self.init(
+            id: try c.decode(UUID.self, forKey: .id), date: try c.decode(Date.self, forKey: .date),
+            mode: try c.decode(GameMode.self, forKey: .mode),
+            opponentName: try c.decode(String.self, forKey: .opponentName),
+            opponentBotID: try c.decodeIfPresent(String.self, forKey: .opponentBotID),
+            playedWhite: try c.decode(Bool.self, forKey: .playedWhite),
+            result: try c.decode(MatchResult.self, forKey: .result),
+            ratingBefore: try c.decodeIfPresent(Int.self, forKey: .ratingBefore),
+            ratingAfter: try c.decodeIfPresent(Int.self, forKey: .ratingAfter),
+            turns: try c.decode(Int.self, forKey: .turns),
+            durationSeconds: try c.decode(Int.self, forKey: .durationSeconds), endReason: exact ?? saved ?? .moveLimit,
+            timeControl: try c.decode(TimeControl.self, forKey: .timeControl),
+            playerAugments: try c.decode([String].self, forKey: .playerAugments),
+            opponentAugments: try c.decode([String].self, forKey: .opponentAugments),
+            stageTiers: try c.decode([AugmentTier].self, forKey: .stageTiers),
+            online: try c.decodeIfPresent(Bool.self, forKey: .online),
+            classic: try c.decodeIfPresent(Bool.self, forKey: .classic))
+    }
+
+    public func encode(to encoder: any Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(id, forKey: .id)
+        try c.encode(date, forKey: .date)
+        try c.encode(mode, forKey: .mode)
+        try c.encode(opponentName, forKey: .opponentName)
+        try c.encodeIfPresent(opponentBotID, forKey: .opponentBotID)
+        try c.encode(playedWhite, forKey: .playedWhite)
+        try c.encode(result, forKey: .result)
+        try c.encodeIfPresent(ratingBefore, forKey: .ratingBefore)
+        try c.encodeIfPresent(ratingAfter, forKey: .ratingAfter)
+        try c.encode(turns, forKey: .turns)
+        try c.encode(durationSeconds, forKey: .durationSeconds)
+        let saved = endReason.savedForOlderApps
+        try c.encode(saved, forKey: .endReason)
+        if saved != endReason { try c.encode(endReason.rawValue, forKey: .exactEndReason) }
+        try c.encode(timeControl, forKey: .timeControl)
+        try c.encode(playerAugments, forKey: .playerAugments)
+        try c.encode(opponentAugments, forKey: .opponentAugments)
+        try c.encode(stageTiers, forKey: .stageTiers)
+        try c.encodeIfPresent(online, forKey: .online)
+        try c.encodeIfPresent(classic, forKey: .classic)
+    }
 }
 
 public enum BoardView: String, Codable, Sendable, CaseIterable {
@@ -509,8 +681,14 @@ public struct GameSettings: Codable, Equatable, Sendable {
 }
 
 public struct PlayerProfile: Codable, Equatable, Sendable {
+    /// The username, which other players see.
     public var name: String
-    public var crest: String
+    /// Not shown any more. Older builds cannot read a profile without it.
+    public private(set) var crest = "crest-hooded"
+    /// Raw value of a `ProfilePicture`. Optional so saves from older builds still decode; use `picture`.
+    public var pictureID: String?
+    /// The player's own picture, a small JPEG. It counts before `pictureID`.
+    public var photo: Data?
     public var rating: Int
     public var peakRating: Int
     public var xp: Int
@@ -525,9 +703,8 @@ public struct PlayerProfile: Codable, Equatable, Sendable {
     /// Optional so saves from older builds still decode.
     public var lastSeenStreak: Int?
 
-    public init(name: String = "Player", crest: String = "crest-hooded", rating: Int = Elo.startingRating) {
+    public init(name: String = "Player", rating: Int = Elo.startingRating) {
         self.name = name
-        self.crest = crest
         self.rating = rating
         peakRating = rating
         xp = 0
@@ -578,7 +755,3 @@ public enum PieceTheme: String, Codable, Sendable, CaseIterable, Identifiable {
     public var title: String { self == .classic ? "Ivory & Charcoal" : "Boxwood & Rosewood" }
 }
 
-public enum Crest: String, CaseIterable, Sendable {
-    case hooded = "crest-hooded"
-    public var asset: String { rawValue }
-}

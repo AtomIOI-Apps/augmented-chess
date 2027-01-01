@@ -98,30 +98,64 @@ struct CrackShape: Shape {
     }
 }
 
-/// A small button in the look of the Twin Step pill.
+/// The look of the buttons beside the match menu: green, or ivory for a way back.
+struct PillLabel: View {
+    let title: String
+    var systemImage: String? = nil
+    var quiet = false
+    var padding: CGFloat = 17
+
+    var body: some View {
+        HStack(spacing: 6) {
+            if let systemImage { Image(systemName: systemImage).font(.system(size: 13, weight: .bold)) }
+            Text(title).lineLimit(1)
+        }
+        .font(.system(size: 15, weight: .semibold))
+        .foregroundStyle(quiet ? Palette.ink : Color.white)
+        .padding(.horizontal, padding)
+        .frame(height: 46)
+        .background {
+            if quiet {
+                Capsule().fill(Color(hex: 0xFFFDF6))
+                    .overlay(Capsule().strokeBorder(Palette.goldRim, lineWidth: 1))
+            } else {
+                Capsule().fill(Gradients.sageButton)
+            }
+        }
+        .contentShape(Capsule())
+        .fixedSize()
+    }
+}
+
+/// A button for a card that can be used now.
 struct CardPill: View {
     let title: String
     let systemImage: String
     let identifier: String
     var spoken: String? = nil
+    var quiet = false
     let action: () -> Void
 
     var body: some View {
-        Button(action: action) {
-            HStack(spacing: 4) {
-                Image(systemName: systemImage).font(.system(size: 10, weight: .bold))
-                Text(title)
-                    .font(.system(size: 11, weight: .semibold))
-                    .lineLimit(1)
-            }
-            .foregroundStyle(Color.white)
-            .padding(.horizontal, 10)
-            .frame(height: 28)
-            .background(Capsule().fill(Palette.sage600))
-            .fixedSize()
-        }
-        .buttonStyle(.plain)
-        .accessibilityIdentifier(identifier)
-        .accessibilityLabel(spoken ?? title)
+        Button(action: action) { PillLabel(title: title, systemImage: systemImage, quiet: quiet) }
+            .buttonStyle(.pressable)
+            .accessibilityIdentifier(identifier)
+            .accessibilityLabel(spoken ?? title)
+            .accessibilityShowsLargeContentViewer { Label(title, systemImage: systemImage) }
+    }
+}
+
+/// Cancel and Confirm in the bar that asks before a move.
+struct PillButton: View {
+    let title: String
+    let identifier: String
+    var quiet = false
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) { PillLabel(title: title, quiet: quiet, padding: 14) }
+            .buttonStyle(.pressable)
+            .accessibilityIdentifier(identifier)
+            .accessibilityShowsLargeContentViewer { Text(title) }
     }
 }

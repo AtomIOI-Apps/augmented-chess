@@ -33,7 +33,7 @@ struct Store: Sendable {
     }
 
     /// Written to a temporary file and renamed, so a file is either the old one or the new one.
-    private func write(_ data: Data, to target: String) throws {
+    func write(_ data: Data, to target: String) throws {
         let temporary = target + ".tmp"
         unlink(temporary)
         let file = open(temporary, O_WRONLY | O_CREAT | O_EXCL, mode_t(0o600))

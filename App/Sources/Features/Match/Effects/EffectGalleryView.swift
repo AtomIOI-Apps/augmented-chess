@@ -27,7 +27,7 @@ struct EffectGalleryView: View {
 
     var body: some View {
         ZStack {
-            GardenStill(forMatch: true)
+            GardenStill()
                 .ignoresSafeArea()
             EffectDuskVeil(state: veil)
             if let item {

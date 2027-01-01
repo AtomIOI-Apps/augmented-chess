@@ -24,20 +24,27 @@ public struct Delivery: Hashable, Sendable {
     }
 }
 
-/// The card lists a server can play, by rules number. Tests add numbers.
+/// The card lists a server can play, by rules number. Tests add numbers. ChessCore may already know
+/// the next number while it is being built; it is not served before `rulesVersion` reaches it.
 enum RulesLists {
-    @TaskLocal static var catalog: @Sendable (Int) -> AugmentCatalog? = { AugmentCatalog.forRules($0) }
+    @TaskLocal static var catalog: @Sendable (Int) -> AugmentCatalog? = {
+        $0 <= rulesVersion ? AugmentCatalog.forRules($0) : nil
+    }
+    /// The rules that go with each list.
+    @TaskLocal static var config: @Sendable (Int) -> RuleConfig? = { RuleConfig.forRules($0) }
 }
 
 extension Versions {
-    /// A server can talk to this phone: the same protocol, and a card list for its rules number.
+    /// A server can talk to this phone: a protocol it still speaks, and a card list for its rules number.
     public var isServed: Bool {
-        protocolNumber == protocolVersion && RulesLists.catalog(rulesNumber) != nil
+        (oldestProtocolServed...protocolVersion).contains(protocolNumber) && RulesLists.catalog(rulesNumber) != nil
     }
 }
 
 public struct Room: Codable, Sendable {
     public static let startTimeoutMs = 20_000
+    /// A player who is away this long in a running match loses.
+    public static let awayGraceMs = 60_000
     public static let codeLifetimeMs = 60 * 60 * 1_000
     public static let finishedLifetimeMs = 24 * 60 * 60 * 1_000
     /// Upper limits on a requested clock, so arithmetic on a phone's numbers cannot overflow.
@@ -59,16 +66,25 @@ public struct Room: Codable, Sendable {
     public private(set) var isCancelled = false
     /// The creator's rules number. Rooms saved before it existed have none and are number 1.
     private(set) var rulesNumber: Int?
+    /// The creator's protocol. Rooms saved before it was kept have none and are protocol 1.
+    private(set) var protocolNumber: Int?
+    /// False: classic chess, without drafts, rematches included. Rooms saved before it existed have none
+    /// and draft.
+    private(set) var augments: Bool?
 
     // Indexed by Seat.rawValue.
     private var tokens: [String]
     private var names: [String]
+    /// Nil in rooms saved before pictures were kept.
+    private var pictures: [String?]?
     private var ready = [false, false]
     private var counters = [0, 0]
     private var lastDrawOfferTurn: [Int?] = [nil, nil]
     private var rematchOffers = [false, false]
     private var left = [false, false]
     private var online = [true, false]
+    /// Since when a seat has no connection; nil while it has one. Missing in rooms saved before it existed.
+    private var awaySince: [Int?]?
 
     private var hostColor: PlayerColor
     private var seed: UInt64
@@ -81,6 +97,9 @@ public struct Room: Codable, Sendable {
     private var draftAnchors = [0, 0]
 
     private var rules: Int { rulesNumber ?? 1 }
+    private var spoken: Int { protocolNumber ?? 1 }
+    /// Protocol 1 phones cannot read the reason or the time left.
+    private var tellsAbsence: Bool { spoken >= 2 }
     /// nil if this build has no card list for the room's number: the room is closed.
     private var engine: ChessEngine? { RulesLists.catalog(rules).map { ChessEngine(catalog: $0) } }
     private var isClosed: Bool { isCancelled || RulesLists.catalog(rules) == nil }
@@ -89,8 +108,8 @@ public struct Room: Codable, Sendable {
     private func refusalToResume(_ versions: Versions) -> RefusalReason? {
         if RulesLists.catalog(rules) == nil { return .roomClosed }
         // A newer phone cannot go back to this list, so it drops the seat. An older one can update.
-        if versions.rulesNumber > rules { return .roomClosed }
-        if versions.rulesNumber < rules { return .wrongVersion }
+        if versions.rulesNumber > rules || versions.protocolNumber > spoken { return .roomClosed }
+        if versions.rulesNumber < rules || versions.protocolNumber < spoken { return .wrongVersion }
         return nil
     }
 
@@ -101,7 +120,7 @@ public struct Room: Codable, Sendable {
         _ message: ClientMessage, roomID: String, code: String, token: String, seed: UInt64,
         hostPlaysWhite: Bool, now: Int
     ) -> Result<(room: Room, deliveries: [Delivery]), RefusalReason> {
-        guard case .create(let versions, let name, let clock) = message else { return .failure(.badRequest) }
+        guard case .create(let versions, let name, let clock, let picture, let augments) = message else { return .failure(.badRequest) }
         guard versions.isServed else { return .failure(.wrongVersion) }
         guard let clock else { return .failure(.untimed) }
         guard (1...maxInitialMs).contains(clock.initialMs), (0...maxIncrementMs).contains(clock.incrementMs) else {
@@ -110,13 +129,15 @@ public struct Room: Codable, Sendable {
         guard !roomID.isEmpty, !code.isEmpty, !token.isEmpty else { return .failure(.badRequest) }
         let room = Room(
             id: roomID, code: code, clock: clock, createdAt: now, tokens: [token], names: [displayName(name)],
-            hostColor: hostPlaysWhite ? .white : .black, seed: seed, rulesNumber: versions.rulesNumber)
+            pictures: [pictureID(picture)],
+            hostColor: hostPlaysWhite ? .white : .black, seed: seed, versions: versions, augments: augments)
         return .success((room, [Delivery(.host, .seated(roomID: roomID, token: token, code: code, color: nil))]))
     }
 
     private init(
         id: String, code: String, clock: ClockConfig, createdAt: Int, tokens: [String], names: [String],
-        hostColor: PlayerColor, seed: UInt64, rulesNumber: Int
+        pictures: [String?],
+        hostColor: PlayerColor, seed: UInt64, versions: Versions, augments: Bool
     ) {
         self.id = id
         self.code = code
@@ -124,23 +145,27 @@ public struct Room: Codable, Sendable {
         self.createdAt = createdAt
         self.tokens = tokens
         self.names = names
+        self.pictures = pictures
         self.hostColor = hostColor
         self.seed = seed
-        self.rulesNumber = rulesNumber
+        rulesNumber = versions.rulesNumber
+        protocolNumber = versions.protocolNumber
+        self.augments = augments
     }
 
     /// Handles `join`. On success the sender is the guest seat. A code works once.
     public mutating func join(_ message: ClientMessage, token: String, now: Int) -> Result<[Delivery], RefusalReason> {
-        guard case .join(let versions, let code, let name) = message else { return .failure(.badRequest) }
+        guard case .join(let versions, let code, let name, let picture) = message else { return .failure(.badRequest) }
         guard versions.isServed else { return .failure(.wrongVersion) }
         guard code == self.code else { return .failure(.unknownCode) }
         guard tokens.count == 1 else { return .failure(.codeUsed) }
         guard !isClosed else { return .failure(.roomClosed) }
         guard now < createdAt + Self.codeLifetimeMs else { return .failure(.codeExpired) }
-        guard versions.rulesNumber == rules else { return .failure(.wrongVersion) }
+        guard versions.rulesNumber == rules, versions.protocolNumber == spoken else { return .failure(.wrongVersion) }
         guard !token.isEmpty, token != tokens[0], let fresh = newMatch(seed: seed) else { return .failure(.badRequest) }
         tokens.append(token)
         names.append(displayName(name))
+        pictures = (pictures ?? [nil]) + [pictureID(picture)]
         online[Seat.guest.rawValue] = true
         state = fresh
         startBy = now + Self.startTimeoutMs
@@ -274,9 +299,13 @@ public struct Room: Codable, Sendable {
 
     /// The next moment at which `advance` has something to do.
     public var nextDeadline: Int? {
-        guard !isClosed, hasGuest, result == nil, let state else { return nil }
-        if state.isOver { return nil }
+        guard !isClosed, hasGuest, result == nil, let state, !state.isOver else { return nil }
         if !started { return startBy }
+        return ([clockDeadline(in: state)] + Seat.allCases.map(awayDeadline)).compactMap { $0 }.min()
+    }
+
+    /// When the running clock or draft timer ends.
+    private func clockDeadline(in state: MatchState) -> Int? {
         switch state.phase {
         case .over:
             return nil
@@ -288,13 +317,24 @@ public struct Room: Codable, Sendable {
         }
     }
 
+    /// When an absence loses the running match. A player who is back in time never reaches it.
+    private func awayDeadline(_ seat: Seat) -> Int? {
+        awaySince?[seat.rawValue].map { $0 + Self.awayGraceMs }
+    }
+
+    /// The time left to come back, for phones that can read it.
+    private func awayMsLeft(_ seat: Seat, now: Int) -> Int? {
+        guard tellsAbsence, started, !isOver, let deadline = awayDeadline(seat) else { return nil }
+        return max(0, deadline - now)
+    }
+
     /// The engine accepts an action that uses exactly the limit, so expiry is 1 ms later.
     private func draftDeadline(_ color: PlayerColor, in state: MatchState) -> Int {
         let used = state.draft?[color].elapsedMs ?? 0
         return draftAnchors[color.rawValue] + max(0, state.rules.draftTimeLimitMs - used) + 1
     }
 
-    /// Start timeout, draft expiry and flag falls that are due, each taking effect at its own
+    /// Start timeout, draft expiry, flag falls and absences that are due, each taking effect at its own
     /// deadline however late the host calls.
     public mutating func advance(now: Int) -> [Delivery] {
         var out: [Delivery] = []
@@ -304,6 +344,11 @@ public struct Room: Codable, Sendable {
                 continue
             }
             guard var next = state else { break }
+            // The clock goes first when both are due.
+            guard clockDeadline(in: next) == due else {
+                out += abandon(at: due)
+                continue
+            }
             let color: PlayerColor
             if let draft = next.draft {
                 guard
@@ -322,13 +367,15 @@ public struct Room: Codable, Sendable {
     }
 
     /// Call after loading a saved room: the time the server was down is charged to nobody.
-    /// Expiry times stay where they were.
+    /// Expiry times stay where they were. Nobody has a connection yet, so both get a full minute to
+    /// come back.
     public mutating func restored(savedAt: Int, now: Int) {
         let down = max(0, now - savedAt)
         turnAnchor += down
         draftAnchors = draftAnchors.map { $0 + down }
         startBy += down
         online = [false, false]
+        awaySince = [now, now]
     }
 
     /// The host may delete the room.
@@ -341,31 +388,57 @@ public struct Room: Codable, Sendable {
 
     // MARK: Presence
 
-    public mutating func connected(_ seat: Seat, now: Int) -> [Delivery] { setOnline(seat, true) }
+    public mutating func connected(_ seat: Seat, now: Int) -> [Delivery] {
+        // Back too late is lost, however late the host's timer is.
+        advance(now: now) + setOnline(seat, true, now: now)
+    }
 
-    public mutating func disconnected(_ seat: Seat, now: Int) -> [Delivery] { setOnline(seat, false) }
+    public mutating func disconnected(_ seat: Seat, now: Int) -> [Delivery] { setOnline(seat, false, now: now) }
 
-    private mutating func setOnline(_ seat: Seat, _ value: Bool) -> [Delivery] {
+    private mutating func setOnline(_ seat: Seat, _ value: Bool, now: Int) -> [Delivery] {
         let me = seat.rawValue
         guard me < tokens.count, !left[me], online[me] != value else { return [] }
         online[me] = value
+        var since = awaySince ?? [nil, nil]
+        since[me] = value ? nil : now
+        awaySince = since
         guard hasGuest, !left[seat.other.rawValue] else { return [] }
-        return [Delivery(seat.other, .presence(color: color(of: seat), connected: value))]
+        return [presence(of: seat, now: now)]
+    }
+
+    private func presence(of seat: Seat, now: Int) -> Delivery {
+        Delivery(
+            seat.other,
+            .presence(
+                color: color(of: seat), connected: online[seat.rawValue], awayMsLeft: awayMsLeft(seat, now: now)))
+    }
+
+    /// The minute of one or both players ran out at `time`.
+    private mutating func abandon(at time: Int) -> [Delivery] {
+        let gone = Seat.allCases.filter { awayDeadline($0) == time }
+        // Both at the same moment happens after a server restart: nobody loses then.
+        let winner = gone.count == 1 ? color(of: gone[0].other) : nil
+        let reason: ManualReason = tellsAbsence ? .abandoned : winner == nil ? .agreedDraw : .resignation
+        return finish(ManualResult(winner: winner, reason: reason), at: time)
     }
 
     // MARK: Changes
 
     private func newMatch(seed: UInt64) -> MatchState? {
-        var draft = DraftConfig()
+        guard let rules = RulesLists.config(self.rules) else { return nil }
+        var draft = augments == false ? DraftConfig.none : DraftConfig()
         draft.tierPatterns = [TierPattern([.silver, .gold, .prismatic], weight: 1)]
-        return try? engine?.newMatch(MatchConfig(seed: MatchSeed(seed), clock: clock, draft: draft))
+        return try? engine?.newMatch(MatchConfig(seed: MatchSeed(seed), rules: rules, clock: clock, draft: draft))
     }
 
     private mutating func start(at time: Int) -> [Delivery] {
         started = true
         turnAnchor = time
         draftAnchors = [time, time]
-        return toBoth(.started(game: game))
+        // Whoever is already away gets the full minute from here.
+        let away = Seat.allCases.filter { !online[$0.rawValue] }
+        awaySince = Seat.allCases.map { away.contains($0) ? time : nil }
+        return toBoth(.started(game: game)) + (tellsAbsence ? away.map { presence(of: $0, now: time) } : [])
     }
 
     /// Takes over a state with one more log entry, made by `actor`.
@@ -449,7 +522,7 @@ public struct Room: Codable, Sendable {
     }
 
     private mutating func welcomeBack(_ seat: Seat, now: Int) -> [Delivery] {
-        let presence = setOnline(seat, true)
+        let presence = setOnline(seat, true, now: now)
         var out = [
             Delivery(
                 seat,
@@ -479,6 +552,8 @@ public struct Room: Codable, Sendable {
             thinkingMs: thinking, drawOffer: drawOffer.map { color(of: $0) },
             rematchOffers: colors.filter { rematchOffers[self.seat(of: $0).rawValue] },
             connected: colors.map { online[self.seat(of: $0).rawValue] }, result: result,
-            lastCounter: counters[seat.rawValue], opponentLeft: left[seat.other.rawValue])
+            lastCounter: counters[seat.rawValue], opponentLeft: left[seat.other.rawValue],
+            awayMsLeft: tellsAbsence ? colors.map { awayMsLeft(self.seat(of: $0), now: now) } : nil,
+            pictures: pictures.map { known in colors.map { known[self.seat(of: $0).rawValue] } })
     }
 }

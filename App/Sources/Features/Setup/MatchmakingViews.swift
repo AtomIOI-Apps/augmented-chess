@@ -133,7 +133,7 @@ struct DraftLadderCard: View {
     var body: some View {
         VStack(spacing: 12) {
             HStack {
-                Label("\(timeControl.longLabel) · King Capture", systemImage: "timer")
+                Label("\(timeControl.longLabel) · Checkmate wins", systemImage: "timer")
                     .labelStyle(ButtonLabelStyle(iconColor: Palette.ink2))
                     .font(.system(size: 15, weight: .semibold))
                     .foregroundStyle(Palette.ink)

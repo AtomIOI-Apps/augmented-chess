@@ -36,7 +36,7 @@ public enum EffectLevel: Int, Comparable, Sendable, CaseIterable {
 public final class EffectMemory {
     public static let shared = EffectMemory()
 
-    struct Use: Hashable { let card: AugmentID, owner: PlayerColor }
+    struct Use: Hashable, Codable, Sendable { let card: AugmentID, owner: PlayerColor }
     private var match: UUID?
     private var used: Set<Use> = []
     /// Pieces the Recombobulator has changed.
@@ -56,6 +56,23 @@ public final class EffectMemory {
         used.removeAll()
         changed.removeAll()
         (roughClips, frames, seconds) = (0, 0, 0)
+    }
+
+    /// What a saved match keeps, so its clips stay as short or as calm as they were.
+    struct Saved: Codable, Equatable, Sendable {
+        var used: Set<Use>
+        var changed: Set<PieceID>
+        var roughClips: Int
+    }
+
+    /// Nil when the effects have seen nothing of this match.
+    func saved(for match: UUID) -> Saved? {
+        match == self.match ? Saved(used: used, changed: changed, roughClips: roughClips) : nil
+    }
+
+    func restore(_ saved: Saved, for match: UUID) {
+        enter(match)
+        (used, changed, roughClips) = (saved.used, saved.changed, saved.roughClips)
     }
 
     /// The cards of one action that have worked before in this match. From now on these have too.

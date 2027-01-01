@@ -54,12 +54,10 @@ final class OnlineEntryTests: XCTestCase {
         let old = try JSONDecoder().decode(DuelPrefs.self, from: Data(#"{"whiteName":"Rowan"}"#.utf8))
         XCTAssertEqual(old.place, .samePhone)
         XCTAssertEqual(old.onlineTimeControl, .blitz5)
-        XCTAssertEqual(old.onlineName(profileName: "Morgan"), "Morgan")
         let odd = try JSONDecoder().decode(
             DuelPrefs.self, from: Data(#"{"place":"moon","onlineTimeControl":7,"onlineName":"Kit"}"#.utf8))
         XCTAssertEqual(odd.place, .samePhone)
         XCTAssertEqual(odd.onlineTimeControl, .blitz5)
-        XCTAssertEqual(odd.onlineName(profileName: "Morgan"), "Kit")
         var kept = DuelPrefs()
         kept.place = .online
         kept.onlineTimeControl = .rapid10
@@ -130,6 +128,21 @@ final class OnlineEntryTests: XCTestCase {
         let joining = try make(["-uiTestOnlineJoin"])
         joining.session.join(code: "x2wm2b2c", name: "Rowan")
         try await settle { joining.session.controller != nil }
+    }
+
+    /// The matches the UI tests open the app into: one still running, and one left for a minute.
+    @MainActor
+    func testTheUITestClosedMatches() throws {
+        for (argument, phase) in [("-uiTestOnlineClosed", OnlinePhase.playing), ("-uiTestOnlineClosedLate", .finished)] {
+            let service = try XCTUnwrap(OnlineService.make(
+                enabled: false, arguments: ["-uiTestOnline", argument], address: nil, settings: GameSettings()))
+            XCTAssertEqual(service.session.savedMatch?.friendName, "Alex")
+            XCTAssertNotNil(service.session.savedMatch?.backBy)
+            service.session.rejoin()
+            service.referee?.run()
+            XCTAssertEqual(service.session.phase, phase)
+            XCTAssertEqual(service.session.controller?.endReason, phase == .finished ? .abandoned : nil)
+        }
     }
 
     @MainActor

@@ -5,7 +5,6 @@ import Foundation
 import MatchLink
 
 /// The longest name the referee keeps.
-public let onlineNameLimit = maxNameLength
 
 extension OnlineCode {
     /// The letters and digits in what was typed or pasted, however it was spaced or cased.
@@ -105,16 +104,40 @@ public struct OnlineService {
         }
     }
 
+    /// The match of an app that was closed: `seats` holds its seat, `referee` its room.
+    private static func playBeforeLaunch(_ referee: LocalReferee, seats: SavedSeatStore, settings: GameSettings) {
+        let before = OnlineSession(settings: settings, seats: seats, wait: { _, _ in }, link: { referee.makeLink() })
+        before.create(name: "Player", timeControl: .rapid10)
+        referee.run()
+        referee.friendJoins()
+        referee.run()
+        before.boardReady()
+        referee.friendStep()
+        referee.run()
+        before.enteredBackground()
+        referee.run()
+    }
+
     /// `-uiTestOnline` turns online play on against an in-app referee, never the real server:
     /// add `-uiTestOnlineJoin` for a friend's open game, `-uiTestOnlineRejoin` for a saved seat,
     /// `-uiTestOnlineOffline`, `-uiTestOnlineOutdated` or `-uiTestOnlineUsed` for those failures.
+    /// `-uiTestOnlineClosed` starts with a running match that the app was closed in, and
+    /// `-uiTestOnlineClosedLate` with one it was closed in for a minute. `-uiTestOnlineClock` lets the
+    /// referee's time pass; the minute itself is always the real one.
     /// Otherwise it needs the feature switch and a valid address.
     public static func make(enabled: Bool, arguments: [String], address: String?,
                             settings: GameSettings) -> OnlineService? {
         if arguments.contains("-uiTestOnline") {
             let scripted = arguments.contains("-uiTestOnlineMatch")
             let referee = LocalReferee(hostPlaysWhite: scripted ? true : nil,
-                                       friend: LocalFriend(name: "Alex", playsRandomly: true))
+                                       friend: LocalFriend(name: "Alex", picture: .knight, playsRandomly: true))
+            let seats = SavedSeatStore(fileURL: nil)
+            let late = arguments.contains("-uiTestOnlineClosedLate")
+            if late || arguments.contains("-uiTestOnlineClosed") {
+                playBeforeLaunch(referee, seats: seats, settings: settings)
+                if late { referee.advance(ms: Room.awayGraceMs) }
+            }
+            if arguments.contains("-uiTestOnlineClock") { referee.runClock() }
             referee.autoDelayMs = uiTestDelayMs
             referee.friendJoinDelayMs = uiTestJoinDelayMs
             referee.friendReadyDelayMs = uiTestReadyDelayMs
@@ -123,7 +146,6 @@ public struct OnlineService {
             referee.isUnreachable = arguments.contains("-uiTestOnlineOffline")
             if arguments.contains("-uiTestOnlineOutdated") { referee.refuseNext = .wrongVersion }
             if arguments.contains("-uiTestOnlineUsed") { referee.refuseNext = .codeUsed }
-            let seats = SavedSeatStore(fileURL: nil)
             if arguments.contains("-uiTestOnlineRejoin") {
                 seats.save(SavedSeat(roomID: "ui-test", token: "ui-test", friendName: "Alex"))
             }

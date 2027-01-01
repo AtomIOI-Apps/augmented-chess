@@ -39,11 +39,13 @@ extension MatchController {
         guard !pairs.isEmpty else { return }
         clearSelection()
         twinStepPairs = pairs
+        saveInputIfChanged()
     }
 
     public func cancelTwinStep() {
         guard twinStepPairs != nil else { return }
         clearSelection()
+        saveInputIfChanged()
     }
 
     /// Commits the previewed Double Time step as an ordinary move. Needs no further confirmation.
@@ -57,6 +59,7 @@ extension MatchController {
         guard previewedStep != nil else { return }
         deselect()
         previewedStep = nil
+        saveInputIfChanged()
     }
 
     func preview(_ move: Move) {
@@ -128,11 +131,13 @@ extension MatchController {
         guard !swaps.isEmpty else { return }
         clearSelection()
         swapMoves = swaps
+        saveInputIfChanged()
     }
 
     public func cancelSwap() {
         guard swapMoves != nil else { return }
         clearSelection()
+        saveInputIfChanged()
     }
 
     /// A tap while the swap mode is on. A wrong tap leaves the mode and the choice as they are.
