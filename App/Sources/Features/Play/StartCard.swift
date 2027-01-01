@@ -33,19 +33,23 @@ struct StartCard: View {
                 stage
                     .padding(.top, 10)
                     .id(rival)
-                    .transition(reduceMotion ? .opacity : .scale(scale: 0.94).combined(with: .opacity))
+                    .transition(swap(from: 0.94))
             } else {
                 summary
             }
             if isOpen, rival != .ranked, !typing.wrappedValue {
-                Rectangle().fill(Palette.divider).frame(height: 1)
-                    .padding(.horizontal, 14)
-                options
-                    .padding(.horizontal, 8)
-                    .padding(.top, 8)
+                VStack(spacing: 8) {
+                    Rectangle().fill(Palette.divider).frame(height: 1)
+                        .padding(.horizontal, 14)
+                    options
+                        .padding(.horizontal, 8)
+                }
+                .transition(swap(from: 1))
             }
         }
         .padding(.bottom, isOpen ? 11 : 0)
+        // What comes and goes stays inside the card while it grows and shrinks.
+        .clipShape(RoundedRectangle(cornerRadius: 26, style: .continuous))
         .cardSurface(radius: 26)
         .animation(reduceMotion ? Motion.fade : Motion.settle, value: typing.wrappedValue)
         .simultaneousGesture(DragGesture(minimumDistance: 20).onEnded { value in
@@ -53,6 +57,13 @@ struct StartCard: View {
             guard abs(way.height) > 36, abs(way.height) > 1.5 * abs(way.width) else { return }
             open(way.height < 0)
         })
+    }
+
+    /// The old content is gone before the new one shows, so that the two never lie over each other.
+    private func swap(from scale: CGFloat) -> AnyTransition {
+        let comes: AnyTransition = reduceMotion ? .opacity : .scale(scale: scale).combined(with: .opacity)
+        return .asymmetric(insertion: comes.animation(.easeOut(duration: 0.22).delay(0.1)),
+                           removal: .opacity.animation(.easeOut(duration: 0.1)))
     }
 
     private func open(_ open: Bool) {
@@ -96,14 +107,14 @@ struct StartCard: View {
         .buttonStyle(.pressable)
         .accessibilityHint("Shows the options")
         .accessibilityIdentifier("startSummary")
-        .transition(.opacity)
+        .transition(swap(from: 1))
     }
 
     private var summaryText: String {
-        guard rival == .online else {
-            return QuickStart.summary(for: rival.mode, prefs: prefs, profile: store.profile)
+        switch rival {
+        case .ranked, .bot: QuickStart.summary(for: rival.mode, prefs: prefs, profile: store.profile)
+        case .samePhone, .online: "\(prefs.kind.title) · \(time.wrappedValue.longLabel)"
         }
-        return "\(prefs.kind.title) · \(prefs.duel.onlineTimeControl.longLabel)"
     }
 
     // MARK: - Opponent
@@ -187,28 +198,38 @@ struct StartCard: View {
             if rival == .bot, AppFeatures.augmentDrafts, prefs.kind == .augmented {
                 OptionToken(id: "draft", name: "Draft style", choices: DraftStyle.allCases.filter(\.isAvailable),
                             pick: draftStyle, title: { $0.title }, face: { DraftFace(style: $0) })
-                    .transition(reduceMotion ? .opacity : .scale(scale: 0.4).combined(with: .opacity))
+                    .transition(swap(from: 0.4))
             }
-            switch rival {
-            case .ranked: EmptyView()
-            case .bot: time(TimeControl.presets, pref(\.casual.timeControl))
-            case .samePhone: time(Self.duelTimes, pref(\.duel.timeControl))
-            case .online: time(OnlineSession.timeControls, pref(\.duel.onlineTimeControl))
-            }
+            // One clock for every opponent: its hand turns to the other time when the opponent changes.
+            OptionToken(id: "time", name: "Time control", choices: times, pick: time,
+                        title: { $0.longLabel }, face: { ClockFace(time: $0) })
             if rival == .bot {
                 OptionToken(id: "side", name: "Play as", choices: SidePreference.allCases, pick: pref(\.casual.side),
                             title: { "\($0.title) side" }, face: { SideFace(side: $0) })
+                    .transition(swap(from: 0.4))
             }
             if rival == .samePhone {
                 OptionToken(id: "turnBoard", name: "Board", choices: [true, false], pick: turnsBoard,
                             title: { $0 ? "Board turns" : "Board stays" }, face: { TurnBoardFace(turns: $0) })
+                    .transition(swap(from: 0.4))
             }
         }
     }
 
-    private func time(_ choices: [TimeControl], _ pick: Binding<TimeControl>) -> some View {
-        OptionToken(id: "time", name: "Time control", choices: choices, pick: pick,
-                    title: { $0.longLabel }, face: { ClockFace(time: $0) })
+    private var times: [TimeControl] {
+        switch rival {
+        case .ranked, .bot: TimeControl.presets
+        case .samePhone: Self.duelTimes
+        case .online: OnlineSession.timeControls
+        }
+    }
+
+    private var time: Binding<TimeControl> {
+        switch rival {
+        case .ranked, .bot: pref(\.casual.timeControl)
+        case .samePhone: pref(\.duel.timeControl)
+        case .online: pref(\.duel.onlineTimeControl)
+        }
     }
 
     private func pref<Value>(_ key: WritableKeyPath<QuickStartPrefs, Value>) -> Binding<Value> {

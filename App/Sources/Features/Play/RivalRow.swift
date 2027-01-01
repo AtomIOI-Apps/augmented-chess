@@ -43,6 +43,8 @@ struct RivalRow: View {
         .background(alignment: .bottom) {
             Rectangle().fill(Palette.divider).frame(height: 1).padding(.horizontal, 6)
         }
+        // The card grows: the words and the line move with it as one.
+        .geometryGroup()
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
         .simultaneousGesture(DragGesture(minimumDistance: 12).onChanged { value in
             guard abs(value.translation.width) > abs(value.translation.height) else { return }

@@ -102,14 +102,12 @@ struct PlayHomeView: View {
             }
             VStack(spacing: 0) {
                 dock
-                Group {
-                    if rival == .online { createButton } else { playButton(profile) }
-                }
-                .disabled(locked)
-                .saturation(locked ? 0 : 1)
-                .opacity(locked ? 0.55 : 1)
-                .entrance(3)
-                .layoutPriority(1)
+                mainButton(profile)
+                    .disabled(locked)
+                    .saturation(locked ? 0 : 1)
+                    .opacity(locked ? 0.55 : 1)
+                    .entrance(3)
+                    .layoutPriority(1)
             }
             .offset(y: departed ? 560 : 0)
             .fullScreenCover(item: $onlineEntry) { entry in
@@ -188,11 +186,12 @@ struct PlayHomeView: View {
         }
     }
 
-    private func playLabel(_ profile: PlayerProfile) -> some View {
+    private var mainTitle: String {
         switch rival {
-        case .ranked: Label("Play Ranked", image: "icon-knight")
-        case .bot: Label("Play \(bot.name)", image: "icon-knight")
-        case .samePhone, .online: Label("Start Duel", image: "icon-duel")
+        case .ranked: "Play Ranked"
+        case .bot: "Play \(bot.name)"
+        case .samePhone: "Start Duel"
+        case .online: "Create Game"
         }
     }
 
@@ -222,21 +221,19 @@ struct PlayHomeView: View {
         onlineEntry = entry
     }
 
-    private func playButton(_ profile: PlayerProfile) -> some View {
-        Button { play() } label: { playLabel(profile) }
-            .buttonStyle(.primary(height: 66))
-            .accessibilityHint(QuickStart.summary(for: rival.mode, prefs: profile.prefs, profile: profile))
-            .accessibilityIdentifier("playButton")
-            .padding(.horizontal, 14)
-            .padding(.bottom, 11)
-    }
-
-    private var createButton: some View {
-        Button { open(.create) } label: { Label("Create Game", image: "icon-duel") }
-            .buttonStyle(.primary(height: 66))
-            .accessibilityIdentifier("createGame")
-            .padding(.horizontal, 14)
-            .padding(.bottom, 11)
+    /// One button for every opponent, so that only its words change when another one is picked.
+    private func mainButton(_ profile: PlayerProfile) -> some View {
+        Button {
+            if rival == .online { open(.create) } else { play() }
+        } label: {
+            Label(mainTitle, image: rival == .online || rival == .samePhone ? "icon-duel" : "icon-knight")
+                .animation(nil, value: mainTitle)
+        }
+        .buttonStyle(.primary(height: 66))
+        .accessibilityHint(rival == .online ? "" : QuickStart.summary(for: rival.mode, prefs: profile.prefs, profile: profile))
+        .accessibilityIdentifier(rival == .online ? "createGame" : "playButton")
+        .padding(.horizontal, 14)
+        .padding(.bottom, 11)
     }
 
     /// The one-tap path: build the remembered setup for the selected mode and go.
@@ -396,11 +393,12 @@ private struct HubLayout: Layout {
         let free = ProposedViewSize(width: bounds.width, height: nil)
         let header = subviews[0].sizeThatFits(free).height
         let match = subviews[1].sizeThatFits(free).height
-        let room = max(0, bounds.height - header - match)
+        let gap: CGFloat = match > 0 ? 10 : 0
+        let room = max(0, bounds.height - header - match - gap)
         let panel = subviews[2].sizeThatFits(ProposedViewSize(width: bounds.width, height: room)).height
 
         let panelY = bounds.maxY - panel
-        let matchY = max(panelY - match, bounds.minY + header)
+        let matchY = max(panelY - gap - match, bounds.minY + header)
         for (view, y, height) in [(subviews[0], bounds.minY, header), (subviews[1], matchY, match),
                                   (subviews[2], panelY, panel)] {
             view.place(at: CGPoint(x: bounds.minX, y: y), proposal: ProposedViewSize(width: bounds.width, height: height))

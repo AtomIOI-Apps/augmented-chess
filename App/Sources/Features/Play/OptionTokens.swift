@@ -13,6 +13,8 @@ struct OptionToken<Choice: Hashable, Face: View>: View {
 
     /// Steps the finger has made in the drag that is running.
     @State private var steps = 0
+    /// For the tick in the hand, which a change from elsewhere does not give.
+    @State private var turns = 0
     @Environment(\.hapticsOn) private var hapticsOn
     @Environment(\.isEnabled) private var isEnabled
     @Environment(\.sound) private var sound
@@ -52,7 +54,7 @@ struct OptionToken<Choice: Hashable, Face: View>: View {
             .onEnded { _ in steps = 0 }
             .exclusively(before: TapGesture().onEnded { turn(1) }))
         .allowsHitTesting(isEnabled)
-        .sensoryFeedback(.impact(flexibility: .rigid, intensity: 0.75), trigger: pick) { _, _ in hapticsOn }
+        .sensoryFeedback(.impact(flexibility: .rigid, intensity: 0.75), trigger: turns) { _, _ in hapticsOn }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(name)
         .accessibilityValue(title(pick))
@@ -66,6 +68,7 @@ struct OptionToken<Choice: Hashable, Face: View>: View {
         guard isEnabled, !choices.isEmpty else { return }
         let count = choices.count
         sound?.play(.tap)
+        turns += 1
         withAnimation(reduceMotion ? Motion.fade : Motion.settle) {
             pick = choices[((place + by) % count + count) % count]
         }
