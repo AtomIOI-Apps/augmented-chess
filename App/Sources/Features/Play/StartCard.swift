@@ -17,6 +17,9 @@ struct StartCard: View {
     let visible: Bool
     let onJoin: () -> Void
 
+    /// The options are away for the keyboard. They come back only once it has left: the card first comes
+    /// down with the keyboard and then grows.
+    @State private var givesRoom = false
     @Environment(AppStore.self) private var store
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -37,7 +40,7 @@ struct StartCard: View {
             } else {
                 summary
             }
-            if isOpen, rival != .ranked, !typing.wrappedValue {
+            if isOpen, rival != .ranked, !givesRoom {
                 VStack(spacing: 8) {
                     Rectangle().fill(Palette.divider).frame(height: 1)
                         .padding(.horizontal, 14)
@@ -51,7 +54,13 @@ struct StartCard: View {
         // What comes and goes stays inside the card while it grows and shrinks.
         .clipShape(RoundedRectangle(cornerRadius: 26, style: .continuous))
         .cardSurface(radius: 26)
-        .animation(reduceMotion ? Motion.fade : Motion.settle, value: typing.wrappedValue)
+        .animation(reduceMotion ? Motion.fade : Motion.settle, value: givesRoom)
+        .onChange(of: typing.wrappedValue) { _, typing in if typing { givesRoom = true } }
+        .task(id: typing.wrappedValue) {
+            guard !typing.wrappedValue, givesRoom else { return }
+            try? await Task.sleep(for: .milliseconds(300))
+            if !Task.isCancelled { givesRoom = false }
+        }
         .simultaneousGesture(DragGesture(minimumDistance: 20).onEnded { value in
             let way = value.translation
             guard abs(way.height) > 36, abs(way.height) > 1.5 * abs(way.width) else { return }
@@ -62,8 +71,8 @@ struct StartCard: View {
     /// The old content is gone before the new one shows, so that the two never lie over each other.
     private func swap(from scale: CGFloat) -> AnyTransition {
         let comes: AnyTransition = reduceMotion ? .opacity : .scale(scale: scale).combined(with: .opacity)
-        return .asymmetric(insertion: comes.animation(.easeOut(duration: 0.22).delay(0.1)),
-                           removal: .opacity.animation(.easeOut(duration: 0.1)))
+        return .asymmetric(insertion: comes.animation(.easeOut(duration: 0.2).delay(0.06)),
+                           removal: .opacity.animation(.easeOut(duration: 0.08)))
     }
 
     private func open(_ open: Bool) {
