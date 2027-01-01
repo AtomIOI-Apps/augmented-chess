@@ -244,7 +244,7 @@ final class BoardScene {
         static let trimHeight: Float = 0.004
         static let overlaySize: Float = 0.115
         static let contactShadowY: Float = 0.0008
-        static let contactShadowDiameter: Float = 0.104
+        static let contactShadowDiameter: Float = 0.118
         static let overlayY: Float = 0.002
         static let markerY: Float = 0.0024
         static let haloY: Float = 0.0014
@@ -282,12 +282,12 @@ final class BoardScene {
         /// while staying comfortably inside the 0.12 m square footprint.
         static func pieceScale(for kind: PieceKind) -> SIMD3<Float> {
             switch kind {
-            case .pawn:   SIMD3<Float>(0.175, 0.162, 0.175) // ~0.092 m tall, compact front rank
-            case .rook:   SIMD3<Float>(0.225, 0.215, 0.225) // ~0.137 m tall, broad castle turret
-            case .knight: SIMD3<Float>(0.205, 0.205, 0.205) // ~0.162 m tall, bold 3/4 profile
-            case .bishop: SIMD3<Float>(0.195, 0.192, 0.195) // ~0.173 m tall, slender mitre
-            case .queen:  SIMD3<Float>(0.212, 0.215, 0.212) // ~0.205 m tall, flared coronet
-            case .king:   SIMD3<Float>(0.220, 0.238, 0.220) // ~0.238 m tall, unmistakable tallest
+            case .pawn:   SIMD3<Float>(0.190, 0.172, 0.190) // ~0.097 m tall, a plain ball
+            case .rook:   SIMD3<Float>(0.215, 0.215, 0.215) // ~0.137 m tall, four battlements round a well
+            case .knight: SIMD3<Float>(0.212, 0.210, 0.212) // ~0.165 m tall, golden mane
+            case .bishop: SIMD3<Float>(0.205, 0.192, 0.205) // ~0.173 m tall, mitre with a golden cleft
+            case .queen:  SIMD3<Float>(0.212, 0.215, 0.212) // ~0.205 m tall, open crown with pearls
+            case .king:   SIMD3<Float>(0.212, 0.238, 0.212) // ~0.238 m tall, golden cross seen from every side
             }
         }
     }
@@ -507,15 +507,14 @@ final class BoardScene {
         let buildMark = FlowTiming.now()
 
         let boardStyle = BoardThemeStyle.forTheme(snapshot.boardTheme)
-        let pieceStyle = PieceThemeStyle.forTheme(snapshot.pieceTheme)
-        updatePieceMaterials(style: pieceStyle)
+        updatePieceMaterials(snapshot.pieceTheme)
         lastThemeKey = ThemeKey(board: snapshot.boardTheme, piece: snapshot.pieceTheme)
 
         root.addChild(boardRoot)
         root.addChild(coordRoot)
         FlowTiming.measure(.lights) { buildLights() }
-        FlowTiming.measure(.frame) { buildFrame(style: boardStyle) }
-        FlowTiming.measure(.squares) { buildSquaresAndOverlays(style: boardStyle) }
+        FlowTiming.measure(.frame) { buildFrame(theme: snapshot.boardTheme) }
+        FlowTiming.measure(.squares) { buildSquaresAndOverlays(theme: snapshot.boardTheme) }
         FlowTiming.measure(.labels) { buildCoordinateLabels(style: boardStyle) }
         seat(snapshot.viewer, showCoordinates: snapshot.showCoordinates)
         FlowTiming.add(.build, since: buildMark)
@@ -758,35 +757,36 @@ final class BoardScene {
     // MARK: - Scene Construction
 
     private func buildLights() {
-        // Sculptural 3-point rig tuned for matte pieces: a ~60 deg front-left key light
+        // Sculptural 3-point rig tuned for satin pieces: a ~60 deg front-left key light
         // carves curved form without blowing out white albedo or throwing edge shadows onto
         // the frame; a restrained cool fill deepens tonal contrast; a high back rim lifts
         // top crowns, crosses, and knight profiles on dark pieces.
         let keyLight = DirectionalLight()
         keyLight.light.color = UIColor(red: 1.0, green: 0.975, blue: 0.935, alpha: 1)
-        keyLight.light.intensity = 1550
+        keyLight.light.intensity = 1250
         keyLight.shadow = DirectionalLightComponent.Shadow(maximumDistance: 5.0, depthBias: 0.7)
         keyLight.look(at: [0, 0, 0], from: [-1.45, 3.15, 1.15], relativeTo: nil)
         root.addChild(keyLight)
 
         let fillLight = DirectionalLight()
         fillLight.light.color = UIColor(red: 0.84, green: 0.91, blue: 1.0, alpha: 1)
-        fillLight.light.intensity = 350
+        fillLight.light.intensity = 300
         fillLight.shadow = nil
         fillLight.look(at: [0, 0, 0], from: [2.4, 1.6, 1.0], relativeTo: nil)
         root.addChild(fillLight)
 
         let rimLight = DirectionalLight()
         rimLight.light.color = UIColor(red: 0.98, green: 0.97, blue: 0.95, alpha: 1)
-        rimLight.light.intensity = 640
+        rimLight.light.intensity = 540
         rimLight.shadow = nil
         rimLight.look(at: [0, 0, 0], from: [0.35, 2.40, -2.30], relativeTo: nil)
         root.addChild(rimLight)
         effectLights = [keyLight, fillLight, rimLight]
     }
 
-    private func buildFrame(style: BoardThemeStyle) {
-        let frameMat = Self.frameMaterial(style: style)
+    private func buildFrame(theme: BoardTheme) {
+        let style = BoardThemeStyle.forTheme(theme)
+        let frameMat = BoardTextures.frameMaterial(theme)
         let frameMesh = Self.frameMesh() ?? .generateBox(
             size: [Layout.frameSize, Layout.frameHeight, Layout.frameSize],
             cornerRadius: 0.004
@@ -858,8 +858,40 @@ final class BoardScene {
         return try? MeshResource.generate(from: [descriptor])
     }
 
-    private func buildSquaresAndOverlays(style: BoardThemeStyle) {
-        let tileMesh = MeshResource.generateBox(size: [Layout.squareSize, Layout.tileHeight, Layout.squareSize])
+    /// A square with a fine bevel round its top, so that neighbours part in a thin line. The sides stay full
+    /// width, so nothing shows between two squares.
+    private static func tileMesh() -> MeshResource? {
+        let half = Layout.squareSize / 2, high = Layout.tileHeight / 2, bevel: Float = 0.0014
+        var positions: [SIMD3<Float>] = [], normals: [SIMD3<Float>] = [], uvs: [SIMD2<Float>] = [], indices: [UInt32] = []
+        func quad(_ corners: [SIMD3<Float>], _ normal: SIMD3<Float>) {
+            let first = UInt32(positions.count)
+            for p in corners {
+                positions.append(p)
+                normals.append(simd_normalize(normal))
+                uvs.append(SIMD2<Float>(0.5 + p.x / Layout.squareSize, 0.5 - p.z / Layout.squareSize))
+            }
+            indices += [first, first + 1, first + 2, first, first + 2, first + 3]
+        }
+        let top = half - bevel, up = SIMD3<Float>(0, 1, 0)
+        quad([[-top, high, top], [top, high, top], [top, high, -top], [-top, high, -top]], up)
+        quad([[-half, -high, -half], [half, -high, -half], [half, -high, half], [-half, -high, half]], -up)
+        let directions: [SIMD3<Float>] = [[0, 0, 1], [0, 0, -1], [1, 0, 0], [-1, 0, 0]]
+        for facing in directions {
+            let along = simd_cross(up, facing)
+            let low = facing * half - up * high, rim = facing * half + up * (high - bevel), edge = facing * top + up * high
+            quad([low - along * half, low + along * half, rim + along * half, rim - along * half], facing)
+            quad([rim - along * half, rim + along * half, edge + along * top, edge - along * top], facing + up)
+        }
+        var descriptor = MeshDescriptor(name: "tile")
+        descriptor.positions = MeshBuffers.Positions(positions)
+        descriptor.normals = MeshBuffers.Normals(normals)
+        descriptor.textureCoordinates = MeshBuffers.TextureCoordinates(uvs)
+        descriptor.primitives = .triangles(indices)
+        return try? MeshResource.generate(from: [descriptor])
+    }
+
+    private func buildSquaresAndOverlays(theme: BoardTheme) {
+        let tileMesh = Self.tileMesh() ?? .generateBox(size: [Layout.squareSize, Layout.tileHeight, Layout.squareSize])
         let tileCollision = CollisionComponent(shapes: [.generateBox(size: [Layout.squareSize, Layout.tileHeight, Layout.squareSize])])
         let overlayMesh = MeshResource.generatePlane(width: Layout.overlaySize, depth: Layout.overlaySize)
         let dotMesh = MeshResource.generatePlane(
@@ -897,12 +929,7 @@ final class BoardScene {
             let sq = Square(index: index)
             let pos = Self.squarePosition(sq)
             let isLight = (sq.file + sq.rank) % 2 == 1
-            let tileMat = BoardTextures.squareMaterial(
-                color: isLight ? style.lightSquare : style.darkSquare,
-                roughness: style.squareRoughness,
-                contrast: style.grainContrast,
-                seed: UInt64(index &+ 1)
-            )
+            let tileMat = BoardTextures.squareMaterial(theme, isLight: isLight, index: index)
 
             let tile = ModelEntity(mesh: tileMesh, materials: [tileMat])
             tile.name = "sq-\(index)"
@@ -1169,7 +1196,7 @@ final class BoardScene {
 
         if boardChanged {
             let style = BoardThemeStyle.forTheme(board)
-            frameEntity?.model?.materials = [Self.frameMaterial(style: style)]
+            frameEntity?.model?.materials = [BoardTextures.frameMaterial(board)]
             let trimMat = Self.trimMaterial(style: style)
             for bar in trimBars {
                 bar.model?.materials = [trimMat]
@@ -1177,12 +1204,7 @@ final class BoardScene {
             for index in 0..<squares.count {
                 let sq = Square(index: index)
                 let isLight = (sq.file + sq.rank) % 2 == 1
-                let mat = BoardTextures.squareMaterial(
-                    color: isLight ? style.lightSquare : style.darkSquare,
-                    roughness: style.squareRoughness,
-                    contrast: style.grainContrast,
-                    seed: UInt64(index &+ 1)
-                )
+                let mat = BoardTextures.squareMaterial(board, isLight: isLight, index: index)
                 squares[index].model?.materials = [mat]
             }
             let files = ["a", "b", "c", "d", "e", "f", "g", "h"]
@@ -1196,8 +1218,7 @@ final class BoardScene {
         }
 
         if pieceChanged {
-            let style = PieceThemeStyle.forTheme(piece)
-            updatePieceMaterials(style: style)
+            updatePieceMaterials(piece)
             for (id, entity) in pieces {
                 if let meta = pieceMeta[id] {
                     let mat = meta.color == .white ? whitePieceMaterial : blackPieceMaterial
@@ -1209,19 +1230,11 @@ final class BoardScene {
         }
     }
 
-    private func updatePieceMaterials(style: PieceThemeStyle) {
+    private func updatePieceMaterials(_ theme: PieceTheme) {
         let mark = FlowTiming.now()
         defer { FlowTiming.add(.material, since: mark) }
-        whitePieceMaterial = BoardTextures.pieceMaterial(
-            color: style.whiteColor,
-            roughness: style.whiteRoughness,
-            clearcoat: style.clearcoat
-        )
-        blackPieceMaterial = BoardTextures.pieceMaterial(
-            color: style.blackColor,
-            roughness: style.blackRoughness,
-            clearcoat: style.clearcoat
-        )
+        whitePieceMaterial = BoardTextures.pieceMaterial(theme, white: true)
+        blackPieceMaterial = BoardTextures.pieceMaterial(theme, white: false)
     }
 
     private func applyViewer(_ viewer: PlayerColor, animated: Bool) {
@@ -1268,7 +1281,7 @@ final class BoardScene {
             }
             if index < contactShadows.count {
                 if !isVoid, let piece = sqView.piece {
-                    let shadowScale: Float = piece.kind == .pawn ? 0.78 : 1.0
+                    let shadowScale: Float = piece.kind == .pawn ? 0.86 : 1.0
                     contactShadows[index].scale = [shadowScale, 1, shadowScale]
                     contactShadows[index].isEnabled = true
                 } else {
@@ -2352,8 +2365,9 @@ final class BoardScene {
     /// on the exact same focal spot while keeping a readable 3/4 horse-head profile.
     private static func knightOrientation(for color: PlayerColor, at square: Square) -> simd_quatf {
         let pos = squarePosition(square)
-        let forwardDZ: Float = (color == .white ? -1.5 : 1.5) * Layout.squareSize
-        let yaw = atan2(-pos.x, forwardDZ)
+        // Never quite straight ahead: from the seat a knight is known by its side.
+        let aside = min(1.10, max(0.85, atan2(abs(pos.x), 1.5 * Layout.squareSize))) * (pos.x < 0 ? 1 : -1)
+        let yaw = color == .white ? .pi - aside : aside
         return simd_quatf(angle: yaw, axis: [0, 1, 0])
     }
 
@@ -2423,20 +2437,11 @@ final class BoardScene {
         }
     }
 
-    private static func frameMaterial(style: BoardThemeStyle) -> PhysicallyBasedMaterial {
-        BoardTextures.squareMaterial(
-            color: style.frameColor,
-            roughness: style.frameRoughness,
-            contrast: style.grainContrast * 0.65,
-            seed: 9001
-        )
-    }
-
     private static func trimMaterial(style: BoardThemeStyle) -> PhysicallyBasedMaterial {
         var mat = PhysicallyBasedMaterial()
         mat.baseColor = .init(tint: style.trimGold)
-        mat.roughness = .init(floatLiteral: 0.28)
-        mat.metallic = .init(floatLiteral: 0.78)
+        mat.roughness = .init(floatLiteral: 0.30)
+        mat.metallic = .init(floatLiteral: 0.40)
         return mat
     }
 
