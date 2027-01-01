@@ -10,8 +10,6 @@ struct VenueRow: View {
     /// A word was touched, the chosen one too.
     let onTouch: () -> Void
 
-    @Namespace private var line
-
     var body: some View {
         HStack(spacing: 0) {
             ForEach(choices, id: \.self) { venue in
@@ -23,13 +21,6 @@ struct VenueRow: View {
                     .minimumScaleFactor(0.8)
                     .frame(maxWidth: .infinity)
                     .frame(height: isOpen ? 46 : 64)
-                    .overlay(alignment: .bottom) {
-                        if chosen {
-                            goldLine
-                                .matchedGeometryEffect(id: "chosen", in: line)
-                                .transition(.opacity)
-                        }
-                    }
                     .overlay(alignment: .leading) {
                         if venue != choices.first {
                             Rectangle().fill(Palette.divider)
@@ -49,6 +40,19 @@ struct VenueRow: View {
                 .padding(.horizontal, 6)
                 .opacity(isOpen ? 1 : 0)
         }
+        .overlay {
+            // Always there, so that it stays under its word while the card changes its width.
+            GeometryReader { row in
+                let share: CGFloat = row.size.width / CGFloat(max(1, choices.count))
+                let place = CGFloat(choices.firstIndex(of: pick) ?? 0)
+                goldLine
+                    .frame(width: share, height: row.size.height, alignment: .bottom)
+                    .offset(x: place * share, y: 1)
+                    .opacity(isOpen ? 1 : 0)
+            }
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
+        }
         // The card grows: the words and the line move with it as one.
         .geometryGroup()
         .slideChoice(choices, pick: $pick, onTouch: onTouch)
@@ -60,7 +64,6 @@ struct VenueRow: View {
             .fill(LinearGradient(colors: [Palette.gold.opacity(0), Palette.gold, Palette.gold.opacity(0)],
                                  startPoint: .leading, endPoint: .trailing))
             .frame(width: 92, height: 3)
-            .offset(y: 1)
     }
 }
 

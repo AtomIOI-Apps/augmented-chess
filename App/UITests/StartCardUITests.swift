@@ -113,6 +113,9 @@ final class StartCardUITests: XCTestCase {
         shot("start-10-typing")
         XCTAssertTrue(black.isHittable, "the keyboard does not cover the name")
         black.typeText("\n")
+        // The card comes down with the keyboard, then the options come back.
+        XCTAssertTrue(option("game", app).waitForExistence(timeout: 5))
+        Thread.sleep(forTimeInterval: 0.6)
         app.buttons["swapSides"].tap()
         Thread.sleep(forTimeInterval: 0.8)
         XCTAssertEqual(app.textFields["whiteName"].firstMatch.value as? String, "Mia")
