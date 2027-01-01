@@ -52,7 +52,7 @@ final class DrawerUITests: XCTestCase {
         // The start panel rests at the bottom and leaves the gate free, and nothing is left of the old bar
         // or the gear.
         let picker = app.buttons["seg-Bot"].firstMatch.frame
-        XCTAssertGreaterThan(picker.minY, app.frame.height * 0.4, "the start panel leaves the gate free")
+        XCTAssertGreaterThan(picker.minY, app.frame.height * 0.7, "the start panel leaves the gate free")
         XCTAssertGreaterThan(play.frame.maxY, app.frame.height * 0.9, "and rests at the bottom")
         XCTAssertFalse(app.tabBars.firstMatch.exists, "no bottom bar")
         XCTAssertFalse(app.buttons["settingsButton"].exists, "no gear")

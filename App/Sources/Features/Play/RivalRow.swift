@@ -6,6 +6,8 @@ import AppCore
 struct RivalRow: View {
     let choices: [Rival]
     @Binding var pick: Rival
+    /// A word was touched, the chosen one too.
+    let onTouch: () -> Void
 
     @State private var width: CGFloat = 1
     @Namespace private var line
@@ -24,7 +26,7 @@ struct RivalRow: View {
                     .lineLimit(1)
                     .minimumScaleFactor(0.8)
                     .frame(maxWidth: .infinity)
-                    .frame(height: 50)
+                    .frame(height: 46)
                     .overlay(alignment: .bottom) {
                         if chosen {
                             goldLine.matchedGeometryEffect(id: "chosen", in: line)
@@ -66,6 +68,7 @@ struct RivalRow: View {
     }
 
     private func choose(_ rival: Rival) {
+        onTouch()
         guard rival != pick else { return }
         sound?.play(.select)
         withAnimation(reduceMotion ? Motion.fade : Motion.settle) { pick = rival }

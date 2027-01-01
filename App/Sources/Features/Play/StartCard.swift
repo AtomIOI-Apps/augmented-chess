@@ -2,13 +2,17 @@ import SwiftUI
 import AppCore
 import ChessCore
 
-/// Everything about the next game in one card: whom to play, the opponent, and the options as objects
+/// Everything about the next game in one card. At rest it is small and says in one line what Play starts,
+/// so that the garden stays in view. Touched, it grows to show the opponent and the options as objects
 /// to turn. Each choice is remembered.
 struct StartCard: View {
     let rivals: [Rival]
     @Binding var rival: Rival
     /// The bot in the middle of the wheel.
     @Binding var bot: String
+    @Binding var isOpen: Bool
+    /// A player's name is being typed: the options make room for the keyboard.
+    let typing: FocusState<Bool>.Binding
     /// False while a match covers the card.
     let visible: Bool
     let onJoin: () -> Void
@@ -22,14 +26,18 @@ struct StartCard: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            RivalRow(choices: rivals, pick: $rival)
+            if isOpen { handle }
+            RivalRow(choices: rivals, pick: $rival, onTouch: { open(true) })
                 .padding(.horizontal, 8)
-                .padding(.top, 4)
-            stage
-                .padding(.top, 10)
-                .id(rival)
-                .transition(reduceMotion ? .opacity : .scale(scale: 0.94).combined(with: .opacity))
-            if rival != .ranked {
+            if isOpen {
+                stage
+                    .padding(.top, 10)
+                    .id(rival)
+                    .transition(reduceMotion ? .opacity : .scale(scale: 0.94).combined(with: .opacity))
+            } else {
+                summary
+            }
+            if isOpen, rival != .ranked, !typing.wrappedValue {
                 Rectangle().fill(Palette.divider).frame(height: 1)
                     .padding(.horizontal, 14)
                 options
@@ -37,8 +45,65 @@ struct StartCard: View {
                     .padding(.top, 8)
             }
         }
-        .padding(.bottom, 11)
+        .padding(.bottom, isOpen ? 11 : 0)
         .cardSurface(radius: 26)
+        .animation(reduceMotion ? Motion.fade : Motion.settle, value: typing.wrappedValue)
+        .simultaneousGesture(DragGesture(minimumDistance: 20).onEnded { value in
+            let way = value.translation
+            guard abs(way.height) > 36, abs(way.height) > 1.5 * abs(way.width) else { return }
+            open(way.height < 0)
+        })
+    }
+
+    private func open(_ open: Bool) {
+        guard open != isOpen else { return }
+        typing.wrappedValue = false
+        withAnimation(reduceMotion ? Motion.fade : Motion.settle) { isOpen = open }
+    }
+
+    private var handle: some View {
+        Button { open(false) } label: {
+            Capsule().fill(Palette.goldRim)
+                .frame(width: 34, height: 4)
+                .frame(maxWidth: .infinity)
+                .frame(height: 18)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Show less")
+        .accessibilityIdentifier("startLess")
+        .transition(.opacity)
+    }
+
+    /// What the button under the card starts, in one line.
+    private var summary: some View {
+        Button { open(true) } label: {
+            HStack(spacing: 6) {
+                Text(summaryText)
+                    .monospacedDigit()
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
+                Image(systemName: "chevron.up").font(.system(size: 10, weight: .bold))
+                    .accessibilityHidden(true)
+            }
+            .font(.footnote)
+            .foregroundStyle(Palette.ink2)
+            .padding(.horizontal, 14)
+            .frame(maxWidth: .infinity)
+            .frame(height: 38)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.pressable)
+        .accessibilityHint("Shows the options")
+        .accessibilityIdentifier("startSummary")
+        .transition(.opacity)
+    }
+
+    private var summaryText: String {
+        guard rival == .online else {
+            return QuickStart.summary(for: rival.mode, prefs: prefs, profile: store.profile)
+        }
+        return "\(prefs.kind.title) · \(prefs.duel.onlineTimeControl.longLabel)"
     }
 
     // MARK: - Opponent
@@ -52,7 +117,7 @@ struct StartCard: View {
             }
             .padding(.horizontal, 10)
         case .bot: botStage.frame(height: 94, alignment: .top)
-        case .samePhone: DuelPlates().frame(height: 94)
+        case .samePhone: DuelPlates(typing: typing).frame(height: 94)
         case .online: onlineStage.frame(height: 94)
         }
     }
@@ -168,7 +233,7 @@ private struct DuelPlates: View {
     @Environment(AppStore.self) private var store
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var swaps = 0.0
-    @FocusState private var typing: Bool
+    let typing: FocusState<Bool>.Binding
 
     private var duel: DuelPrefs { store.profile.prefs.duel }
 
@@ -210,7 +275,7 @@ private struct DuelPlates: View {
                 .textInputAutocapitalization(.words)
                 .autocorrectionDisabled()
                 .submitLabel(.done)
-                .focused($typing)
+                .focused(typing)
                 .accessibilityLabel(white ? "White player" : "Black player")
                 .accessibilityIdentifier(white ? "whiteName" : "blackName")
         }

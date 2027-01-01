@@ -25,9 +25,35 @@ final class StartCardUITests: XCTestCase {
         add(a)
     }
 
+    /// At rest the arch and the gate are in view; the card grows only when it is touched.
+    func testTheCardStartsSmall() {
+        launch()
+        let small = seat("Bot").frame.minY
+        XCTAssertFalse(option("game", app).exists, "no options at rest")
+        XCTAssertGreaterThan(small, app.frame.height * 0.7, "the gate stands free")
+        XCTAssertEqual(app.buttons["startSummary"].firstMatch.label, "5+3 Blitz · Silver Rush · Random side")
+        shot("start-00-small")
+
+        seat("Bot").tap()
+        XCTAssertTrue(option("game", app).waitForExistence(timeout: 5), "a touch opens the card")
+        Thread.sleep(forTimeInterval: 0.8)
+        shot("start-00-open")
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.3)).tap()
+        XCTAssertTrue(option("game", app).waitForNonExistence(timeout: 5), "a tap on the garden closes it")
+        Thread.sleep(forTimeInterval: 0.8)
+        XCTAssertEqual(seat("Bot").frame.minY, small, accuracy: 1)
+
+        app.buttons["startSummary"].firstMatch.tap()
+        XCTAssertTrue(option("game", app).waitForExistence(timeout: 5))
+        Thread.sleep(forTimeInterval: 0.8)
+        app.buttons["startLess"].firstMatch.tap()
+        XCTAssertTrue(option("game", app).waitForNonExistence(timeout: 5), "the handle closes it")
+    }
+
     func testEveryOptionIsOnTheCard() {
         launch()
         seat("Bot").tap()
+        Thread.sleep(forTimeInterval: 1)
         let top = seat("Bot").frame.minY
         for (id, values) in [("game", ["Classic Chess", "Augmented"]), ("draft", ["Classic Ladder", "Silver Rush"]),
                              ("time", ["1+0 Bullet", "Untimed", "15+10 Rapid"]),

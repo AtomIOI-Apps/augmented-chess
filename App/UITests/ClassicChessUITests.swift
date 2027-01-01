@@ -19,7 +19,7 @@ final class ClassicChessUITests: XCTestCase {
     private func launch(_ arguments: [String] = []) {
         app.launchArguments = ["-demo"] + arguments
         app.launch()
-        XCTAssertTrue(option("game", app).waitForExistence(timeout: 30))
+        XCTAssertTrue(app.buttons["seg-Bot"].firstMatch.waitForExistence(timeout: 30))
         Thread.sleep(forTimeInterval: 1)
     }
 

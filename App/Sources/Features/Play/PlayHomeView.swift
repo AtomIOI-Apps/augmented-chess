@@ -3,7 +3,7 @@ import AppCore
 import ChessCore
 
 /// Play tab hub: choose the game on the start card once, then one tap on Play starts a match with it.
-/// The chess garden fills the screen; the controls stand in its bottom third.
+/// The chess garden fills the screen; the controls stand at its foot.
 struct PlayHomeView: View {
     /// Coming from the sign-up screen, straight into the first match.
     @Binding var playsAtOnce: Bool
@@ -32,8 +32,10 @@ struct PlayHomeView: View {
     @State private var asksToReplace = false
     /// The launch has looked for a match that was on the screen.
     @State private var launched = false
-    /// The height of the whole start card.
-    @State private var dockHeight: CGFloat = .infinity
+    /// The start card shows its options. It starts small, and is small again after a match.
+    @State private var cardOpen = false
+    /// A player's name is being typed on the start card.
+    @FocusState private var naming: Bool
 
     private var rival: Rival {
         let prefs = store.profile.prefs
@@ -73,7 +75,7 @@ struct PlayHomeView: View {
 
     var body: some View {
         let profile = store.profile
-        ThirdsLayout {
+        HubLayout {
             header
                 .entrance(0)
                 .offset(y: departed ? -150 : 0)
@@ -90,7 +92,7 @@ struct PlayHomeView: View {
                                onMinuteOver: { if resultAskedFor != seat.backBy { rejoin(seat) } })
                         .padding(.horizontal, 14)
                 }
-                if savedMatches.status != .none {
+                if savedMatches.status != .none, !naming {
                     SavedMatchCard(status: savedMatches.status, onContinue: { continueMatch() },
                                    onDrop: { savedMatches.dropUnreadable() })
                         .padding(.horizontal, 14)
@@ -99,7 +101,7 @@ struct PlayHomeView: View {
                 }
             }
             VStack(spacing: 0) {
-                dock(profile)
+                dock
                 Group {
                     if rival == .online { createButton } else { playButton(profile) }
                 }
@@ -122,6 +124,14 @@ struct PlayHomeView: View {
             GardenSceneView(flightStart: trip?.flight.flightStart, paused: gardenPaused, clock: gardenClock,
                             board: GardenBoard.Look(profile: store.profile, viewer: trip?.setup.humanColor ?? .white))
                 .ignoresSafeArea()
+            if cardOpen {
+                // A tap on the garden makes the card small again.
+                Color.clear
+                    .contentShape(Rectangle())
+                    .onTapGesture { closeCard() }
+                    .ignoresSafeArea()
+                    .accessibilityHidden(true)
+            }
         }
         .overlay { skipArea }
         .toolbar(.hidden, for: .navigationBar)
@@ -131,6 +141,7 @@ struct PlayHomeView: View {
         }
         .onDisappear {
             visible = false
+            cardOpen = false
             savePicks()
         }
         .task(id: GardenBoard.Look(profile: store.profile)) {
@@ -185,24 +196,13 @@ struct PlayHomeView: View {
         }
     }
 
-    /// The start card, on top of the Play button. It scrolls only when it does not fit.
-    private func dock(_ profile: PlayerProfile) -> some View {
-        // One view in both cases: a second copy for the scrolling would take the keyboard from a name.
-        ScrollView {
-            dockContent(profile)
-                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { dockHeight = $0 }
-        }
-        .scrollIndicators(.hidden)
-        .scrollBounceBehavior(.basedOnSize)
-        .scrollClipDisabled()
-        .scrollDismissesKeyboard(.interactively)
-        .frame(maxHeight: dockHeight)
-    }
-
-    private func dockContent(_ profile: PlayerProfile) -> some View {
+    /// The start card, on top of the Play button.
+    private var dock: some View {
         StartCard(rivals: Rival.choices(offersOnline: online != nil),
                   rival: Binding(get: { rival }, set: { pickedRival = $0 }),
                   bot: Binding(get: { bot.id }, set: { passingBot = $0 }),
+                  isOpen: $cardOpen,
+                  typing: $naming,
                   visible: trip == nil && starting == nil,
                   onJoin: { open(.join) })
             .disabled(locked)
@@ -210,6 +210,11 @@ struct PlayHomeView: View {
             .padding(.horizontal, 14)
             .padding(.bottom, 10)
             .entrance(1)
+    }
+
+    private func closeCard() {
+        naming = false
+        withAnimation(reduceMotion ? Motion.fade : Motion.settle) { cardOpen = false }
     }
 
     private func open(_ entry: OnlineEntry) {
@@ -246,8 +251,7 @@ struct PlayHomeView: View {
 
     private func startNow() {
         savePicks()
-        // The keyboard of a player's name.
-        UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+        naming = false
         let setup = QuickStart.setup(for: rival.mode, prefs: store.profile.prefs, profile: store.profile,
                                      augments: AppFeatures.augmentDrafts)
         depart(with: setup)
@@ -359,6 +363,7 @@ struct PlayHomeView: View {
         withoutAnimation {
             trip = nil
             departed = false
+            cardOpen = false
         }
     }
 
@@ -379,9 +384,9 @@ struct PlayHomeView: View {
     }
 }
 
-/// Three views: the header at the top, the waiting match in the middle third and the start panel in
-/// the bottom third. A panel taller than its third grows upwards and moves the match up with it.
-private struct ThirdsLayout: Layout {
+/// Three views: the header at the top, the start panel at the foot, and the waiting match right above the
+/// panel. The panel grows upwards and moves the match up with it.
+private struct HubLayout: Layout {
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
         proposal.replacingUnspecifiedDimensions()
     }
@@ -394,8 +399,8 @@ private struct ThirdsLayout: Layout {
         let room = max(0, bounds.height - header - match)
         let panel = subviews[2].sizeThatFits(ProposedViewSize(width: bounds.width, height: room)).height
 
-        let panelY = min(bounds.minY + bounds.height * 5 / 6 - panel / 2, bounds.maxY - panel)
-        let matchY = max(min(bounds.midY - match / 2, panelY - match), bounds.minY + header)
+        let panelY = bounds.maxY - panel
+        let matchY = max(panelY - match, bounds.minY + header)
         for (view, y, height) in [(subviews[0], bounds.minY, header), (subviews[1], matchY, match),
                                   (subviews[2], panelY, panel)] {
             view.place(at: CGPoint(x: bounds.minX, y: y), proposal: ProposedViewSize(width: bounds.width, height: height))
