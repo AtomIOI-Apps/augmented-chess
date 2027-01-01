@@ -19,7 +19,7 @@ final class ClassicChessUITests: XCTestCase {
     private func launch(_ arguments: [String] = []) {
         app.launchArguments = ["-demo"] + arguments
         app.launch()
-        XCTAssertTrue(app.buttons["seg-Classic Chess"].firstMatch.waitForExistence(timeout: 30))
+        XCTAssertTrue(app.buttons["seg-Local"].firstMatch.waitForExistence(timeout: 30))
         Thread.sleep(forTimeInterval: 1)
     }
 
@@ -30,18 +30,11 @@ final class ClassicChessUITests: XCTestCase {
     func testABotMatchWithoutAugments() {
         launch()
         shot("classic-01-augmented")
-        app.buttons["seg-Classic Chess"].firstMatch.tap()
+        turnOption("game", to: "Classic Chess", app)
         Thread.sleep(forTimeInterval: 0.6)
-        let card = app.buttons["modeCard"].firstMatch
-        XCTAssertTrue(card.label.contains("Classic Chess"), card.label)
+        XCTAssertFalse(option("draft", app).exists, "there is nothing to draft")
         shot("classic-02-chosen")
-
-        card.tap()
-        appears(app.buttons["sheetPlay"])
-        Thread.sleep(forTimeInterval: 0.6)
-        XCTAssertFalse(app.staticTexts["Draft Style"].exists, "there is nothing to draft")
-        shot("classic-03-setup")
-        app.buttons["sheetPlay"].tap()
+        app.buttons["playButton"].firstMatch.tap()
 
         appears(app.buttons["matchMenu"])
         Thread.sleep(forTimeInterval: 4)
@@ -55,8 +48,7 @@ final class ClassicChessUITests: XCTestCase {
 
     func testAFriendOnlineWithoutAugments() {
         launch(["-uiTestOnline"])
-        app.buttons["seg-Classic Chess"].firstMatch.tap()
-        app.buttons["seg-Friend Duel"].firstMatch.tap()
+        turnOption("game", to: "Classic Chess", app)
         appears(app.buttons["seg-Online"])
         app.buttons["seg-Online"].tap()
         appears(app.buttons["createGame"])

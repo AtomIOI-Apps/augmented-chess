@@ -10,7 +10,6 @@ final class OnlineMatchUITests: XCTestCase {
         app.launchArguments = ["-demo", "-uiTestOnline", "-uiTestOnlineMatch"]
             + friend.map { "-uiTestOnlineFriend-\($0)" } + extra
         app.launch()
-        tap(app.buttons["seg-Friend Duel"])
         tap(app.buttons["seg-Online"])
         tap(app.buttons["createGame"])
         tap(app.buttons["createOnline"])
@@ -260,7 +259,7 @@ final class OnlineMatchUITests: XCTestCase {
         leave()
         tap(app.buttons["leaveMatch"])
         tap(app.alerts.buttons["Leave and lose"])
-        wait(for: app.buttons["playButton"], "exists == true AND enabled == true")
+        wait(for: app.buttons["seg-Local"], "exists == true AND enabled == true")
         goTo("history", app)
         appears(app.staticTexts["vs Alex"].firstMatch)
         XCTAssertEqual(app.staticTexts.matching(identifier: "vs Alex").count, 1)
@@ -302,6 +301,6 @@ final class OnlineMatchUITests: XCTestCase {
         XCTAssertFalse(app.buttons["playAgain"].isEnabled)
         shot("121-online-friend-left")
         app.buttons["resultHome"].tap()
-        appears(app.buttons["createGame"])
+        appears(app.buttons["seg-Online"])
     }
 }

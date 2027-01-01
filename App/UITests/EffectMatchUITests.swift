@@ -83,28 +83,19 @@ final class EffectMatchUITests: XCTestCase {
     }
 
     private func tapPlay() {
-        let play = app.buttons["playButton"]
-        XCTAssertTrue(play.waitForExistence(timeout: 15), "Play hub")
-        app.buttons["seg-Casual"].tap()
+        let play = openLocal(app)
         Thread.sleep(forTimeInterval: 3)   // the piece models load at launch
         play.tap()
         startNewIfAsked()
     }
 
-    /// The setup sheet, as a player uses it.
+    /// With options from the start card.
     private func tapPlay(style: String, side: String) {
-        XCTAssertTrue(app.buttons["playButton"].waitForExistence(timeout: 15), "Play hub")
-        app.buttons["seg-Casual"].tap()
+        openLocal(app)
         Thread.sleep(forTimeInterval: 3)
-        app.buttons["modeCard"].firstMatch.tap()
-        XCTAssertTrue(app.buttons["sheetPlay"].waitForExistence(timeout: 5), "setup sheet")
-        let draft = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", style)).firstMatch
-        for _ in 0..<3 where !draft.isHittable { app.swipeUp() }
-        draft.tap()
-        let seat = app.buttons["seg-\(side)"].firstMatch
-        for _ in 0..<3 where !seat.isHittable { app.swipeUp() }
-        seat.tap()
-        app.buttons["sheetPlay"].firstMatch.tap()
+        turnOption("draft", to: style, app)
+        turnOption("side", to: "\(side) side", app)
+        app.buttons["playButton"].firstMatch.tap()
         startNewIfAsked()
     }
 

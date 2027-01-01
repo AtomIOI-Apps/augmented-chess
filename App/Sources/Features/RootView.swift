@@ -42,7 +42,6 @@ struct RootView: View {
         }
         .accessibilityHidden(menuOpen)
         .environment(\.openMenu) { menuOpen = true }
-        .environment(\.openTab) { tab = $0 }
         .overlay { MenuDrawer(isOpen: $menuOpen, tab: $tab) }
         .sensoryFeedback(.selection, trigger: tab) { _, _ in hapticsOn }
         .onChange(of: tab) { _, _ in sound?.play(.tabSwitch) }

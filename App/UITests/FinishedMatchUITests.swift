@@ -69,9 +69,9 @@ final class FinishedMatchUITests: ReviewUITestCase {
     func testBackOnTheBoardIn3D() {
         comeBack(flat: false)
         tap("resultHome")
-        XCTAssertTrue(waitUntil(timeout: 10) { self.app.buttons["playButton"].firstMatch.isHittable }, "the hub")
+        XCTAssertTrue(waitUntil(timeout: 10) { self.hubIsBack(self.app) }, "the hub")
         relaunch(flat: false)
-        XCTAssertTrue(waitUntil(timeout: 20) { self.app.buttons["playButton"].firstMatch.isHittable }, "left for good")
+        XCTAssertTrue(waitUntil(timeout: 20) { self.hubIsBack(self.app) }, "left for good")
         XCTAssertFalse(element("resultTitle").exists)
         XCTAssertFalse(app.buttons["continueMatch"].exists)
     }
@@ -100,13 +100,13 @@ final class FinishedMatchUITests: ReviewUITestCase {
             assertResult("closed \(time) times")
         }
         tap("resultHome")
-        XCTAssertTrue(waitUntil(timeout: 10) { self.app.buttons["playButton"].firstMatch.isHittable }, "the hub")
+        XCTAssertTrue(waitUntil(timeout: 10) { self.hubIsBack(self.app) }, "the hub")
     }
 
     /// The system may throw the screens away while the app goes on running in the background.
     private func rebuilt(_ what: String) {
         launch(["-demo", "-uiTestSavedMatch", "-uiTestSavedMatchReset", "-uiTestRebuild", what])
-        tap("seg-Casual")
+        openLocal(app)
         Thread.sleep(forTimeInterval: 2)
         tap("playButton")
         pickCard(0, app)

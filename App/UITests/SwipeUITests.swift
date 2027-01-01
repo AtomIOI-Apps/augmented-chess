@@ -1,6 +1,6 @@
 import XCTest
 
-/// Swipes to the left and right: the modes on the start screen, the tiers of the library and its open cards.
+/// Swipes to the left and right: the opponents on the start screen, the tiers of the library and its open cards.
 final class SwipeUITests: XCTestCase {
     private var app: XCUIApplication!
 
@@ -38,38 +38,27 @@ final class SwipeUITests: XCTestCase {
                    thenHoldForDuration: slowly ? 0.3 : 0)
     }
 
-    func testSwipingTheModeCards() {
-        launch()
-        let casual = app.buttons["seg-Casual"].firstMatch, duel = app.buttons["seg-Friend Duel"].firstMatch
-        XCTAssertTrue(casual.waitForExistence(timeout: 15))
+    /// A finger that slides along the opponents takes the choice with it.
+    func testSlidingAlongTheOpponents() {
+        launch(["-uiTestOnline"])
+        func opponent(_ name: String) -> XCUIElement { app.buttons["seg-\(name)"].firstMatch }
+        XCTAssertTrue(opponent("Local").waitForExistence(timeout: 15))
         Thread.sleep(forTimeInterval: 1)
-        casual.tap()
-        XCTAssertTrue(wait { casual.isSelected })
-        let card = app.buttons["modeCard"].firstMatch
-        XCTAssertTrue(card.waitForExistence(timeout: 5))
-        let y = card.frame.midY / app.frame.height, top = casual.frame.minY
-        shot("swipe-01-casual")
-
-        swipe(-0.6, y: y)
-        XCTAssertTrue(wait { duel.isSelected }, "a swipe to the left shows Friend Duel")
-        Thread.sleep(forTimeInterval: 0.8)
-        XCTAssertFalse(app.buttons["sheetPlay"].exists, "a swipe does not open the setup")
-        XCTAssertTrue(app.buttons["seg-Same phone"].exists || app.buttons["modeCard"].exists)
-        shot("swipe-02-duel")
-        if app.buttons["playButton"].exists {
-            XCTAssertEqual(casual.frame.minY, top, accuracy: 1, "the switch stays where it is")
+        openLocal(app)
+        XCTAssertTrue(opponent("Local").isSelected && opponent(Self.bot).isSelected)
+        func slide(_ from: String, _ to: String) {
+            let middle = CGVector(dx: 0.5, dy: 0.5)
+            opponent(from).coordinate(withNormalizedOffset: middle)
+                .press(forDuration: 0.05, thenDragTo: opponent(to).coordinate(withNormalizedOffset: middle))
         }
-
-        swipe(0.6, y: y)
-        XCTAssertTrue(wait { casual.isSelected }, "a swipe to the right goes back")
-        swipe(0.6, y: y)
+        slide("Local", "Online")
+        XCTAssertTrue(wait { opponent("Online").isSelected }, "a slide to the right takes the choice along")
+        slide("Online", "Local")
+        XCTAssertTrue(wait { opponent("Local").isSelected }, "and back")
         Thread.sleep(forTimeInterval: 0.8)
-        XCTAssertTrue(casual.isSelected, "there is nothing before Casual")
-
-        swipe(-0.15, y: y, slowly: true)
-        Thread.sleep(forTimeInterval: 0.8)
-        XCTAssertTrue(casual.isSelected, "a short pull falls back")
-        XCTAssertTrue(app.buttons["playButton"].label.contains("Play"))
+        slide(Self.bot, Self.player)
+        XCTAssertTrue(wait { opponent(Self.player).isSelected }, "the switch goes along too")
+        XCTAssertTrue(app.buttons["playButton"].label.contains("Start Duel"))
     }
 
     func testSwipingTheTiers() {

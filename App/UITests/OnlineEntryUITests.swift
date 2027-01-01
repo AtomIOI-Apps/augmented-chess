@@ -8,9 +8,7 @@ final class OnlineEntryUITests: XCTestCase {
         app = XCUIApplication()
         app.launchArguments = ["-demo", "-uiTestOnline"] + extra
         app.launch()
-        let friendDuel = app.buttons["seg-Friend Duel"]
-        XCTAssertTrue(friendDuel.waitForExistence(timeout: 30))
-        friendDuel.tap()
+        XCTAssertTrue(app.buttons["seg-Online"].waitForExistence(timeout: 30))
     }
 
     private func shot(_ name: String) {
@@ -97,9 +95,9 @@ final class OnlineEntryUITests: XCTestCase {
         let back = app.alerts["That game is gone"].buttons["Back to Play"]
         appears(back)
         back.tap()
-        let play = app.buttons["playButton"]
-        appears(play)
-        XCTAssertTrue(play.isEnabled)
+        let local = app.buttons["seg-Local"]
+        appears(local)
+        XCTAssertTrue(local.isEnabled)
         XCTAssertFalse(app.buttons["leaveMatch"].exists)
     }
 
@@ -112,7 +110,7 @@ final class OnlineEntryUITests: XCTestCase {
         app.buttons["onlineBack"].tap()
         let leave = app.buttons["leaveMatch"]
         appears(leave)
-        XCTAssertFalse(app.buttons["playButton"].isEnabled)
+        XCTAssertFalse(app.buttons["seg-Local"].isEnabled)
         shot("88-online-rejoin")
         leave.tap()
         let confirm = app.alerts.buttons["Leave and lose"]
@@ -120,7 +118,7 @@ final class OnlineEntryUITests: XCTestCase {
         shot("89-online-leave")
         confirm.tap()
         XCTAssertTrue(leave.waitForNonExistence(timeout: 10))
-        XCTAssertTrue(app.buttons["playButton"].isEnabled)
+        XCTAssertTrue(app.buttons["seg-Local"].isEnabled)
         shot("90-online-left")
     }
 
@@ -145,9 +143,7 @@ final class OnlineEntryUITests: XCTestCase {
     func testSamePhoneStillStarts() {
         launch()
         chooseOnline()
-        app.buttons["seg-Same phone"].tap()
-        let start = app.buttons["playButton"]
-        appears(start)
+        let start = openLocal(app, Self.player)
         XCTAssertTrue(start.label.contains("Start Duel"), start.label)
         shot("93-online-same-phone")
         start.tap()
@@ -162,9 +158,7 @@ final class OnlineEntryUITests: XCTestCase {
     func testSamePhoneDraftAndFirstMovesHaveNoHandOff() {
         launch()
         chooseOnline()
-        app.buttons["seg-Same phone"].tap()
-        let start = app.buttons["playButton"]
-        appears(start)
+        let start = openLocal(app, Self.player)
         start.tap()
         let title = app.staticTexts["draftTitle"].firstMatch
         let choose = app.buttons["draftChoose"].firstMatch

@@ -44,24 +44,19 @@ final class DrawerUITests: XCTestCase {
         let app = XCUIApplication()
         app.launchArguments = ["-demo"]
         app.launch()
-        let play = app.buttons["playButton"].firstMatch
-        XCTAssertTrue(play.waitForExistence(timeout: 15))
+        let local = app.buttons["seg-Local"].firstMatch
+        XCTAssertTrue(local.waitForExistence(timeout: 15))
         Thread.sleep(forTimeInterval: 1)
         shot(app, "130-start")
 
-        // The start panel stands in the bottom third (it is a little taller than that on a small phone),
-        // and nothing is left of the old bar or the gear.
-        let picker = app.buttons["seg-Casual"].firstMatch.frame
-        let middle = (picker.minY + play.frame.maxY) / 2 / app.frame.height
-        XCTAssertEqual(middle, 5.0 / 6, accuracy: 0.07, "the start panel is in the bottom third")
+        // The start panel leaves the gate free, and nothing is left of the old bar or the gear.
+        XCTAssertGreaterThan(local.frame.minY, app.frame.height * 0.7, "the start panel leaves the gate free")
         XCTAssertFalse(app.tabBars.firstMatch.exists, "no bottom bar")
         XCTAssertFalse(app.buttons["settingsButton"].exists, "no gear")
 
-        // Both buttons are where a right thumb is.
-        let menu = app.buttons["menuButton"].firstMatch, profile = app.buttons["profileButton"].firstMatch
-        XCTAssertGreaterThan(menu.frame.minX, app.frame.width * 0.75)
-        XCTAssertGreaterThan(profile.frame.minX, app.frame.width / 2)
-        XCTAssertLessThanOrEqual(profile.frame.maxX, menu.frame.minX, "the buttons do not overlap")
+        // The picture is the only button there, where a right thumb is.
+        XCTAssertGreaterThan(app.buttons["menuButton"].firstMatch.frame.minX, app.frame.width * 0.75)
+        XCTAssertFalse(app.buttons["profileButton"].exists)
 
         openDrawer(app)
         shot(app, "131-drawer")
@@ -69,12 +64,12 @@ final class DrawerUITests: XCTestCase {
         XCTAssertTrue(app.buttons["menu-play"].isSelected)
         app.coordinate(withNormalizedOffset: CGVector(dx: 0.05, dy: 0.5)).tap()
         waitForDrawerToClose(app)
-        XCTAssertTrue(play.isHittable, "a tap beside the drawer closes it")
+        XCTAssertTrue(local.isHittable, "a tap beside the drawer closes it")
 
         openDrawer(app)
         app.buttons["menu-history"].firstMatch.swipeRight()
         waitForDrawerToClose(app)
-        XCTAssertTrue(play.isHittable, "a swipe closes the drawer and picks nothing")
+        XCTAssertTrue(local.isHittable, "a swipe closes the drawer and picks nothing")
 
         for (screen, element) in [
             ("augments", app.descendants(matching: .any)["augmentsTitle"].firstMatch),
@@ -89,9 +84,11 @@ final class DrawerUITests: XCTestCase {
             shot(app, "132-\(screen)")
         }
         goTo("play", app)
-        XCTAssertTrue(play.waitForExistence(timeout: 5) && play.isHittable)
-        profile.tap()
+        XCTAssertTrue(local.waitForExistence(timeout: 5) && local.isHittable)
+        openDrawer(app)
+        app.buttons["menuPlayer"].firstMatch.tap()
+        waitForDrawerToClose(app)
         XCTAssertTrue(app.buttons["menuButton"].firstMatch.waitForExistence(timeout: 5))
-        XCTAssertTrue(play.waitForNonExistence(timeout: 5) || !play.isHittable, "the picture opens the profile")
+        XCTAssertTrue(local.waitForNonExistence(timeout: 5) || !local.isHittable, "the player in the drawer opens the profile")
     }
 }

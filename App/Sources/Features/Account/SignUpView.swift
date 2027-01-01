@@ -230,7 +230,6 @@ struct SignUpView: View {
         return VStack(spacing: 0) {
             // Where the start screen has it.
             Avatar(profile: store.profile, size: 41, ring: 2.5)
-                .padding(.trailing, 46 + 10)
                 .frame(maxWidth: .infinity, alignment: .trailing)
                 .padding(.horizontal, 18)
                 .padding(.top, 6)

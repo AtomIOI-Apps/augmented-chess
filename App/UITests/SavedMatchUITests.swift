@@ -58,14 +58,10 @@ final class SavedMatchUITests: XCTestCase {
 
     /// Casual as White with cards, up to the first draft.
     private func startMatch() {
-        tap("seg-Casual")
+        openLocal(app)
         Thread.sleep(forTimeInterval: 2)   // the piece models load at launch
-        tap("modeCard")
-        XCTAssertTrue(app.buttons["sheetPlay"].waitForExistence(timeout: 5), "setup sheet")
-        let seat = app.buttons["seg-White"].firstMatch
-        for _ in 0..<3 where !seat.isHittable { app.swipeUp() }
-        seat.tap()
-        tap("sheetPlay")
+        turnOption("side", to: "White side", app)
+        tap("playButton")
         waitForDraft()
     }
 
@@ -181,7 +177,7 @@ final class SavedMatchUITests: XCTestCase {
         let before = playOneTurn()
         matchMenu(app, "matchClose")
         XCTAssertTrue(element("continueMatchCard").waitForExistence(timeout: 5), "the match waits")
-        wait(5, "the hub is back") { app.buttons["playButton"].isHittable }
+        wait(5, "the hub is back") { hubIsBack(app) }
         Thread.sleep(forTimeInterval: 0.6)
         shot("152-continue-card")
 
@@ -192,8 +188,7 @@ final class SavedMatchUITests: XCTestCase {
         assertBoard(before)
 
         matchMenu(app, "matchClose")
-        wait(5, "the hub is back") { app.buttons["playButton"].isHittable }
-        tap("playButton")
+        openLocal(app).tap()
         let name = element("continueMatchCard").label
         XCTAssertTrue(name.contains("Match vs"), name)
         XCTAssertTrue(app.alerts["Start a new match?"].waitForExistence(timeout: 5), "asks first")
@@ -207,8 +202,7 @@ final class SavedMatchUITests: XCTestCase {
         assertBoard(before)
 
         matchMenu(app, "matchClose")
-        wait(5, "the hub is back") { app.buttons["playButton"].isHittable }
-        tap("playButton")
+        openLocal(app).tap()
         app.alerts.buttons["Start new"].firstMatch.tap()
         waitForDraft()
         XCTAssertNotEqual(position, before, "a new match")
@@ -217,7 +211,7 @@ final class SavedMatchUITests: XCTestCase {
     func testReplacingARankedMatchSaysThatItIsLost() {
         launch("-uiTestSavedMatchReset", "-uiTestSavedMatchRanked")
         XCTAssertTrue(app.buttons["continueMatch"].waitForExistence(timeout: 15))
-        tap("playButton")
+        openLocal(app).tap()
         assertAsks("Your match vs Elena will count as a resignation.")
         Thread.sleep(forTimeInterval: 0.5)
         shot("154-replace-ranked")
